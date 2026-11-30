@@ -22,7 +22,10 @@ use Symfony\Component\Console\Tester\CommandTester;
  * The check used to diff every installer file against update's copy; after the
  * switch it would have called each one missing. It now asks update's rebuild
  * --check, and the installer's own tools answer for the manifest update reads.
- * The sibling commands and the tools are stand-ins that record how they ran.
+ * From step 2.5 the installer's tools/build-manifest.php writes that manifest,
+ * after update's rebuild, which still writes it until 2.5b.
+ * The sibling commands and the tools are stand-ins that record how they ran,
+ * in order, in one log.
  */
 final class ScaffoldSyncCommandTest extends TestCase
 {
@@ -77,6 +80,7 @@ final class ScaffoldSyncCommandTest extends TestCase
 
     public function test_after_the_switch_an_update_copy_of_agent_docs_alone_is_in_sync(): void
     {
+        $this->tool('build-manifest.php', 0, 'scaffold-manifest.json is current (5 files).');
         $this->tool('check-manifest.php', 0, 'describes scaffold/');
 
         [$status, $display] = $this->sync(['--check' => true]);
@@ -86,11 +90,38 @@ final class ScaffoldSyncCommandTest extends TestCase
         // Both siblings in check mode, and nothing else: a docs run without
         // --check would write in a check (review, dev#291).
         self::assertSame(['scaffold:sync-docs --check', 'update:scaffold:rebuild --check'], $this->siblingRuns);
+        self::assertStringContainsString('ok     installer manifest: build-manifest.php --check: scaffold-manifest.json is current', $display);
         self::assertStringContainsString('ok     installer manifest: check-manifest.php', $display);
+        self::assertSame(['sibling scaffold:sync-docs', 'sibling update:scaffold:rebuild', 'ran build-manifest.php --check', 'ran check-manifest.php'], $this->toolRuns(), 'the builder only asked, it wrote nothing');
+    }
+
+    /** Step 2.5c: the installer's builder says the manifest is stale. */
+    public function test_a_manifest_the_installer_builder_would_rewrite_is_drift(): void
+    {
+        $this->tool('build-manifest.php', 1, 'scaffold-manifest.json is stale: run php tools/build-manifest.php');
+        $this->tool('check-manifest.php', 0, 'describes scaffold/');
+
+        [$status, $display] = $this->sync(['--check' => true]);
+
+        self::assertSame(1, $status, $display);
+        self::assertStringContainsString('DRIFT installer manifest: build-manifest.php --check exited 1', $display);
+        self::assertStringContainsString('scaffold-manifest.json is stale', $display);
+        self::assertStringContainsString('1 scaffold copy is out of sync', $display);
+    }
+
+    public function test_a_check_without_the_installer_build_tool_is_drift(): void
+    {
+        $this->tool('check-manifest.php', 0, 'describes scaffold/');
+
+        [$status, $display] = $this->sync(['--check' => true]);
+
+        self::assertSame(1, $status, $display);
+        self::assertStringContainsString('DRIFT installer manifest: could not build: packages/semitexa-installer/tools/build-manifest.php is missing', $display);
     }
 
     public function test_a_manifest_the_installer_check_refuses_is_drift_with_its_findings(): void
     {
+        $this->tool('build-manifest.php', 0, 'scaffold-manifest.json is current (5 files).');
         $this->tool('check-manifest.php', 1, 'bin/semitexa: the file hashes to 1111, the manifest says 2222.');
 
         [$status, $display] = $this->sync(['--check' => true]);
@@ -102,6 +133,7 @@ final class ScaffoldSyncCommandTest extends TestCase
 
     public function test_tags_git_cannot_list_are_drift_not_an_installer_without_releases(): void
     {
+        $this->tool('build-manifest.php', 0, 'scaffold-manifest.json is current (5 files).');
         $this->tool('check-manifest.php', 0, 'describes scaffold/');
         exec('rm -rf ' . escapeshellarg($this->root . '/packages/semitexa-installer/.git'));
 
@@ -109,11 +141,13 @@ final class ScaffoldSyncCommandTest extends TestCase
 
         self::assertSame(1, $status, $display);
         self::assertStringContainsString('DRIFT installer manifest: could not check: git could not list the release tags', $display);
-        self::assertFileDoesNotExist($this->root . '/tool-runs.log', 'the check ran without the history it could not read');
+        self::assertSame(['sibling scaffold:sync-docs', 'sibling update:scaffold:rebuild', 'ran build-manifest.php --check'], $this->toolRuns(), 'the check did not run without the history it could not read');
     }
 
     public function test_a_check_without_the_installer_check_tool_is_drift(): void
     {
+        $this->tool('build-manifest.php', 0, 'scaffold-manifest.json is current (5 files).');
+
         [$status, $display] = $this->sync(['--check' => true]);
 
         self::assertSame(1, $status, $display);
@@ -122,6 +156,7 @@ final class ScaffoldSyncCommandTest extends TestCase
 
     public function test_an_update_copy_the_rebuild_check_refuses_is_drift(): void
     {
+        $this->tool('build-manifest.php', 0, 'scaffold-manifest.json is current (5 files).');
         $this->tool('check-manifest.php', 0, 'describes scaffold/');
 
         [$status, $display] = $this->sync(['--check' => true], rebuildExit: 1);
@@ -133,6 +168,7 @@ final class ScaffoldSyncCommandTest extends TestCase
     /** Step 4b of one source for bin/semitexa: ultimate's copies are neither required nor written. */
     public function test_ultimate_holds_no_copy_and_a_stale_one_is_left_alone(): void
     {
+        $this->tool('build-manifest.php', 0, 'scaffold-manifest.json is current (5 files).');
         $this->tool('check-manifest.php', 0, 'describes scaffold/');
 
         [$status, $display] = $this->sync(['--check' => true]);
@@ -148,18 +184,42 @@ final class ScaffoldSyncCommandTest extends TestCase
     }
 
     /**
-     * update:scaffold:rebuild (step 4) writes the installer's manifest; a write
-     * runs none of the installer's tools after it.
+     * Step 2.5c: the installer's builder writes its manifest, after update's
+     * rebuild (which still writes it until 2.5b), so the installer has the
+     * last word; a write runs no check.
      */
-    public function test_a_write_leaves_the_installer_manifest_to_the_rebuild(): void
+    public function test_a_write_runs_the_installer_builder_after_the_rebuild(): void
     {
+        $this->tool('build-manifest.php', 0, 'scaffold-manifest.json written (5 files).');
+        $this->tool('check-manifest.php', 0, 'describes scaffold/');
+
         [$status, $display] = $this->sync([]);
 
         self::assertSame(0, $status, $display);
-        self::assertSame(['scaffold:sync-docs', 'update:scaffold:rebuild'], $this->siblingRuns);
+        self::assertSame(['sibling scaffold:sync-docs', 'sibling update:scaffold:rebuild', 'ran build-manifest.php'], $this->toolRuns());
+        self::assertStringContainsString('ok     installer manifest: build-manifest.php: scaffold-manifest.json written (5 files).', $display);
         self::assertMatchesRegularExpression('/Everything already in sync|Scaffold propagated/', $display, 'the write said how it ended');
-        self::assertStringNotContainsString('installer manifest', $display);
-        self::assertFileDoesNotExist($this->root . '/tool-runs.log', 'no installer tool ran in a write');
+    }
+
+    /** A scaffold file with no policy row stops the installer's builder, and the sync with it. */
+    public function test_a_write_the_installer_builder_refuses_fails_with_its_reason(): void
+    {
+        $this->tool('build-manifest.php', 2, 'scaffold/docker-compose.nats.yml has no policy row in resources/scaffold-policy.php');
+
+        [$status, $display] = $this->sync([]);
+
+        self::assertSame(1, $status, $display);
+        self::assertStringContainsString('DRIFT installer manifest: build-manifest.php exited 2', $display);
+        self::assertStringContainsString('docker-compose.nats.yml has no policy row', $display);
+        self::assertStringContainsString('The installer could not build its manifest.', $display);
+    }
+
+    public function test_a_write_without_the_installer_build_tool_fails(): void
+    {
+        [$status, $display] = $this->sync([]);
+
+        self::assertSame(1, $status, $display);
+        self::assertStringContainsString('build-manifest.php is missing', $display);
     }
 
     /**
@@ -184,6 +244,12 @@ final class ScaffoldSyncCommandTest extends TestCase
     {
         $record = function (string $run): void {
             $this->siblingRuns[] = $run;
+        };
+
+        $log = $this->root . '/tool-runs.log';
+        $record = function (string $run) use ($record, $log): void {
+            $record($run);
+            file_put_contents($log, 'sibling ' . explode(' ', $run)[0] . "\n", FILE_APPEND);
         };
 
         return new class ($name, $exit, $record) extends Command {
@@ -219,6 +285,14 @@ final class ScaffoldSyncCommandTest extends TestCase
             var_export($message, true),
             $exit,
         ));
+    }
+
+    /** @return list<string> the siblings and installer tools, in the order they ran */
+    private function toolRuns(): array
+    {
+        $log = $this->root . '/tool-runs.log';
+
+        return is_file($log) ? array_values(array_filter(explode("\n", (string) file_get_contents($log)))) : [];
     }
 
     private function write(string $relative, string $content): void

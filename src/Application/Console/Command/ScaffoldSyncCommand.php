@@ -37,8 +37,11 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  *   4. installer scaffold → semitexa-update resources/scaffold + manifest
  *      (via update:scaffold:rebuild)
  *   5. semitexa/installer's own manifest, which update reads from vendor/ from
- *      step 2 of one source for bin/semitexa: written by step 4, checked by the
- *      installer's own tool in --check ({@see InstallerManifestTools})
+ *      step 2 of one source for bin/semitexa: from step 2.5 written by the
+ *      installer's tools/build-manifest.php from its own policy, after step 4
+ *      so it has the last word while update's rebuild still writes it too;
+ *      in --check the build tool says whether it is stale and check-manifest.php
+ *      checks it against the last release ({@see InstallerManifestTools})
  *
  * `--check` performs no writes and exits 1 on any drift — usable as a CI /
  * ai:verify gate. Only meaningful in the framework authoring workspace where
@@ -147,9 +150,18 @@ final class ScaffoldSyncCommand extends BaseCommand
         }
 
         // 5. semitexa/installer's own manifest, which update reads from vendor/.
-        // Step 4 wrote it; a check asks the installer's tool whether it holds.
+        // The installer's builder writes it from the installer's own policy
+        // (step 2.5); it runs after step 4, which still writes it too until
+        // update's rebuild drops its installer half (2.5b), so the installer has
+        // the last word. A check asks the builder whether it is stale, then the
+        // check tool whether it holds against the last release.
+        $installerTools = new InstallerManifestTools($root);
         if ($check) {
-            $drift += $this->checkInstallerManifest(new InstallerManifestTools($root), $io);
+            $drift += $this->buildInstallerManifest($installerTools, $io, check: true);
+            $drift += $this->checkInstallerManifest($installerTools, $io);
+        } elseif ($this->buildInstallerManifest($installerTools, $io, check: false) > 0) {
+            $io->error('The installer could not build its manifest.');
+            return Command::FAILURE;
         }
 
         if ($check) {
@@ -166,12 +178,41 @@ final class ScaffoldSyncCommand extends BaseCommand
         }
 
         $manifestNote = $manifestRegenerated
-            ? ' and manifest regenerated'
-            : ' (semitexa-update not installed — manifest NOT regenerated)';
+            ? ' and manifests regenerated'
+            : ' and the installer manifest regenerated (semitexa-update not installed — its manifest NOT regenerated)';
         $io->success($drift > 0
             ? "Scaffold propagated ({$drift} file(s) refreshed){$manifestNote}."
             : "Everything already in sync{$manifestNote}.");
         return Command::SUCCESS;
+    }
+
+    /**
+     * Runs the installer's manifest builder: writes the manifest, or under
+     * $check says whether it is stale.
+     *
+     * A missing builder, or one that stops (a scaffold file with no policy row,
+     * a file it cannot read or write), counts with its output, never as a
+     * manifest with nothing to do.
+     *
+     * @return int 1 when the builder did not pass, 0 when it did
+     */
+    private function buildInstallerManifest(InstallerManifestTools $tools, SymfonyStyle $io, bool $check): int
+    {
+        try {
+            $command = $tools->buildCommand($check);
+        } catch (\RuntimeException $e) {
+            $io->writeln("  <comment>DRIFT</comment> installer manifest: could not build: {$e->getMessage()}");
+            return 1;
+        }
+        [$exit, $text] = $tools->run($command['argv']);
+        if ($exit === 0) {
+            $io->writeln("  <info>ok</info>     installer manifest: {$command['label']}: " . trim($text));
+            return 0;
+        }
+        $io->writeln("  <comment>DRIFT</comment> installer manifest: {$command['label']} exited {$exit}");
+        $io->writeln(preg_replace('/^/m', '         ', rtrim($text)) ?? rtrim($text));
+
+        return 1;
     }
 
     /**

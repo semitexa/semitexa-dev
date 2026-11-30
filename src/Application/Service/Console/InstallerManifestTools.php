@@ -13,7 +13,8 @@ namespace Semitexa\Dev\Application\Service\Console;
  * tools/check-manifest.php says the manifest describes scaffold/ in a form
  * every released update reads, and still knows every hash the manifest at the
  * installer's last release tag knew (Fable's review of the step 2 plan, D2 and
- * D3). update:scaffold:rebuild writes it.
+ * D3). From step 2.5 the installer's tools/build-manifest.php writes it, from
+ * the installer's own policy.
  *
  * The release stage installer-manifest-fresh runs the same check on the host;
  * this is the same question asked at verify time, from the PR that changes the
@@ -47,6 +48,29 @@ final class InstallerManifestTools
         return [
             'label' => 'check-manifest.php',
             'argv' => $previous !== null ? [$checkTool, '--previous=' . $previous] : [$checkTool],
+        ];
+    }
+
+    /**
+     * The installer's own builder, which writes the manifest from scaffold/ and
+     * resources/scaffold-policy.php (step 2.5 of one source for bin/semitexa),
+     * or under --check only says whether what it would write differs.
+     *
+     * A missing build tool throws, as a missing check tool does.
+     *
+     * @return array{label: string, argv: list<string>}
+     * @throws \RuntimeException when the build tool is missing
+     */
+    public function buildCommand(bool $check): array
+    {
+        $buildTool = $this->tool('build-manifest.php');
+        if ($buildTool === null) {
+            throw new \RuntimeException(self::INSTALLER . '/tools/build-manifest.php is missing: the manifest semitexa/update reads cannot be built.');
+        }
+
+        return [
+            'label' => 'build-manifest.php' . ($check ? ' --check' : ''),
+            'argv' => $check ? [$buildTool, '--check'] : [$buildTool],
         ];
     }
 
