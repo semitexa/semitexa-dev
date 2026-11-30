@@ -82,12 +82,23 @@ final class AiReportCommand extends BaseCommand
                 ? 'draft requested'
                 : 'gh is unavailable or unauthenticated';
 
+            $newIssueUrl = $reporter->newIssueUrl($report, $repo);
+            $searchUrl = $reporter->searchUrl($report, $repo);
+
             return $this->emit($output, $json, [
-                'status' => 'drafted',
-                'reason' => $reason,
-                'path'   => $path,
-                'repo'   => $repo,
-            ], sprintf("Not published (%s).\nDraft saved to %s", $reason, $path));
+                'status'        => 'drafted',
+                'reason'        => $reason,
+                'path'          => $path,
+                'repo'          => $repo,
+                'search_url'    => $searchUrl,
+                'new_issue_url' => $newIssueUrl,
+            ], sprintf(
+                "Not published (%s).\nDraft saved to %s\nCheck it is not filed already: %s\nFile it in a browser (nothing is sent until you submit): %s",
+                $reason,
+                $path,
+                $searchUrl,
+                $newIssueUrl,
+            ));
         }
 
         $duplicates = $reporter->findDuplicates($report, $repo);
