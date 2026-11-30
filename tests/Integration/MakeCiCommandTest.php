@@ -19,6 +19,7 @@ final class MakeCiCommandTest extends TestCase
 {
     private string $tmpRoot;
     private ?string $originalCwd = null;
+    private ?string $originalRoot = null;
 
     protected function setUp(): void
     {
@@ -26,6 +27,7 @@ final class MakeCiCommandTest extends TestCase
         mkdir($this->tmpRoot . '/src/modules', 0755, true);
         file_put_contents($this->tmpRoot . '/composer.json', '{"name":"temp/project"}');
         $this->originalCwd = getcwd() ?: null;
+        $this->originalRoot = self::rootSlot()->getValue();
         chdir($this->tmpRoot);
         ProjectRoot::reset();
     }
@@ -35,8 +37,14 @@ final class MakeCiCommandTest extends TestCase
         if ($this->originalCwd !== null) {
             chdir($this->originalCwd);
         }
-        ProjectRoot::reset();
+        // The root cached before this test, null included, not a fresh lookup.
+        self::rootSlot()->setValue(null, $this->originalRoot);
         $this->removeDir($this->tmpRoot);
+    }
+
+    private static function rootSlot(): \ReflectionProperty
+    {
+        return new \ReflectionProperty(ProjectRoot::class, 'root');
     }
 
     /** @return iterable<string, array{string, string}> */
@@ -63,6 +71,9 @@ final class MakeCiCommandTest extends TestCase
             self::commandsOf($host, $pipeline),
             'the pipeline runs the same two commands as a developer, in that order',
         );
+        if ($host === 'github') {
+            $this->assertMatchesRegularExpression('/^ +persist-credentials: false$/m', $pipeline, 'install and tests run with no git token left in .git/config');
+        }
         $this->assertSame([$path], self::filesUnder($this->tmpRoot, ['composer.json']), 'nothing for any other host');
     }
 
@@ -84,7 +95,9 @@ final class MakeCiCommandTest extends TestCase
         $tester = new CommandTester(new MakeCiCommand());
         $tester->execute(['--host' => 'github', '--write' => true, '--json' => true]);
 
-        $this->assertSame('conflict', json_decode(trim($tester->getDisplay()), true)['result']['status']);
+        $decoded = json_decode(trim($tester->getDisplay()), true);
+        $this->assertSame('conflict', $decoded['result']['status']);
+        $this->assertContains('--write', $decoded['result']['replay_args'], 'the --force retry it suggests must write, not dry-run');
         $this->assertSame("# mine\n", file_get_contents($this->tmpRoot . '/.github/workflows/semitexa.yml'));
     }
 

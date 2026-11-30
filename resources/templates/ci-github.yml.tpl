@@ -19,6 +19,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Nothing below pushes, so no installed package or test reads the token from .git/config.
+          persist-credentials: false
       - name: Install the Composer packages
         run: bin/semitexa install
       - name: PHPUnit, then the E2E specs

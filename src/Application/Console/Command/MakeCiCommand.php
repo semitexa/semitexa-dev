@@ -61,7 +61,9 @@ final class MakeCiCommand extends BaseCommand
             'host' => $host,
             'dryRun' => $input->getOption('dry-run') || !$input->getOption('write'),
         ]);
-        $replayArgs = ReplayArgBuilder::fromInput($input, ['host']);
+        // A conflict suggests the same command with --force; without --write that
+        // replay would be a dry run and change nothing (review, dev#322).
+        $replayArgs = ReplayArgBuilder::fromInput($input, ['host'], $plan->dryRun ? [] : ['write']);
         $steps = [
             'Commit ' . $plan->files[0]->path . ' and push: the pipeline runs bin/semitexa install, then bin/semitexa test:run',
         ];
