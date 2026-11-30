@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Generation\Support;
 
+use Semitexa\Dev\Application\Service\Generation\Builder\CiPlanBuilder;
 use Semitexa\Dev\Application\Service\Generation\Data\GenerationResult;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -154,6 +155,7 @@ final class GenerationPreflight
         return match ($option) {
             'module' => self::existingModules($projectRoot),
             'method' => ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+            'host' => array_keys(CiPlanBuilder::HOSTS),
             default => [],
         };
     }
