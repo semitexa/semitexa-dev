@@ -205,10 +205,15 @@ final class IssueReporter
         $url = self::issueFormUrl($repo, $report->title, $body);
         $cut = $body;
         while (strlen($url) > self::MAX_URL_LENGTH && $cut !== '') {
-            $over = strlen($url) - self::MAX_URL_LENGTH;
-            // One character can take up to 12 bytes once encoded (4 UTF-8 bytes, each %XX).
-            $cut = mb_substr($cut, 0, max(0, mb_strlen($cut) - intdiv($over, 3) - 1));
+            $cut = self::shorter($cut, strlen($url) - self::MAX_URL_LENGTH);
             $url = self::issueFormUrl($repo, $report->title, $cut . self::CUT_NOTE);
+        }
+        // The title has no length limit of its own, and a body cut to nothing
+        // still left a long one over the limit (review, dev#323): it is cut too.
+        $title = $report->title;
+        while (strlen($url) > self::MAX_URL_LENGTH && $title !== '') {
+            $title = self::shorter($title, strlen($url) - self::MAX_URL_LENGTH);
+            $url = self::issueFormUrl($repo, $title . '…', self::CUT_NOTE);
         }
 
         return $url;
@@ -218,6 +223,20 @@ final class IssueReporter
     public function searchUrl(DefectReport $report, string $repo): string
     {
         return 'https://github.com/' . $repo . '/issues?' . http_build_query(['q' => 'is:issue ' . $report->searchTerms()], '', '&', PHP_QUERY_RFC3986);
+    }
+
+    /**
+     * The text cut by about as many characters as $over encoded bytes take.
+     * A character costs 1 to 12 bytes once encoded, so its share is read from
+     * the text itself: Cyrillic at 6 a character was cut to nothing in one step
+     * when every character was counted as 3.
+     */
+    private static function shorter(string $text, int $over): string
+    {
+        $chars = mb_strlen($text);
+        $perChar = max(1.0, strlen(rawurlencode($text)) / max(1, $chars));
+
+        return mb_substr($text, 0, max(0, $chars - (int) ceil($over / $perChar) - 1));
     }
 
     private static function issueFormUrl(string $repo, string $title, string $body): string

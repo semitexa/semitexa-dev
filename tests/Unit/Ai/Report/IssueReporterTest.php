@@ -109,6 +109,28 @@ final class IssueReporterTest extends TestCase
         self::assertTrue(mb_check_encoding($query['body'], 'UTF-8'), 'a cut never splits a character');
     }
 
+    /** A title has no length limit of its own: the whole URL stays under the limit (review, dev#323). */
+    #[Test]
+    public function a_title_too_long_for_a_url_is_cut_too(): void
+    {
+        $report = DefectReport::create(
+            title: str_repeat('Ж', 4000),
+            summary: 'A title longer than any URL can carry.',
+            evidence: 'bin/semitexa ai:report --title=...',
+            workaround: 'none — blocked',
+        );
+
+        $url = (new IssueReporter($this->root, new FakeRunner()))->newIssueUrl($report, 'semitexa/semitexa-core');
+
+        self::assertStringStartsWith('https://github.com/semitexa/semitexa-core/issues/new?', $url);
+        self::assertLessThanOrEqual(IssueReporter::MAX_URL_LENGTH, strlen($url));
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        self::assertIsString($query['title'] ?? null);
+        self::assertStringStartsWith('ЖЖЖ', $query['title']);
+        self::assertStringEndsWith('…', $query['title']);
+        self::assertTrue(mb_check_encoding($query['title'], 'UTF-8'), 'a cut never splits a character');
+    }
+
     /**
      * Review finding on PR #40: the draft filename came from the fingerprint,
      * which is title-derived and deliberately collision-prone because that is
