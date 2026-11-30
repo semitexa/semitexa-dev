@@ -54,6 +54,25 @@ final class InstallerManifestToolsTest extends TestCase
     }
 
     #[Test]
+    public function the_build_runs_the_installers_own_builder_and_a_check_only_asks(): void
+    {
+        $this->tools('build-manifest.php');
+        $tools = new InstallerManifestTools($this->root);
+        $builder = $this->root . self::INSTALLER . '/tools/build-manifest.php';
+
+        self::assertSame(['label' => 'build-manifest.php', 'argv' => [$builder]], $tools->buildCommand(false));
+        self::assertSame(['label' => 'build-manifest.php --check', 'argv' => [$builder, '--check']], $tools->buildCommand(true));
+    }
+
+    #[Test]
+    public function a_build_without_the_build_tool_cannot_run(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('build-manifest.php is missing');
+        (new InstallerManifestTools($this->root))->buildCommand(false);
+    }
+
+    #[Test]
     public function the_history_check_is_given_the_earlier_manifest(): void
     {
         $this->tools('check-manifest.php');
