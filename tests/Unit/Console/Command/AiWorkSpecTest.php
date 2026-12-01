@@ -88,6 +88,7 @@ final class AiWorkSpecTest extends TestCase
     private function work(array $input): array
     {
         $this->work->execute($input + ['--json' => true]);
+        self::assertSame(0, $this->work->getStatusCode(), $this->work->getDisplay());
         $result = json_decode($this->work->getDisplay(), true);
         self::assertIsArray($result, $this->work->getDisplay());
 
@@ -101,6 +102,7 @@ final class AiWorkSpecTest extends TestCase
     private function approve(array $input): array
     {
         $this->approve->execute($input + ['--words' => 'Так']);
+        self::assertSame(0, $this->approve->getStatusCode(), $this->approve->getDisplay());
         $result = json_decode($this->approve->getDisplay(), true);
         self::assertIsArray($result, $this->approve->getDisplay());
 
@@ -197,5 +199,94 @@ final class AiWorkSpecTest extends TestCase
         $shown = $this->work(['action' => 'show', '--id' => 'tk-a'])['task'];
         self::assertSame(['when a -> then b', 'rewritten, as an agent does at every stop'], [$shown['spec'], $shown['next_step']]);
         self::assertArrayNotHasKey('spec_changed_since_approval', $shown);
+    }
+
+    /** Review of semitexa-dev#328: an empty --spec is a spec taken away; an omitted one changes nothing. */
+    public function test_an_empty_spec_takes_the_spec_away_and_an_omitted_one_keeps_it(): void
+    {
+        $this->start('tk-a', 'when a -> then b');
+        $this->approve(['--id' => 'tk-a']);
+
+        $this->work(['action' => 'update', '--id' => 'tk-a', '--next-step' => 'only a step']);
+        self::assertSame('when a -> then b', $this->tasks->get('tk-a')->spec);
+
+        $this->work(['action' => 'update', '--id' => 'tk-a', '--spec' => '', '--next-step' => 'and the spec goes']);
+        $task = $this->tasks->get('tk-a');
+        self::assertSame([null, 'and the spec goes', true], [$task->spec, $task->nextStep, $task->specChangedSinceApproval()], 'a removal is a change the approval does not cover');
+
+        $this->start('tk-b', 'when c -> then d');
+        $this->work(['action' => 'update', '--id' => 'tk-b', '--spec' => "  \n"]);
+        self::assertNull($this->tasks->get('tk-b')->spec, 'a blank spec is no spec');
+    }
+
+    /** Review of semitexa-dev#328: an approval is of the text the owner was shown. */
+    public function test_an_approval_naming_the_spec_it_saw_is_refused_when_the_spec_is_another_one(): void
+    {
+        $this->start('tk-a', 'when a -> then b');
+        $seen = $this->work(['action' => 'show', '--id' => 'tk-a'])['task']['spec_hash'];
+        self::assertSame(Task::specHash('when a -> then b'), $seen);
+        $this->work(['action' => 'update', '--id' => 'tk-a', '--spec' => 'when a -> then c']);
+
+        $this->approve->execute(['--id' => 'tk-a', '--words' => 'Так', '--spec-hash' => $seen]);
+        $refused = json_decode($this->approve->getDisplay(), true);
+        self::assertSame(1, $this->approve->getStatusCode());
+        self::assertSame(['partial', []], [$refused['status'], $refused['changed']]);
+        self::assertStringContainsString("the spec of 'tk-a' is not the one the owner was shown", $refused['failed']['tk-a']);
+        self::assertNull($this->tasks->get('tk-a')->approval, 'nothing was approved');
+
+        // The spec as it is now, named by 8 characters or in full, is approved.
+        $now = Task::specHash('when a -> then c') ?? '';
+        self::assertSame(['tk-a'], $this->approve(['--id' => 'tk-a', '--spec-hash' => substr($now, 0, 8)])['changed']);
+        self::assertSame($now, $this->tasks->get('tk-a')->approval?->specHash);
+        $this->work(['action' => 'update', '--id' => 'tk-a', '--spec' => 'when a -> then d']);
+        self::assertSame(['tk-a'], $this->approve(['--id' => 'tk-a', '--spec-hash' => Task::specHash('when a -> then d')])['changed']);
+    }
+
+    /** An approved task whose spec is the one named stays as it was; naming another one is refused even then. */
+    public function test_naming_a_spec_is_checked_even_when_the_task_would_stay_as_it_is(): void
+    {
+        $this->start('tk-a', 'when a -> then b');
+        $this->approve(['--id' => 'tk-a']);
+
+        self::assertSame(['tk-a'], $this->approve(['--id' => 'tk-a', '--spec-hash' => Task::specHash('when a -> then b')])['unchanged']);
+
+        $this->approve->execute(['--id' => 'tk-a', '--words' => 'Так', '--spec-hash' => Task::specHash('what the owner thought it said')]);
+        self::assertSame(1, $this->approve->getStatusCode());
+        self::assertStringContainsString('is not the one the owner was shown', $this->approve->getDisplay());
+    }
+
+    /** @return iterable<string, array{array<string, mixed>}> */
+    public static function badSpecHashUses(): iterable
+    {
+        yield 'with an epic' => [['--epic' => 'ep-a', '--spec-hash' => 'abcdef12']];
+        yield 'too short' => [['--id' => 'tk-a', '--spec-hash' => 'abc']];
+        yield 'not hex' => [['--id' => 'tk-a', '--spec-hash' => 'ZZZZZZZZ']];
+        yield 'with revoke' => [['--id' => 'tk-a', '--spec-hash' => 'abcdef12', '--revoke' => true]];
+    }
+
+    /** @param array<string, mixed> $input */
+    #[\PHPUnit\Framework\Attributes\DataProvider('badSpecHashUses')]
+    public function test_a_spec_hash_is_used_with_one_task_and_written_as_hex(array $input): void
+    {
+        $this->start('tk-a', 'when a -> then b');
+        $this->approve->execute($input + ['--words' => 'Так']);
+
+        self::assertSame(1, $this->approve->getStatusCode());
+        self::assertStringContainsString('--spec-hash names the spec of one task', $this->approve->getDisplay());
+        self::assertNull($this->tasks->get('tk-a')->approval);
+    }
+
+    /** Review of semitexa-dev#328: a discarded task takes no approval, so none is suggested. */
+    public function test_no_reapproval_is_suggested_for_a_discarded_task(): void
+    {
+        $this->start('tk-a', 'when a -> then b');
+        $this->approve(['--id' => 'tk-a']);
+        $this->work(['action' => 'update', '--id' => 'tk-a', '--spec' => 'when a -> then c']);
+        self::assertContains('ai:work:approve', array_column($this->work(['action' => 'show', '--id' => 'tk-a'])['next_command'], 'cmd'));
+
+        $discarded = $this->work(['action' => 'update', '--id' => 'tk-a', '--status' => 'discarded']);
+        self::assertTrue($discarded['task']['spec_changed_since_approval'], 'still true of the record');
+        self::assertContains('ai:trace', array_column($discarded['next_command'], 'cmd'), 'the other hints are still given');
+        self::assertNotContains('ai:work:approve', array_column($discarded['next_command'], 'cmd'));
     }
 }

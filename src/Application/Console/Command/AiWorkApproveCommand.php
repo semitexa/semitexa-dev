@@ -64,6 +64,7 @@ final class AiWorkApproveCommand extends BaseCommand
             ->addOption('epic', null, InputOption::VALUE_REQUIRED, 'Approve every task in this epic except discarded ones')
             ->addOption('words', null, InputOption::VALUE_REQUIRED, 'The owner\'s own words')
             ->addOption('by', null, InputOption::VALUE_REQUIRED, 'Who decided (default: owner)')
+            ->addOption('spec-hash', null, InputOption::VALUE_REQUIRED, 'With --id: the spec_hash (8 or more hex characters of it) of the spec the owner was shown; refused, under the lock, if the task\'s spec is not that one now')
             ->addOption('revoke', null, InputOption::VALUE_NONE, 'Return to ideas instead of approving')
             ->addOption('json', null, InputOption::VALUE_NONE, 'One JSON envelope (always; kept for the ai:* convention)');
     }
@@ -85,6 +86,10 @@ final class AiWorkApproveCommand extends BaseCommand
             return $this->fail($output, '--words and --by must be valid UTF-8');
         }
         $revoke = (bool) $input->getOption('revoke');
+        $seen = self::text($input, 'spec-hash');
+        if ($seen !== '' && ($id === '' || $revoke || preg_match('/\A[0-9a-f]{8,64}\z/', $seen) !== 1)) {
+            return $this->fail($output, '--spec-hash names the spec of one task the owner is approving: use it with --id, as 8 to 64 lower-case hex characters of spec_hash, and not with --revoke');
+        }
 
         try {
             $tasks = $id !== '' ? [$this->taskStore->get($id)] : $this->tasksOfEpic($epicId, $revoke);
@@ -106,7 +111,8 @@ final class AiWorkApproveCommand extends BaseCommand
         $unchanged = [];
         $failed = [];
         foreach ($tasks as $task) {
-            if (self::staysAsItIs($task, $revoke)) {
+            // A named spec is checked under the lock whatever the task is, so it is not passed over here.
+            if ($seen === '' && self::staysAsItIs($task, $revoke)) {
                 $unchanged[] = $task->id;
                 continue;
             }
@@ -114,7 +120,12 @@ final class AiWorkApproveCommand extends BaseCommand
             try {
                 // Judged again under the lock: the task may have moved since the listing.
                 $wrote = false;
-                $this->taskStore->change($task->id, static function (Task $current) use ($by, $words, $now, $revoke, &$wrote): Task {
+                $this->taskStore->change($task->id, static function (Task $current) use ($by, $words, $now, $revoke, $seen, &$wrote): Task {
+                    // Before anything else, under the lock: an approval is of the text the owner was shown, not of what is there by now.
+                    $hash = Task::specHash($current->spec);
+                    if ($seen !== '' && ($hash === null || !str_starts_with($hash, $seen))) {
+                        throw new \RuntimeException("the spec of '{$current->id}' is not the one the owner was shown (spec_hash now " . ($hash === null ? 'none' : substr($hash, 0, 12)) . '): show it again and approve that');
+                    }
                     if (self::staysAsItIs($current, $revoke)) {
                         return $current;
                     }

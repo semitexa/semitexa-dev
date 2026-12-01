@@ -79,6 +79,14 @@ final class TaskSpecTest extends TestCase
         self::assertFalse($this->task(null, $this->approved(specOfApproval: null))->specChangedSinceApproval());
     }
 
+    public function test_the_spec_is_taken_away_by_an_empty_one_and_kept_by_none(): void
+    {
+        $task = $this->task('when a -> then b', null);
+
+        self::assertNull($task->with(spec: '')->spec);
+        self::assertSame('when a -> then b', $task->with(spec: null, nextStep: 'x')->spec);
+    }
+
     public function test_an_approval_by_rule_is_not_judged_by_the_spec(): void
     {
         self::assertFalse($this->task('anything', $this->approved('rule', 'something else'))->specChangedSinceApproval());
@@ -93,6 +101,9 @@ final class TaskSpecTest extends TestCase
         self::assertArrayNotHasKey('spec_changed_since_approval', $kept->toView());
         self::assertSame('when a -> then c', $moved->toArray()['spec']);
         self::assertArrayNotHasKey('spec_changed_since_approval', $moved->toArray());
-        self::assertSame($kept->toArray(), $kept->toView());
+        self::assertSame($kept->toArray() + ['spec_hash' => Task::specHash('when a -> then b')], $kept->toView(), 'the view adds the hash of the spec, to be named when approving');
+        $noSpec = $this->task(null, null)->toView();
+        self::assertSame('next', $noSpec['next_step']);
+        self::assertArrayNotHasKey('spec_hash', $noSpec);
     }
 }

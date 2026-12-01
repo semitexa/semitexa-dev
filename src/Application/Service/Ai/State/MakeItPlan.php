@@ -255,7 +255,7 @@ final readonly class MakeItPlan
             : 'Found a bug or debt off your path? ' . $mode->label() . ': file it as an idea and carry on: bin/semitexa ai:work start --id=<id> --epic=<epic> --title="<what>" --context-ref=<path> --evidence="<command> => <its output>", with no recipe and no phase. Only a blocker counts at once: add --recipe=fix_bug --blocker=<' . implode('|', TaskFiling::BLOCKERS) . '>. One class of finding is one ticket; end your report with Done / Quarantined (the idea ids). Do not go looking for more.';
 
         return [
-            ...($specChanged ? ["The spec of {$id} is not what the owner approved (spec_changed_since_approval): show it to them as it is now and ask whether it stands. On their yes: bin/semitexa ai:work:approve --id={$id} --words=\"<what they said>\". Build nothing on it before that."] : []),
+            ...($specChanged ? ["The spec of {$id} is not what the owner approved (spec_changed_since_approval): show it to them as it is now and ask whether it stands. On their yes: bin/semitexa ai:work:approve --id={$id} --spec-hash=<spec_hash from ai:work show, as you showed it> --words=\"<what they said>\". Build nothing on it before that."] : []),
             "Claim it: bin/semitexa ai:work update --id={$id} --status=in_progress.",
             'Do it, with a test: a task counts as done only when a test proves it. Docs and config need none.',
             ...self::authority($ownerDecides),

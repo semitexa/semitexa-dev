@@ -77,7 +77,10 @@ final readonly class Task
      */
     public function toView(): array
     {
-        return $this->toArray() + ($this->specChangedSinceApproval() ? ['spec_changed_since_approval' => true] : []);
+        $hash = self::specHash($this->spec);
+
+        // spec_hash is what ai:work:approve --spec-hash is given: the text the owner saw, named.
+        return $this->toArray() + ($hash === null ? [] : ['spec_hash' => $hash]) + ($this->specChangedSinceApproval() ? ['spec_changed_since_approval' => true] : []);
     }
 
     /** An idea until someone approves it for implementation. */
@@ -155,6 +158,7 @@ final readonly class Task
         ?Phase $phase = null,
         ?string $spec = null,
     ): self {
+        // $spec: null keeps the spec, '' takes it away, any other text replaces it.
         return new self(
             id:           $this->id,
             epicId:       $epicId ?? $this->epicId,
@@ -171,7 +175,7 @@ final readonly class Task
             phase:        $phase ?? $this->phase,
             proof:        $this->proof,
             noProof:      $this->noProof,
-            spec:         $spec ?? $this->spec,
+            spec:         $spec === null ? $this->spec : ($spec === '' ? null : $spec),
         );
     }
 

@@ -98,7 +98,7 @@ final class AiWorkCommand extends BaseCommand
             ->addOption('scope', null, InputOption::VALUE_REQUIRED, 'List filter: ' . implode('|', BacklogScope::all()) . ' (default: active)')
             ->addOption('take-over', null, InputOption::VALUE_NONE, 'Take an in_progress task another live agent holds (update)')
             ->addOption('context-ref', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Path or symbol the task is anchored to (repeatable)')
-            ->addOption('spec', null, InputOption::VALUE_REQUIRED, 'What done means, apart from the next step (start sets it, update replaces it; --next-step never touches it). The owner approves this text: once it changes, the task is flagged spec_changed_since_approval until ai:work:approve is run again')
+            ->addOption('spec', null, InputOption::VALUE_REQUIRED, 'What done means, apart from the next step (start sets it, update replaces it, --spec="" takes it away; --next-step never touches it). The owner approves this text: once it changes, the task is flagged spec_changed_since_approval until ai:work:approve is run again')
             ->addOption('next-step', null, InputOption::VALUE_REQUIRED, 'One-line next step for the resuming agent')
             ->addOption('note', null, InputOption::VALUE_REQUIRED, 'Free-form note (appended to the linked trace)')
             ->addOption('no-proof-because', null, InputOption::VALUE_REQUIRED, 'Close a task no test can prove, with the reason: at least 20 characters, only with update --status=done, refused after a failing ai:verify run; kept on the task')
@@ -334,7 +334,7 @@ final class AiWorkCommand extends BaseCommand
             return $this->error($output, $e->getMessage(), $jsonMode);
         }
         $nextStep = $this->optionalString($input, 'next-step');
-        $spec = $this->optionalString($input, 'spec');
+        $spec = is_string($given = $input->getOption('spec')) ? (trim($given) === '' ? '' : $given) : null; // '' takes the spec away; null is an omitted option
         $refsOpt = ($refs = $this->contextRefs($input)) === [] ? null : $refs;
 
         // Re-parenting. Epic membership is derived from the task, so a move is
