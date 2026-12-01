@@ -61,6 +61,28 @@ final readonly class AcceptanceClaims
         return new self($claims['--proves'], $claims['--unproved']);
     }
 
+    /**
+     * The answers a closed task kept, as claims again: closing it a second time says nothing new.
+     *
+     * @param list<array{n: int, test?: string, reason?: string}> $records
+     */
+    public static function fromRecords(array $records): self
+    {
+        $proves = [];
+        $unproved = [];
+        foreach ($records as $row) {
+            if (isset($row['test'])) {
+                $proves[$row['n']] = $row['test'];
+            } elseif (isset($row['reason'])) {
+                $unproved[$row['n']] = $row['reason'];
+            }
+        }
+        ksort($proves);
+        ksort($unproved);
+
+        return new self($proves, $unproved);
+    }
+
     public function isEmpty(): bool
     {
         return $this->proves === [] && $this->unproved === [];

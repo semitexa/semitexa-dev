@@ -273,6 +273,51 @@ final class TaskAcceptanceTest extends TestCase
         self::assertSame([['n' => 1, 'test' => 'phpunit:OwnedRouteTest']], $idea->scenarios);
     }
 
+    /**
+     * Review of semitexa-dev#329, round two: the gate read the task before the lock; another update may have added or changed
+     * scenarios since. What is written is judged again, with no claims given too.
+     */
+    public function test_settling_judges_the_task_as_it_is_written_even_when_no_answers_are_given(): void
+    {
+        $this->pass(['phpunit:A']);
+        $proofs = new TaskProofs($this->root);
+
+        // Scenarios approved, no answers: the close names every scenario nobody answered.
+        try {
+            $proofs->settle($this->task(), TaskStatus::DONE);
+            self::fail('a close with scenarios and no answers was not refused');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('scenario 1 has neither --proves=1=<test> nor --unproved=1=<reason>', $e->getMessage());
+        }
+
+        // Scenarios added or changed after the yes: approval comes first.
+        try {
+            $proofs->settle($this->task(approvedWith: Task::specHash('what done means')), TaskStatus::DONE);
+            self::fail('a close of scenarios nobody approved was not refused');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('changed since the owner approved them', $e->getMessage());
+        }
+
+        // A task without scenarios, approved as it stands, closes as before.
+        self::assertSame('what done means', $proofs->settle($this->task(accept: []), TaskStatus::DONE)->spec);
+    }
+
+    /** A task closed with its answers is closed again without repeating them, as long as what the owner approved still stands. */
+    public function test_a_task_closed_again_keeps_the_answers_it_has(): void
+    {
+        $this->pass(['phpunit:OwnedRouteTest']);
+        $answered = [['n' => 1, 'test' => 'phpunit:OwnedRouteTest'], ['n' => 2, 'reason' => self::REASON]];
+
+        self::assertNull($this->refusal($this->task(scenarios: $answered), AcceptanceClaims::none()));
+        self::assertSame($answered, (new TaskProofs($this->root))->settle($this->task(scenarios: $answered), TaskStatus::DONE)->scenarios);
+        self::assertSame($answered, AcceptanceClaims::fromRecords($answered)->records());
+
+        // A test that no longer passes, or a spec changed since the yes, is still caught.
+        $this->pass(['phpunit:SomethingElseTest']);
+        self::assertStringContainsString('phpunit:OwnedRouteTest, which did not pass', (string) $this->refusal($this->task(scenarios: $answered), AcceptanceClaims::none()));
+        self::assertStringContainsString('changed since the owner approved them', (string) $this->refusal($this->task(scenarios: $answered, approvedWith: Task::specHash('what it meant')), AcceptanceClaims::none()));
+    }
+
     public function test_claims_given_for_a_task_with_no_scenarios_are_not_kept_on_it(): void
     {
         $this->pass(['phpunit:A']);
