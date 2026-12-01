@@ -413,6 +413,25 @@ final class AiWorkSpecTest extends TestCase
         self::assertStringContainsString('changed since the owner approved them', $this->work->getDisplay());
     }
 
+    /** Review of semitexa-dev#329, round three: through the command, a reordered list leaves no answers behind. */
+    public function test_a_closed_task_whose_scenarios_are_reordered_is_not_closed_on_the_old_answers(): void
+    {
+        $this->startWithScenarios('tk-a');
+        $this->approve(['--id' => 'tk-a']);
+        $this->work(['action' => 'update', '--id' => 'tk-a', '--status' => 'done', '--unproved' => ['1=' . self::REASON, '2=' . self::REASON . ' in dark mode'], '--no-proof-because' => 'no test can prove these, a person looks']);
+        self::assertCount(2, $this->tasks->get('tk-a')->scenarios);
+
+        $this->work(['action' => 'update', '--id' => 'tk-a', '--accept' => ['when c -> then d', 'when a -> then b']]);
+        $reordered = $this->tasks->get('tk-a');
+        self::assertSame(['when c -> then d', 'when a -> then b'], $reordered->accept);
+        self::assertSame([], $reordered->scenarios);
+        $this->approve(['--id' => 'tk-a', '--words' => 'Так, новий порядок']);
+
+        $this->work->execute(['action' => 'update', '--id' => 'tk-a', '--status' => 'done', '--no-proof-because' => 'no test can prove these, a person looks', '--json' => true]);
+        self::assertSame(1, $this->work->getStatusCode());
+        self::assertStringContainsString('scenario 1 has neither', $this->work->getDisplay());
+    }
+
     public function test_the_claims_are_for_closing_and_must_be_well_formed(): void
     {
         $this->startWithScenarios('tk-a');

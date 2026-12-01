@@ -252,7 +252,8 @@ final readonly class Task
             noProof:      $this->noProof,
             spec:         $spec === null ? $this->spec : ($spec === '' ? null : $spec),
             accept:       $accept ?? $this->accept,
-            scenarios:    $this->scenarios,
+            // The answers are numbered by position: a list that changed (reordered, edited, one dropped) is not the one they answered.
+            scenarios:    $accept === null || $accept === $this->accept ? $this->scenarios : [],
         );
     }
 

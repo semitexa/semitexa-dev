@@ -318,6 +318,20 @@ final class TaskAcceptanceTest extends TestCase
     }
 
     /** A task closed with its answers is closed again without repeating them, as long as what the owner approved still stands. */
+    /** Review of semitexa-dev#329, round three: answers are numbered by position, so a changed list drops them. */
+    public function test_changing_the_scenarios_drops_the_answers_and_leaving_them_keeps_them(): void
+    {
+        $answered = [['n' => 1, 'test' => 'phpunit:OwnedRouteTest'], ['n' => 2, 'reason' => self::REASON]];
+        $task = $this->task(scenarios: $answered);
+
+        self::assertSame($answered, $task->with(accept: self::SCENARIOS)->scenarios, 'the same list');
+        self::assertSame($answered, $task->with(nextStep: 'x')->scenarios, 'no list given');
+        self::assertSame([], $task->with(accept: array_reverse(self::SCENARIOS))->scenarios, 'reordered: the answers would be for the opposite scenarios');
+        self::assertSame([], $task->with(accept: [self::SCENARIOS[0]])->scenarios);
+        self::assertSame([], $task->with(accept: [])->scenarios);
+        self::assertSame(array_reverse(self::SCENARIOS), $task->with(accept: array_reverse(self::SCENARIOS))->accept);
+    }
+
     public function test_a_task_closed_again_keeps_the_answers_it_has(): void
     {
         $this->pass(['phpunit:OwnedRouteTest']);
