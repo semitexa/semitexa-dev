@@ -264,7 +264,8 @@ final class VerificationPlanner
         // not be for phpunit or phpstan.
         // The scaffold's copies, unlike the skills', ARE in git: ultimate's docs
         // mirror (all it keeps since step 4), the root bin/semitexa and guidance docs, and
-        // semitexa-update's resources/scaffold with its checksum manifest. An
+        // the installer's scaffold with its checksum manifest (semitexa-update kept a
+        // copy until step 7c of one source for bin/semitexa). An
         // edit to any of them shows up in a changed-file list, so this triggers
         // on paths instead of running on every invocation — and the paths
         // include the copies, because editing a copy is the failure this exists
@@ -280,14 +281,12 @@ final class VerificationPlanner
                     continue;
                 }
 
-                // Boundaries, not prefixes. 'packages/semitexa-update/resources/scaffold'
+                // Boundaries, not prefixes. 'packages/semitexa-installer/resources/scaffold-manifest'
                 // as a prefix also claims scaffold-notes.md and any other sibling
                 // that happens to start with the word — a file dragged into a rule
                 // it has nothing to do with.
                 if (str_starts_with($path, 'packages/semitexa-installer/scaffold/')
                     || $path === 'packages/semitexa-installer/resources/scaffold-manifest.json'
-                    || str_starts_with($path, 'packages/semitexa-update/resources/scaffold/')
-                    || $path === 'packages/semitexa-update/resources/scaffold-manifest.json'
                     || in_array(preg_replace('#^packages/semitexa-ultimate/#', '', $path, 1, $inUltimate), $inUltimate === 1 ? ScaffoldSyncDocsCommand::MIRRORED_FILES : [], true)
                     || $path === 'bin/semitexa'
                 ) {

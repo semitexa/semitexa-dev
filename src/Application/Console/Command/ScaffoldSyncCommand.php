@@ -18,7 +18,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 /**
  * One-shot propagation of the installer scaffold SSoT into every downstream
  * copy. Replaces the three-tool ritual (bin/sync-scaffold.sh +
- * scaffold:sync-docs + update:scaffold:rebuild) whose partial runs kept
+ * scaffold:sync-docs + update:scaffold:rebuild, now gone) whose partial runs kept
  * shipping drift — a hand-copied scaffold file without a manifest rebuild
  * fails the release gate an hour later.
  *
@@ -33,13 +33,14 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  *      by 2026-11-13 the workspace ran without the intl/bcmath, imagick pin and
  *      uid-1000 user the shipped image has, while its one extra, PCOV, had
  *      long been in the shipped image too (tk-dev-image-drifted-from-shipped).
- *   3. root *.md guidance → ultimate                     (via scaffold:sync-docs)
- *   4. installer scaffold → semitexa-update resources/scaffold + manifest
- *      (via update:scaffold:rebuild)
+ *   3. root *.md guidance → ultimate, and the agent docs → the installer's
+ *      scaffold (via scaffold:sync-docs)
+ *   4. none into semitexa-update any more: it kept a copy of the agent docs
+ *      with its own manifest (update:scaffold:rebuild) until step 7c of one
+ *      source for bin/semitexa, and reads the installer's from then on
  *   5. semitexa/installer's own manifest, which update reads from vendor/ from
- *      step 2 of one source for bin/semitexa: from step 2.5 written by the
- *      installer's tools/build-manifest.php from its own policy, after step 4
- *      so it has the last word while update's rebuild still writes it too;
+ *      step 2 of one source for bin/semitexa, written by the installer's
+ *      tools/build-manifest.php from its own policy after the docs mirror;
  *      in --check the build tool says whether it is stale and check-manifest.php
  *      checks it against the last release ({@see InstallerManifestTools})
  *
@@ -121,40 +122,23 @@ final class ScaffoldSyncCommand extends BaseCommand
             $io->writeln("  <info>synced</info> {$label}");
         }
 
-        // 3 + 4. Delegate the docs mirror, and update's copy with its manifest.
-        // In check mode update:scaffold:rebuild --check compares update's copy and
-        // manifest with what a rebuild would write. That replaced a hash diff of
-        // every installer file against update's copy: from step 2 of one source
-        // for bin/semitexa update keeps only the agent docs, and the diff would
-        // have called every runtime file missing.
-        $manifestRegenerated = false;
-        foreach ([
-            ['scaffold:sync-docs', $check ? ['--check' => true] : []],
-            ['update:scaffold:rebuild', $check ? ['--check' => true] : []],
-        ] as [$name, $args]) {
-            $exit = $this->runSibling($name, $args, $output, $io);
-            if ($exit === null) {
-                continue;
+        // 3. Delegate the docs mirror: ultimate, and the installer's agent docs.
+        // Step 4, update's own copy and manifest (update:scaffold:rebuild), is
+        // gone since step 7c of one source for bin/semitexa.
+        $exit = $this->runSibling('scaffold:sync-docs', $check ? ['--check' => true] : [], $output, $io);
+        if ($exit !== null && $exit !== Command::SUCCESS) {
+            if (!$check) {
+                $io->error("Delegated step 'scaffold:sync-docs' failed.");
+                return Command::FAILURE;
             }
-            if ($exit !== Command::SUCCESS) {
-                if (!$check) {
-                    $io->error("Delegated step '{$name}' failed.");
-                    return Command::FAILURE;
-                }
-                $drift++;
-                continue;
-            }
-            if (!$check && $name === 'update:scaffold:rebuild') {
-                $manifestRegenerated = true;
-            }
+            $drift++;
         }
 
         // 5. semitexa/installer's own manifest, which update reads from vendor/.
-        // The installer's builder writes it from the installer's own policy
-        // (step 2.5); it runs after step 4, which still writes it too until
-        // update's rebuild drops its installer half (2.5b), so the installer has
-        // the last word. A check asks the builder whether it is stale, then the
-        // check tool whether it holds against the last release.
+        // The installer's builder writes it from the installer's own policy,
+        // after the docs mirror, so the agent docs it hashes are the new ones.
+        // A check asks the builder whether it is stale, then the check tool
+        // whether it holds against the last release.
         $installerTools = new InstallerManifestTools($root);
         if ($check) {
             $drift += $this->buildInstallerManifest($installerTools, $io, check: true);
@@ -177,9 +161,7 @@ final class ScaffoldSyncCommand extends BaseCommand
             return Command::SUCCESS;
         }
 
-        $manifestNote = $manifestRegenerated
-            ? ' and manifests regenerated'
-            : ' and the installer manifest regenerated (semitexa-update not installed — its manifest NOT regenerated)';
+        $manifestNote = ' and the installer manifest regenerated';
         $io->success($drift > 0
             ? "Scaffold propagated ({$drift} file(s) refreshed){$manifestNote}."
             : "Everything already in sync{$manifestNote}.");
