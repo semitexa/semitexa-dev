@@ -502,8 +502,8 @@ final class VerificationExecutor
      * The installer scaffold against the four copies it is propagated into.
      *
      * Unlike the agent skills, these copies ARE version-controlled — ultimate's
-     * infra files, the root bin/semitexa, the root guidance docs and
-     * semitexa-update's resources/scaffold plus its checksum manifest — so an
+     * infra files, the root bin/semitexa, the root guidance docs and the
+     * installer's scaffold plus its checksum manifest — so an
      * edit to any of them does reach a changed-file list, and the target is
      * triggered by path rather than run on every invocation.
      *

@@ -37,8 +37,6 @@ final class ScaffoldDriftTargetTest extends TestCase
             'the source of truth' => ['packages/semitexa-installer/scaffold/docker-compose.test.yml'],
             // update reads it from vendor/semitexa/installer from step 2 of one source for bin/semitexa.
             'the installer manifest' => ['packages/semitexa-installer/resources/scaffold-manifest.json'],
-            'the update mirror'   => ['packages/semitexa-update/resources/scaffold/Dockerfile'],
-            'the update manifest' => ['packages/semitexa-update/resources/scaffold-manifest.json'],
             // Since step 4 of one source for bin/semitexa ultimate keeps only
             // the mirrored guidance docs.
             'the ultimate docs mirror' => ['packages/semitexa-ultimate/AGENTS.md'],
@@ -84,8 +82,11 @@ final class ScaffoldDriftTargetTest extends TestCase
             'a similarly named package' => ['packages/semitexa-installer/src/Installer.php'],
             // The prefix 'resources/scaffold' also claims this one; the
             // boundary is the directory separator.
-            'a sibling of the scaffold dir' => ['packages/semitexa-update/resources/scaffold-notes.md'],
-            'a sibling of the manifest'     => ['packages/semitexa-update/resources/scaffold-manifest.json.bak'],
+            'a sibling of the scaffold dir' => ['packages/semitexa-installer/scaffold-notes.md'],
+            'a sibling of the manifest'     => ['packages/semitexa-installer/resources/scaffold-manifest.json.bak'],
+            // verify:accept-test-change step 7c of one source for bin/semitexa: semitexa-update ships no scaffold copy and no manifest any more, so these paths are no copy of anything; the siblings above moved to the installer, whose copy is the one left
+            'update\'s former scaffold copy'     => ['packages/semitexa-update/resources/scaffold/Dockerfile'],
+            'update\'s former manifest'          => ['packages/semitexa-update/resources/scaffold-manifest.json'],
             // Named in the command as deliberately NOT mirrored.
             'a root doc that diverges on purpose' => ['AI_NOTES.md'],
             'a doc that is not root guidance'     => ['docs/SOMETHING.md'],
