@@ -15,31 +15,46 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify;
  * So a test counts as the class's when its source names the class by its FULL
  * name, as a `use` import or a leading-backslash reference, and it lives in the
  * same package's tests (the project's `tests/` for a file outside packages/).
- * Left out on purpose, so the plan stays small and the limit is plain: a test
- * in another package, and a test that only mentions the short name.
+ * A grouped import (`use Ns\{A, B};`) counts, and a changed file may declare its
+ * namespace with a semicolon or with braces. Left out on purpose, so the plan
+ * stays small and the limit is plain: a test in another package, and a test that
+ * only mentions the short name.
+ *
+ * A file that exists and cannot be read is an error naming it: skipping it would
+ * plan fewer tests and pass.
  */
 final class ReferencingTests
 {
     /** @var array<string, array<string, string>> test root => project-relative test path => its source */
     private array $sources = [];
 
-    public function __construct(private readonly string $projectRoot) {}
+    /** @var \Closure(string): (string|false) */
+    private readonly \Closure $read;
+
+    /** @param (\Closure(string): (string|false))|null $read how a file is read; a seam for tests */
+    public function __construct(private readonly string $projectRoot, ?\Closure $read = null)
+    {
+        $this->read = $read ?? static fn (string $path): string|false => @file_get_contents($path);
+    }
 
     /**
      * @return array<string, string> test class name => project-relative path
      */
     public function of(string $changedRelPath): array
     {
-        $class = self::declared($this->projectRoot . '/' . $changedRelPath);
+        $class = $this->declared($this->projectRoot . '/' . $changedRelPath);
         if ($class === null) {
             return [];
         }
         [$fullName, $shortName] = $class;
         // An optional leading backslash makes it a fully qualified reference; a match inside a longer namespace or name does not count.
         $pattern = '~(?<![\w\\\\])\\\\?' . preg_quote($fullName, '~') . '(?![\w\\\\])~';
+        // `use Ns\{A, B};`: the namespace, then the class among the names of the group.
+        $namespace = substr($fullName, 0, -strlen($shortName));
+        $grouped = $namespace === '' ? null : '~\buse\s+\\\\?' . preg_quote($namespace, '~') . '\{[^}]*(?<![\w\\\\])' . preg_quote($shortName, '~') . '(?![\w\\\\])[^}]*\}~';
         $found = [];
         foreach ($this->sourcesIn(self::testRootOf($changedRelPath)) as $relPath => $source) {
-            if (str_contains($source, $shortName) && preg_match($pattern, $source) === 1) {
+            if (str_contains($source, $shortName) && (preg_match($pattern, $source) === 1 || ($grouped !== null && preg_match($grouped, $source) === 1))) {
                 $found[basename($relPath, '.php')] = $relPath;
             }
         }
@@ -56,14 +71,16 @@ final class ReferencingTests
     /**
      * @return array{0: string, 1: string}|null the full name and the short name of the class, interface, trait or enum the file declares
      */
-    private static function declared(string $file): ?array
+    private function declared(string $file): ?array
     {
-        $source = is_file($file) ? file_get_contents($file) : false;
-        if ($source === false
-            || preg_match('/^\s*(?:(?:final|abstract|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)/m', $source, $class) !== 1) {
+        if (!is_file($file)) {
+            return null; // a file that is gone has no class to look for
+        }
+        $source = $this->contents($file);
+        if (preg_match('/^\s*(?:(?:final|abstract|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)/m', $source, $class) !== 1) {
             return null;
         }
-        $namespace = preg_match('/^namespace\s+([^;\s]+)\s*;/m', $source, $found) === 1 ? $found[1] . '\\' : '';
+        $namespace = preg_match('/^namespace\s+([^;{\s]+)\s*[;{]/m', $source, $found) === 1 ? $found[1] . '\\' : '';
 
         return [$namespace . $class[1], $class[1]];
     }
@@ -79,14 +96,22 @@ final class ReferencingTests
         if (is_dir($dir)) {
             foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)) as $entry) {
                 if ($entry instanceof \SplFileInfo && $entry->isFile() && str_ends_with($entry->getFilename(), 'Test.php')) {
-                    $source = file_get_contents($entry->getPathname());
-                    if ($source !== false) {
-                        $sources[ltrim(substr($entry->getPathname(), strlen($this->projectRoot)), '/')] = $source;
-                    }
+                    $sources[ltrim(substr($entry->getPathname(), strlen($this->projectRoot)), '/')] = $this->contents($entry->getPathname());
                 }
             }
         }
 
         return $this->sources[$testRoot] = $sources;
+    }
+
+    /** @throws \RuntimeException a file that exists and cannot be read: skipping it would plan fewer tests and pass */
+    private function contents(string $file): string
+    {
+        $source = ($this->read)($file);
+        if ($source === false) {
+            throw new \RuntimeException("cannot read {$file}: ai:verify cannot tell which tests name the changed class");
+        }
+
+        return $source;
     }
 }

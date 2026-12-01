@@ -140,4 +140,54 @@ final class ReferencingTestsTest extends TestCase
         $phpunit = array_values(array_filter($plan->targets, static fn (VerificationTarget $target): bool => $target->type === VerificationTarget::TYPE_PHPUNIT));
         self::assertSame(['OutputFormatTest'], array_map(static fn (VerificationTarget $target): ?string => $target->testFilter, $phpunit), 'a changed test is the only test planned');
     }
+
+    /** Review of semitexa-dev#330: a grouped import names the class too. */
+    public function test_a_grouped_import_counts_and_a_group_without_the_class_does_not(): void
+    {
+        $this->command();
+        $grouped = static fn (string $name, string $group): string => "<?php\n\nnamespace Acme\\Foo\\Tests;\n\nuse Acme\\Foo\\Console\\{{$group}};\n\nfinal class {$name}\n{\n}\n";
+        $this->write('packages/semitexa-foo/tests/Unit/GroupedTest.php', $grouped('GroupedTest', 'Other, FindingsCommand'));
+        $this->write('packages/semitexa-foo/tests/Unit/OnlyThisTest.php', $grouped('OnlyThisTest', 'FindingsCommand'));
+        $this->write('packages/semitexa-foo/tests/Unit/OtherGroupTest.php', $grouped('OtherGroupTest', 'Other, Another'));
+        $this->write('packages/semitexa-foo/tests/Unit/LongerGroupTest.php', $grouped('LongerGroupTest', 'Other, FindingsCommandHelper'));
+        $this->write('packages/semitexa-foo/tests/Unit/OtherNamespaceTest.php', "<?php\n\nuse Acme\\Bar\\{FindingsCommand};\n\nfinal class OtherNamespaceTest\n{\n}\n");
+
+        $found = array_keys((new ReferencingTests($this->root))->of(self::COMMAND));
+        sort($found);
+
+        self::assertSame(['GroupedTest', 'OnlyThisTest'], $found);
+    }
+
+    /** Review of semitexa-dev#330: a file may declare its namespace with braces. */
+    public function test_a_changed_file_with_a_braced_namespace_is_found_by_its_full_name(): void
+    {
+        $this->write(self::COMMAND, "<?php\n\ndeclare(strict_types=1);\n\nnamespace Acme\\Foo\\Console {\n    final class FindingsCommand\n    {\n    }\n}\n");
+        $this->testImporting('packages/semitexa-foo/tests/Integration/OutputFormatTest.php');
+
+        self::assertSame(['OutputFormatTest' => 'packages/semitexa-foo/tests/Integration/OutputFormatTest.php'], (new ReferencingTests($this->root))->of(self::COMMAND));
+    }
+
+    /** Review of semitexa-dev#330: a gate that cannot read a file fails, and says which. */
+    public function test_a_file_that_exists_and_cannot_be_read_is_an_error_naming_it(): void
+    {
+        $this->command();
+        $this->testImporting('packages/semitexa-foo/tests/Integration/OutputFormatTest.php');
+        $unreadable = static fn (string $needle): \Closure => static fn (string $path): string|false => str_contains($path, $needle) ? false : (string) file_get_contents($path);
+
+        try {
+            (new ReferencingTests($this->root, $unreadable('OutputFormatTest')))->of(self::COMMAND);
+            self::fail('an unreadable test file was skipped');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('cannot read ' . $this->root . '/packages/semitexa-foo/tests/Integration/OutputFormatTest.php', $e->getMessage());
+        }
+        try {
+            (new ReferencingTests($this->root, $unreadable('FindingsCommand.php')))->of(self::COMMAND);
+            self::fail('an unreadable class file was skipped');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('FindingsCommand.php: ai:verify cannot tell which tests name the changed class', $e->getMessage());
+        }
+
+        // A file that is not there is not an error; it has no class to look for.
+        self::assertSame([], (new ReferencingTests($this->root, $unreadable('anything')))->of('packages/semitexa-foo/src/Deleted.php'));
+    }
 }
