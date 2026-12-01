@@ -62,6 +62,76 @@ final class IssueReporterTest extends TestCase
     }
 
     /**
+     * A developer whose company lives on GitLab has neither gh nor a GitHub
+     * login: the draft is filed from a browser, through the tracker's own form,
+     * with title and body filled in (dec-projects-are-host-neutral).
+     */
+    #[Test]
+    public function a_draft_can_be_filed_from_a_browser_without_gh(): void
+    {
+        $reporter = new IssueReporter($this->root, new FakeRunner(['gh auth status' => ['exit' => 127, 'output' => 'gh: command not found']]));
+        $report = $this->report();
+
+        $url = $reporter->newIssueUrl($report, 'semitexa/semitexa-core');
+        self::assertStringStartsWith('https://github.com/semitexa/semitexa-core/issues/new?', $url);
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        self::assertSame($report->title, $query['title'] ?? null);
+        self::assertSame($report->toMarkdown(), $query['body'] ?? null, 'the whole report, when it fits');
+
+        $search = $reporter->searchUrl($report, 'semitexa/semitexa-core');
+        parse_str((string) parse_url($search, PHP_URL_QUERY), $searchQuery);
+        self::assertSame('is:issue ' . $report->searchTerms(), $searchQuery['q'] ?? null, 'the duplicate check, without gh');
+
+        $draft = (string) file_get_contents($reporter->saveDraft($report, 'semitexa/semitexa-core'));
+        self::assertStringContainsString($url, $draft);
+        self::assertStringContainsString($search, $draft);
+        self::assertStringContainsString('gh issue create --repo semitexa/semitexa-core', $draft, 'gh stays the second way');
+    }
+
+    #[Test]
+    public function a_report_too_long_for_a_url_is_cut_and_says_where_the_rest_is(): void
+    {
+        $report = DefectReport::create(
+            title: 'A long trace',
+            summary: 'The evidence is a stack trace far longer than any URL can carry.',
+            evidence: str_repeat("frame ✓ at Semitexa\\Core\\Something->call()\n", 600),
+            workaround: 'none — blocked',
+        );
+
+        $url = (new IssueReporter($this->root, new FakeRunner()))->newIssueUrl($report, 'semitexa/semitexa-core');
+
+        self::assertStringStartsWith('https://github.com/semitexa/semitexa-core/issues/new?', $url);
+        self::assertLessThanOrEqual(IssueReporter::MAX_URL_LENGTH, strlen($url));
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        self::assertIsString($query['body'] ?? null);
+        self::assertStringStartsWith(mb_substr($report->toMarkdown(), 0, 200), $query['body'], 'the cut keeps the start of the report');
+        self::assertStringEndsWith('paste the rest from the draft in var/ai-report/)', $query['body']);
+        self::assertTrue(mb_check_encoding($query['body'], 'UTF-8'), 'a cut never splits a character');
+    }
+
+    /** A title has no length limit of its own: the whole URL stays under the limit (review, dev#323). */
+    #[Test]
+    public function a_title_too_long_for_a_url_is_cut_too(): void
+    {
+        $report = DefectReport::create(
+            title: str_repeat('Ж', 4000),
+            summary: 'A title longer than any URL can carry.',
+            evidence: 'bin/semitexa ai:report --title=...',
+            workaround: 'none — blocked',
+        );
+
+        $url = (new IssueReporter($this->root, new FakeRunner()))->newIssueUrl($report, 'semitexa/semitexa-core');
+
+        self::assertStringStartsWith('https://github.com/semitexa/semitexa-core/issues/new?', $url);
+        self::assertLessThanOrEqual(IssueReporter::MAX_URL_LENGTH, strlen($url));
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        self::assertIsString($query['title'] ?? null);
+        self::assertStringStartsWith('ЖЖЖ', $query['title']);
+        self::assertStringEndsWith('…', $query['title']);
+        self::assertTrue(mb_check_encoding($query['title'], 'UTF-8'), 'a cut never splits a character');
+    }
+
+    /**
      * Review finding on PR #40: the draft filename came from the fingerprint,
      * which is title-derived and deliberately collision-prone because that is
      * what makes de-duplication work. Reusing it verbatim turned the same

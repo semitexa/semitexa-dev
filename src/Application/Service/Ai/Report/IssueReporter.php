@@ -17,6 +17,11 @@ use Semitexa\Dev\Application\Service\Ai\Verify\ShellProcessRunner;
  */
 final class IssueReporter
 {
+    /** Below what GitHub and the browsers accept for a URL (about 8 KB). */
+    public const MAX_URL_LENGTH = 7000;
+
+    private const CUT_NOTE = "\n\n… (cut to fit a URL: paste the rest from the draft in var/ai-report/)";
+
     /**
      * Intake for reports whose owning package the reporter cannot identify —
      * which is most of them, since an agent in a consumer project rarely knows
@@ -171,15 +176,72 @@ final class IssueReporter
             $path = sprintf('%s/%s-%d.md', $dir, $slug, $n);
         }
 
+        // A developer whose company lives on GitLab has neither gh nor a GitHub
+        // login (dec-projects-are-host-neutral): the browser is the way that
+        // needs neither. gh stays the second way, for those who have it.
         $contents = "# {$report->title}\n\n"
-            . "> Draft — `gh` was unavailable or unauthenticated, so this was not published.\n"
-            . "> File it with:\n"
-            . "> `gh issue create --repo {$repo} --title \"{$report->title}\" --body-file " . $path . "`\n\n"
+            . "> Draft — not published.\n"
+            . "> 1. Check it is not filed already: " . $this->searchUrl($report, $repo) . "\n"
+            . "> 2. File it in a browser (title and body filled in, nothing is sent until you submit): " . $this->newIssueUrl($report, $repo) . "\n"
+            . "> Or, with the gh CLI: `gh issue create --repo {$repo} --title \"{$report->title}\" --body-file " . $path . "`\n\n"
             . $report->toMarkdown() . "\n";
 
         file_put_contents($path, $contents);
 
         return $path;
+    }
+
+    /**
+     * The tracker's new-issue form with the report filled in, for a browser:
+     * it needs no gh and no token, and the person sees the issue and submits
+     * it, so nothing reaches the public tracker without them.
+     *
+     * A browser and GitHub both refuse a very long URL, so a body that does
+     * not fit is cut and says where the rest is.
+     */
+    public function newIssueUrl(DefectReport $report, string $repo): string
+    {
+        $body = $report->toMarkdown();
+        $url = self::issueFormUrl($repo, $report->title, $body);
+        $cut = $body;
+        while (strlen($url) > self::MAX_URL_LENGTH && $cut !== '') {
+            $cut = self::shorter($cut, strlen($url) - self::MAX_URL_LENGTH);
+            $url = self::issueFormUrl($repo, $report->title, $cut . self::CUT_NOTE);
+        }
+        // The title has no length limit of its own, and a body cut to nothing
+        // still left a long one over the limit (review, dev#323): it is cut too.
+        $title = $report->title;
+        while (strlen($url) > self::MAX_URL_LENGTH && $title !== '') {
+            $title = self::shorter($title, strlen($url) - self::MAX_URL_LENGTH);
+            $url = self::issueFormUrl($repo, $title . '…', self::CUT_NOTE);
+        }
+
+        return $url;
+    }
+
+    /** The tracker's issue search for this report's terms: the duplicate check, without gh. */
+    public function searchUrl(DefectReport $report, string $repo): string
+    {
+        return 'https://github.com/' . $repo . '/issues?' . http_build_query(['q' => 'is:issue ' . $report->searchTerms()], '', '&', PHP_QUERY_RFC3986);
+    }
+
+    /**
+     * The text cut by about as many characters as $over encoded bytes take.
+     * A character costs 1 to 12 bytes once encoded, so its share is read from
+     * the text itself: Cyrillic at 6 a character was cut to nothing in one step
+     * when every character was counted as 3.
+     */
+    private static function shorter(string $text, int $over): string
+    {
+        $chars = mb_strlen($text);
+        $perChar = max(1.0, strlen(rawurlencode($text)) / max(1, $chars));
+
+        return mb_substr($text, 0, max(0, $chars - (int) ceil($over / $perChar) - 1));
+    }
+
+    private static function issueFormUrl(string $repo, string $title, string $body): string
+    {
+        return 'https://github.com/' . $repo . '/issues/new?' . http_build_query(['title' => $title, 'body' => $body], '', '&', PHP_QUERY_RFC3986);
     }
 
     private function writeTempBody(DefectReport $report): string
