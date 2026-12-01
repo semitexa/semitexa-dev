@@ -1,0 +1,143 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Semitexa\Dev\Tests\Unit\Ai\Verify;
+
+use PHPUnit\Framework\TestCase;
+use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFile;
+use Semitexa\Dev\Application\Service\Ai\Verify\ReferencingTests;
+use Semitexa\Dev\Application\Service\Ai\Verify\VerificationPlan;
+use Semitexa\Dev\Application\Service\Ai\Verify\VerificationPlanner;
+use Semitexa\Dev\Application\Service\Ai\Verify\VerificationTarget;
+
+/**
+ * tk-verify-misses-a-reflection-test-of-a-command: a test written for a class
+ * but not named after it is planned when its source names the class in full
+ * (project-graph#50: ReviewGraphFindingsCommand, 0 tests by name, 4 that import it).
+ */
+final class ReferencingTestsTest extends TestCase
+{
+    private const COMMAND = 'packages/semitexa-foo/src/Console/FindingsCommand.php';
+
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/semitexa-verify-referencing-' . uniqid('', true);
+        mkdir($this->root . '/tests', 0755, true);
+    }
+
+    protected function tearDown(): void
+    {
+        exec('rm -rf ' . escapeshellarg($this->root));
+    }
+
+    private function write(string $relative, string $source): void
+    {
+        $path = $this->root . '/' . $relative;
+        if (!is_dir(dirname($path))) {
+            mkdir(dirname($path), 0755, true);
+        }
+        file_put_contents($path, $source);
+    }
+
+    private function command(): void
+    {
+        $this->write(self::COMMAND, "<?php\n\ndeclare(strict_types=1);\n\nnamespace Acme\\Foo\\Console;\n\nfinal class FindingsCommand\n{\n}\n");
+    }
+
+    private function testImporting(string $relative, string $class = 'FindingsCommand'): void
+    {
+        $name = basename($relative, '.php');
+        $this->write($relative, "<?php\n\nnamespace Acme\\Foo\\Tests;\n\nuse Acme\\Foo\\Console\\{$class};\n\nfinal class {$name}\n{\n    public function run(): string\n    {\n        return {$class}::class;\n    }\n}\n");
+    }
+
+    /** @param list<string> $changed @return list<VerificationTarget> */
+    private function phpunitTargets(array $changed): array
+    {
+        $plan = (new VerificationPlanner($this->root))->plan(array_map(static fn (string $path): ChangedFile => new ChangedFile($path, ChangedFile::KIND_COMMAND), $changed), VerificationPlan::SCOPE_STANDARD);
+
+        return array_values(array_filter($plan->targets, static fn (VerificationTarget $target): bool => $target->type === VerificationTarget::TYPE_PHPUNIT));
+    }
+
+    public function test_a_test_that_imports_the_class_is_planned_though_it_is_named_after_something_else(): void
+    {
+        $this->command();
+        $this->testImporting('packages/semitexa-foo/tests/Integration/OutputFormatTest.php');
+
+        $targets = $this->phpunitTargets([self::COMMAND]);
+
+        self::assertCount(1, $targets);
+        self::assertSame(
+            ['phpunit:OutputFormatTest', 'OutputFormatTest', 'packages/semitexa-foo/tests/Integration/OutputFormatTest.php', 'a test names FindingsCommand', [self::COMMAND]],
+            [$targets[0]->id, $targets[0]->testFilter, $targets[0]->filePath, $targets[0]->reason, $targets[0]->triggeredBy],
+        );
+    }
+
+    public function test_a_test_matched_by_name_that_also_imports_the_class_is_planned_once_with_every_file_that_asked_for_it(): void
+    {
+        $this->command();
+        $this->write('packages/semitexa-foo/src/Console/Formatter.php', "<?php\n\nnamespace Acme\\Foo\\Console;\n\nfinal class Formatter\n{\n}\n");
+        $this->write('packages/semitexa-foo/tests/Unit/FindingsCommandTest.php', "<?php\n\nnamespace Acme\\Foo\\Tests;\n\nuse Acme\\Foo\\Console\\FindingsCommand;\nuse Acme\\Foo\\Console\\Formatter;\n\nfinal class FindingsCommandTest\n{\n    public function run(): array\n    {\n        return [FindingsCommand::class, Formatter::class];\n    }\n}\n");
+
+        $targets = $this->phpunitTargets([self::COMMAND, 'packages/semitexa-foo/src/Console/Formatter.php']);
+
+        self::assertCount(1, $targets);
+        self::assertSame('matching test found for FindingsCommand', $targets[0]->reason, 'the name match keeps its own reason');
+        self::assertSame([self::COMMAND, 'packages/semitexa-foo/src/Console/Formatter.php'], $targets[0]->triggeredBy);
+    }
+
+    public function test_a_short_name_alone_a_longer_name_and_another_package_do_not_select_a_test(): void
+    {
+        $this->command();
+        // Only the short name, no import and no full name.
+        $this->write('packages/semitexa-foo/tests/Unit/MentionTest.php', "<?php\n\nnamespace Acme\\Foo\\Tests;\n\nfinal class MentionTest\n{\n    /** Not the FindingsCommand of the other package. */\n}\n");
+        // A class whose name merely starts with it.
+        $this->write('packages/semitexa-foo/src/Console/FindingsCommandHelper.php', "<?php\n\nnamespace Acme\\Foo\\Console;\n\nfinal class FindingsCommandHelper\n{\n}\n");
+        $this->testImporting('packages/semitexa-foo/tests/Unit/HelperTest.php', 'FindingsCommandHelper');
+        // The same class named in full, but in another package's tests.
+        $this->testImporting('packages/semitexa-bar/tests/Unit/ElsewhereTest.php');
+        $this->testImporting('tests/Unit/RootTest.php');
+        // Something that does mention it in full, so the plan is not empty by accident.
+        $this->testImporting('packages/semitexa-foo/tests/Unit/RealUserTest.php');
+
+        $targets = $this->phpunitTargets([self::COMMAND]);
+
+        self::assertSame(['RealUserTest'], array_map(static fn (VerificationTarget $target): ?string => $target->testFilter, $targets));
+    }
+
+    public function test_a_leading_backslash_reference_counts_like_an_import(): void
+    {
+        $this->command();
+        $this->write('packages/semitexa-foo/tests/Unit/QualifiedTest.php', "<?php\n\nnamespace Acme\\Foo\\Tests;\n\nfinal class QualifiedTest\n{\n    public function run(): string\n    {\n        return \\Acme\\Foo\\Console\\FindingsCommand::class;\n    }\n}\n");
+
+        self::assertSame(['QualifiedTest' => 'packages/semitexa-foo/tests/Unit/QualifiedTest.php'], (new ReferencingTests($this->root))->of(self::COMMAND));
+    }
+
+    public function test_a_file_outside_packages_looks_in_the_projects_own_tests(): void
+    {
+        $this->write('src/modules/Foo/Application/Service/Thing.php', "<?php\n\nnamespace App\\Modules\\Foo\\Service;\n\nfinal class Thing\n{\n}\n");
+        $this->write('tests/Unit/UsesThingTest.php', "<?php\n\nnamespace Tests;\n\nuse App\\Modules\\Foo\\Service\\Thing;\n\nfinal class UsesThingTest\n{\n    public function run(): string\n    {\n        return Thing::class;\n    }\n}\n");
+        $this->write('packages/semitexa-foo/tests/Unit/OtherPackageTest.php', "<?php\n\nnamespace Tests;\n\nuse App\\Modules\\Foo\\Service\\Thing;\n\nfinal class OtherPackageTest\n{\n    public function run(): string\n    {\n        return Thing::class;\n    }\n}\n");
+
+        self::assertSame(['UsesThingTest' => 'tests/Unit/UsesThingTest.php'], (new ReferencingTests($this->root))->of('src/modules/Foo/Application/Service/Thing.php'));
+    }
+
+    /** Scenario 4: what is not a class file is planned as before. */
+    public function test_a_file_with_no_class_a_missing_file_and_a_test_add_no_referenced_test(): void
+    {
+        $this->command();
+        $this->testImporting('packages/semitexa-foo/tests/Integration/OutputFormatTest.php');
+        $this->write('packages/semitexa-foo/src/helpers.php', "<?php\n\nfunction helper(): void {}\n");
+        $referencing = new ReferencingTests($this->root);
+
+        self::assertCount(1, $referencing->of(self::COMMAND), 'the importing test is found, so the cases below are empty for a reason');
+        self::assertSame([], $referencing->of('packages/semitexa-foo/src/helpers.php'), 'no class declaration');
+        self::assertSame([], $referencing->of('packages/semitexa-foo/src/Deleted.php'), 'a file that is gone');
+
+        $plan = (new VerificationPlanner($this->root))->plan([new ChangedFile('packages/semitexa-foo/tests/Integration/OutputFormatTest.php', ChangedFile::KIND_TEST)], VerificationPlan::SCOPE_STANDARD);
+        $phpunit = array_values(array_filter($plan->targets, static fn (VerificationTarget $target): bool => $target->type === VerificationTarget::TYPE_PHPUNIT));
+        self::assertSame(['OutputFormatTest'], array_map(static fn (VerificationTarget $target): ?string => $target->testFilter, $phpunit), 'a changed test is the only test planned');
+    }
+}
