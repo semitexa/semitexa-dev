@@ -289,4 +289,29 @@ final class AiWorkSpecTest extends TestCase
         self::assertContains('ai:trace', array_column($discarded['next_command'], 'cmd'), 'the other hints are still given');
         self::assertNotContains('ai:work:approve', array_column($discarded['next_command'], 'cmd'));
     }
+
+    /** Fable's review of semitexa-dev#328: an epic's approval never takes a changed spec on the owner's behalf. */
+    public function test_approving_an_epic_leaves_a_task_with_a_changed_spec_flagged_and_names_it(): void
+    {
+        $this->start('tk-held', 'when a -> then b');
+        $this->approve(['--id' => 'tk-held', '--words' => 'Так, лише це']);
+        $this->work(['action' => 'update', '--id' => 'tk-held', '--spec' => 'when a -> then c']);
+        $this->start('tk-idea', 'when x -> then y');
+        $before = $this->tasks->get('tk-held')->approval;
+
+        $epic = $this->approve(['--epic' => 'ep-a', '--words' => 'Затверджую весь перелік']);
+
+        self::assertSame(['tk-idea'], $epic['changed']);
+        self::assertSame(['tk-held'], $epic['unchanged']);
+        self::assertSame(['tk-held'], $epic['spec_changed'], 'named, so the agent can show the owner the new spec');
+        $held = $this->tasks->get('tk-held');
+        self::assertSame([$before?->words, $before?->at, $before?->specHash], [$held->approval?->words, $held->approval?->at, $held->approval?->specHash], 'the first yes is untouched');
+        self::assertTrue($held->specChangedSinceApproval());
+        self::assertSame(Task::specHash('when x -> then y'), $this->tasks->get('tk-idea')->approval?->specHash);
+
+        // One task named is the way to take the new spec.
+        self::assertSame(['tk-held'], $this->approve(['--id' => 'tk-held', '--words' => 'Так, нова специфікація'])['changed']);
+        self::assertFalse($this->tasks->get('tk-held')->specChangedSinceApproval());
+        self::assertSame([], $this->approve(['--epic' => 'ep-a', '--words' => 'Ще раз'])['spec_changed']);
+    }
 }
