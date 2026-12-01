@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Tests\Unit\Ai\Similarity;
 
+use Semitexa\Dev\Application\Service\Ai\Similarity\DuplicateQuery;
+use Semitexa\Dev\Application\Service\Ai\Similarity\DuplicateDetector;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Dev\Application\Service\Ai\Similarity\SimilarityIndexBuilder;
 
@@ -100,5 +102,56 @@ PHP);
             $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
         }
         rmdir($dir);
+    }
+
+    /**
+     * Review of semitexa-dev#327: an unreadable payload was skipped, so the
+     * duplicate gate never saw the route it owns and make:page could write a
+     * second owner. The index refuses to build instead.
+     */
+    public function test_an_unreadable_artifact_stops_the_build_instead_of_being_skipped(): void
+    {
+        $file = $this->root . '/src/modules/Foo/src/Application/Payload/Request/GetThingPayload.php';
+        file_put_contents($file, "<?php\nnamespace Semitexa\\Modules\\Foo\\Application\\Payload\\Request;\nfinal class GetThingPayload {}\n");
+        chmod($file, 0000);
+        clearstatcache();
+        // The stack runs as uid 1000; root reads every file whatever its mode.
+        self::assertFalse(is_readable($file), 'the file is unreadable for this user, as the test needs');
+        try {
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionMessage('src/modules/Foo/src/Application/Payload/Request/GetThingPayload.php');
+            (new SimilarityIndexBuilder($this->root))->build();
+        } finally {
+            chmod($file, 0644);
+        }
+    }
+
+    /** Review of semitexa-dev#327: an owner of ['GET', 'POST'] owns POST too. */
+    public function test_every_method_a_payload_declares_is_indexed(): void
+    {
+        file_put_contents($this->root . '/src/modules/Foo/src/Application/Payload/Request/OrdersPayload.php', <<<PHP
+<?php
+namespace Semitexa\\Modules\\Foo\\Application\\Payload\\Request;
+use Semitexa\\Core\\Attribute\\AsPublicPayload;
+#[AsPublicPayload(path: '/orders', methods: ['GET', 'post'])]
+final class OrdersPayload {}
+PHP);
+
+        $index = (new SimilarityIndexBuilder($this->root, ['src/modules']))->build();
+        $detector = new DuplicateDetector($index);
+        $query = static fn (string $method): DuplicateQuery => new DuplicateQuery(
+            kind: 'payload',
+            module: 'Foo',
+            className: 'CreateOrderPayload',
+            fqcn: 'Semitexa\\Modules\\Foo\\Application\\Payload\\Request\\CreateOrderPayload',
+            relativePath: 'src/modules/Foo/src/Application/Payload/Request/CreateOrderPayload.php',
+            extras: ['route_path' => '/orders', 'route_method' => $method],
+        );
+        $rules = static fn (array $findings): array => array_map(static fn ($f) => $f->rule, $findings);
+
+        self::assertContains('payload.route_already_bound', $rules($detector->check($query('POST'))));
+        self::assertContains('payload.route_already_bound', $rules($detector->check($query('GET'))));
+        // verify:accept-test-change the two assertContains above show the same detector finds this owner; a method it does not declare must find nothing, which is an empty list by design
+        self::assertNotContains('payload.route_already_bound', $rules($detector->check($query('DELETE'))));
     }
 }

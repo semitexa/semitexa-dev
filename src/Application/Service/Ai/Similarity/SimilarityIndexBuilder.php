@@ -101,7 +101,13 @@ final class SimilarityIndexBuilder
     private function extractArtifact(string $absPath, string $kind, string $module): ?IndexedArtifact
     {
         $source = @file_get_contents($absPath);
-        if ($source === false || $source === '') {
+        if ($source === false) {
+            // A gate that cannot read a file fails rather than skips it: a payload
+            // left out is a route owner the duplicate gate never sees, and make:*
+            // would write a second owner (review, semitexa-dev#327).
+            throw new \RuntimeException('The similarity index could not read ' . ltrim(str_replace($this->projectRoot, '', $absPath), '/') . ', so the duplicate check cannot run; fix its permissions and retry.');
+        }
+        if ($source === '') {
             return null;
         }
 
@@ -160,8 +166,18 @@ final class SimilarityIndexBuilder
             if (preg_match("/path\s*:\s*['\"]([^'\"]+)['\"]/", $args, $pm) === 1) {
                 $extras['route_path'] = $pm[1];
             }
-            if (preg_match('/methods?\s*:\s*\[?\s*([^\],)]+)\s*\]?/', $args, $mm) === 1) {
-                $extras['route_method'] = strtoupper(trim($mm[1], " '\"\t\n\r"));
+            // Every method, not the first: an owner of ['GET', 'POST'] also owns
+            // POST, and the gate let a second payload take it (review, semitexa-dev#327).
+            // The attribute match above stops at the list's own `]`, so the list may arrive unclosed.
+            if (preg_match('/methods?\s*:\s*(\[[^\]]*\]?|[^,)]+)/', $args, $mm) === 1) {
+                $methods = array_values(array_filter(array_map(
+                    static fn (string $m): string => strtoupper(trim($m, " '\"\t\n\r")),
+                    explode(',', trim($mm[1], '[] ')),
+                )));
+                if ($methods !== []) {
+                    $extras['route_method'] = $methods[0];
+                    $extras['route_methods'] = implode(',', $methods);
+                }
             }
         }
         return $extras;

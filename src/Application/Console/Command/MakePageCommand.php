@@ -17,7 +17,12 @@ use Semitexa\PlatformUi\Application\Service\Server\BootPlatformUiRegistryListene
 use Semitexa\PlatformUi\Application\Service\Tree\UiTreeTwigExporter;
 use Semitexa\PlatformUi\Domain\Model\Tree\UiTreeError;
 use Semitexa\Ssr\Application\Service\Server\Lifecycle\WireCoreInstancesListener;
+use Semitexa\Dev\Application\Service\Ai\Similarity\DuplicateDetector;
+use Semitexa\Dev\Application\Service\Ai\Similarity\DuplicateGate;
+use Semitexa\Dev\Application\Service\Ai\Similarity\DuplicateQuery;
+use Semitexa\Dev\Application\Service\Ai\Similarity\SimilarityIndexBuilder;
 use Semitexa\Dev\Application\Service\Capability\FrameworkCapabilityCatalog;
+use Semitexa\Dev\Application\Service\Generation\Support\ModuleNamespace;
 use Semitexa\Dev\Application\Service\Generation\Data\GenerationResult;
 use Semitexa\Dev\Application\Service\Generation\Support\GenerationExitCode;
 use Semitexa\Dev\Application\Service\Generation\Support\GenerationPreflight;
@@ -138,6 +143,37 @@ final class MakePageCommand extends BaseCommand
             'uiTree' => $uiTree,
             'dryRun' => $input->getOption('dry-run') || !$input->getOption('write'),
         ]);
+
+        // The payload the page brings may not take a route another payload owns:
+        // one of the two would lose it, and the next boot fails on a handler with
+        // no route (tk-make-page-takes-an-owned-route). The same rule as make:payload's.
+        foreach ($plan->files as $file) {
+            if (preg_match('#/Application/Payload/Request/([A-Za-z0-9_]+)\.php$#', $file->path, $m) === 1) {
+                $module = $inflector->toStudly((string) $input->getOption('module'));
+                $refused = (new DuplicateGate())->refuseAnOwnedRoute(
+                    new DuplicateQuery(
+                        kind: 'payload',
+                        module: $module,
+                        className: $m[1],
+                        fqcn: ModuleNamespace::of($module) . '\\Application\\Payload\\Request\\' . $m[1],
+                        relativePath: $file->path,
+                        extras: [
+                            'route_path'   => (string) $input->getOption('path'),
+                            'route_method' => strtoupper((string) $input->getOption('method')),
+                        ],
+                    ),
+                    new DuplicateDetector((new SimilarityIndexBuilder($this->getProjectRoot()))->build()),
+                    $io,
+                    $output,
+                    (bool) $input->getOption('json'),
+                    (bool) $input->getOption('llm-hints'),
+                );
+                if ($refused !== null) {
+                    return $refused;
+                }
+                break;
+            }
+        }
 
         $plannedResult = new \Semitexa\Dev\Application\Service\Generation\Data\GenerationResult(
             command: 'make:page',

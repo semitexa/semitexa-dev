@@ -79,6 +79,37 @@ final class DuplicateGate
     }
 
     /**
+     * Only the rule no flag passes: a route another payload already owns.
+     *
+     * make:page writes a payload too and ran no gate at all, so it took a bound
+     * route and the next boot failed (tk-make-page-takes-an-owned-route). It
+     * asks this one alone: its other checks stay its own (--force overwrites
+     * its files), and a page regenerated over itself owns the route already.
+     *
+     * @return int|null Exit code to return (command aborts), or null to continue.
+     */
+    public function refuseAnOwnedRoute(
+        DuplicateQuery $query,
+        DuplicateDetector $detector,
+        SymfonyStyle $io,
+        OutputInterface $output,
+        bool $jsonOutput,
+        bool $llmHintsOutput,
+    ): ?int {
+        $owned = array_values(array_filter(
+            $detector->check($query),
+            static fn (SimilarityFinding $f): bool => in_array($f->rule, self::NOT_OVERRIDABLE, true)
+                && ltrim($f->priorArtFqcn, '\\') !== ltrim($query->fqcn, '\\'),
+        ));
+        if ($owned === []) {
+            return null;
+        }
+        $this->emitRefusal($owned, $query, $io, $output, $jsonOutput, $llmHintsOutput);
+
+        return 1;
+    }
+
+    /**
      * @param list<SimilarityFinding> $findings
      * @return array{0: list<SimilarityFinding>, 1: list<SimilarityFinding>}
      */

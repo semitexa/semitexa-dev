@@ -200,4 +200,42 @@ class DuplicateGateTest extends TestCase
         $this->assertNull($decoded['override_flag'], 'no flag offered that would not work');
         $this->assertStringContainsString('HelloPayload would lose it', $decoded['how_to_override']);
     }
+
+    /**
+     * make:page asks for the owned-route rule alone (tk-make-page-takes-an-owned-route):
+     * a page regenerated over itself (--force) owns the route already, and the
+     * same-class finding is not its to refuse on.
+     */
+    public function test_an_owned_route_is_refused_unless_the_owner_is_the_payload_itself(): void
+    {
+        $owner = new IndexedArtifact(
+            kind: 'payload',
+            module: 'Hello',
+            className: 'HelloPayload',
+            fqcn: 'App\\Modules\\Hello\\Application\\Payload\\Request\\HelloPayload',
+            relativePath: 'src/modules/Hello/src/Application/Payload/Request/HelloPayload.php',
+            extras: ['route_path' => '/', 'route_method' => 'GET'],
+        );
+        $detector = new DuplicateDetector(new SimilarityIndex([$owner]));
+        $query = static fn (string $class): DuplicateQuery => new DuplicateQuery(
+            kind: 'payload',
+            module: 'Hello',
+            className: $class,
+            fqcn: 'App\\Modules\\Hello\\Application\\Payload\\Request\\' . $class,
+            relativePath: "src/modules/Hello/src/Application/Payload/Request/{$class}.php",
+            extras: ['route_path' => '/', 'route_method' => 'GET'],
+        );
+
+        $output = new BufferedOutput();
+        $exit = (new DuplicateGate())->refuseAnOwnedRoute($query('LandingPayload'), $detector, new SymfonyStyle(new ArrayInput([]), $output), $output, jsonOutput: false, llmHintsOutput: false);
+        $this->assertSame(1, $exit);
+        $this->assertStringContainsString('HelloPayload would lose it', $output->fetch());
+
+        $again = new BufferedOutput();
+        $this->assertNull(
+            (new DuplicateGate())->refuseAnOwnedRoute($query('HelloPayload'), $detector, new SymfonyStyle(new ArrayInput([]), $again), $again, jsonOutput: false, llmHintsOutput: false),
+            'the owner regenerated over itself is not refused, nor for its own class',
+        );
+        $this->assertSame('', $again->fetch());
+    }
 }
