@@ -131,7 +131,7 @@ final class DuplicateDetector
             foreach ($this->index->ofKind('payload') as $art) {
                 if (
                     ($art->extras['route_path'] ?? '') === $routePath
-                    && ($art->extras['route_method'] ?? '') === $routeMethod
+                    && in_array($routeMethod, explode(',', $art->extras['route_methods'] ?? $art->extras['route_method'] ?? ''), true)
                 ) {
                     $findings[] = new SimilarityFinding(
                         severity: SimilarityFinding::SEVERITY_BLOCK,

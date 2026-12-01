@@ -166,8 +166,18 @@ final class SimilarityIndexBuilder
             if (preg_match("/path\s*:\s*['\"]([^'\"]+)['\"]/", $args, $pm) === 1) {
                 $extras['route_path'] = $pm[1];
             }
-            if (preg_match('/methods?\s*:\s*\[?\s*([^\],)]+)\s*\]?/', $args, $mm) === 1) {
-                $extras['route_method'] = strtoupper(trim($mm[1], " '\"\t\n\r"));
+            // Every method, not the first: an owner of ['GET', 'POST'] also owns
+            // POST, and the gate let a second payload take it (review, semitexa-dev#327).
+            // The attribute match above stops at the list's own `]`, so the list may arrive unclosed.
+            if (preg_match('/methods?\s*:\s*(\[[^\]]*\]?|[^,)]+)/', $args, $mm) === 1) {
+                $methods = array_values(array_filter(array_map(
+                    static fn (string $m): string => strtoupper(trim($m, " '\"\t\n\r")),
+                    explode(',', trim($mm[1], '[] ')),
+                )));
+                if ($methods !== []) {
+                    $extras['route_method'] = $methods[0];
+                    $extras['route_methods'] = implode(',', $methods);
+                }
             }
         }
         return $extras;
