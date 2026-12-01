@@ -314,10 +314,20 @@ final class ScaffoldSyncDocsCommand extends BaseCommand
             if ($envelope['synced'] === [] && $envelope['drift'] === []) {
                 $io->success('All mirrored docs were already in sync.');
             } else {
+                // Each copy by its own path: an installer-only sync wrote nothing
+                // into ultimate, and said so (review, semitexa-dev#324).
+                $perTarget = [];
                 foreach ($envelope['synced'] as $f) {
-                    $io->text('SYNCED: ' . $f);
+                    $copy = str_starts_with($f, 'packages/') ? $f : self::SCAFFOLD_DIR . '/' . $f;
+                    $io->text('SYNCED: ' . $copy);
+                    $target = str_starts_with($f, self::INSTALLER_SCAFFOLD_DIR . '/') ? self::INSTALLER_SCAFFOLD_DIR : self::SCAFFOLD_DIR;
+                    $perTarget[$target] = ($perTarget[$target] ?? 0) + 1;
                 }
-                $io->success(count($envelope['synced']) . ' file(s) synced from root to ' . self::SCAFFOLD_DIR . '.');
+                $io->success(implode('; ', array_map(
+                    static fn (string $target, int $count): string => $count . ' file(s) synced from root to ' . $target,
+                    array_keys($perTarget),
+                    $perTarget,
+                )) . '.');
             }
         }
 

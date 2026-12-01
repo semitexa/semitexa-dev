@@ -56,6 +56,23 @@ final class ScaffoldSyncDocsMirrorsIntoTheInstallerTest extends TestCase
         self::assertSame(['README.md'], array_values(array_diff(ScaffoldSyncDocsCommand::MIRRORED_FILES, ScaffoldSyncDocsCommand::INSTALLER_FILES)));
     }
 
+    /** Review of semitexa-dev#324: an installer-only sync no longer says it wrote into ultimate. */
+    #[Test]
+    public function an_installer_only_sync_says_where_it_wrote(): void
+    {
+        (new CommandTester(new ScaffoldSyncDocsCommand()))->execute([], ['interactive' => false]);
+        file_put_contents($this->root . '/packages/semitexa-installer/scaffold/CLAUDE.md', "stale\n");
+
+        $tester = new CommandTester(new ScaffoldSyncDocsCommand());
+        $exit = $tester->execute([], ['interactive' => true]);
+
+        self::assertSame(0, $exit);
+        $display = (string) preg_replace('/\s+/', ' ', $tester->getDisplay());
+        self::assertStringContainsString('SYNCED: packages/semitexa-installer/scaffold/CLAUDE.md', $display);
+        self::assertStringContainsString('1 file(s) synced from root to packages/semitexa-installer/scaffold.', $display);
+        self::assertStringNotContainsString('synced from root to packages/semitexa-ultimate', $display);
+    }
+
     #[Test]
     public function a_stale_installer_copy_is_drift_under_check(): void
     {
