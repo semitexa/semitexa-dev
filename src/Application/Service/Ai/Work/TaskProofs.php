@@ -44,9 +44,15 @@ final readonly class TaskProofs
      * drops it. With no proof the reason stands in, the one given now or the one
      * the task already carries; a proof found wins over both.
      */
-    public function settle(Task $task, ?TaskStatus $movedTo, ?TaskNoProof $because = null): Task
+    public function settle(Task $task, ?TaskStatus $movedTo, ?TaskNoProof $because = null, ?AcceptanceClaims $claims = null): Task
     {
-        return $this->settleOn($task, $movedTo, $because, $movedTo === TaskStatus::DONE ? $this->runs($task) : []);
+        $settled = $this->settleOn($task, $movedTo, $because, $movedTo === TaskStatus::DONE ? $this->runs($task) : []);
+        if ($movedTo === null) {
+            return $settled;
+        }
+
+        // How closing answered each scenario stays with the proof it rests on; reopening drops both. A task with no scenarios has nothing to answer.
+        return $settled->withScenarios($movedTo !== TaskStatus::DONE ? [] : ($claims === null || $claims->isEmpty() || $settled->accept === [] ? $settled->scenarios : $claims->records()));
     }
 
     /**
@@ -109,7 +115,7 @@ final readonly class TaskProofs
      * closes freely. Asked before the claim is touched: a refused close must
      * leave everything as it was.
      */
-    public function refusalToClose(Task $task, ?TaskStatus $movedTo, ?TaskNoProof $because, ?string $recipe = null): ?string
+    public function refusalToClose(Task $task, ?TaskStatus $movedTo, ?TaskNoProof $because, ?string $recipe = null, ?AcceptanceClaims $claims = null): ?string
     {
         if ($movedTo !== TaskStatus::DONE || !($task->isApproved() || TaskFiling::isBug($recipe ?? $task->recipe))) {
             return null;
@@ -133,6 +139,14 @@ final readonly class TaskProofs
             }
 
             return "task '{$task->id}' " . self::NO_PROOF . ": its latest ai:verify run{$run} failed, and neither a proof nor a reason closes past a failing run. Fix what it found, run `bin/semitexa ai:verify --trace={$task->traceId} --files={$files}` until it passes, and close again.";
+        }
+        // Scenarios the owner approved are answered one by one, and a reason for the whole task does not answer them.
+        $claims ??= AcceptanceClaims::none();
+        if ($task->accept !== [] && $task->specChangedSinceApproval()) {
+            return "task '{$task->id}' has a spec or acceptance scenarios changed since the owner approved them: show them as they are now and approve again (ai:work:approve --id={$task->id} --spec-hash=<spec_hash as shown>), then close it.";
+        }
+        if (($refused = TaskAcceptance::refusal($task->id, $task->accept, $claims, $this->proofIn($task, $runs)->tests ?? [])) !== null) {
+            return $refused;
         }
         if ($because !== null) {
             return null;

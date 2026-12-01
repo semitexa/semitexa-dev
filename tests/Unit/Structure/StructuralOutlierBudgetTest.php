@@ -587,7 +587,14 @@ final class StructuralOutlierBudgetTest extends TestCase
         // one read of it in start and in update, and its place in the trace; what
         // the spec means (its hash, the change since approval, the view) is Task's.
         // No new method.
-        'semitexa-dev/src/Application/Console/Command/AiWorkCommand.php' => [20, 691],
+        // 691 -> 707 on 2026-12-01, deliberately: acceptance scenarios
+        // (tk-acceptance-scenarios-bound-to-proof). What landed here is three
+        // options (--accept, --proves, --unproved), one read of each, and the
+        // refusal of claims that are not for a close; the rules are
+        // TaskAcceptance's and AcceptanceClaims'. No new method. The class has now
+        // grown at every task that gave `ai:work` an option: moving the options
+        // and their parsing out is the ticket tk-ai-work-command-options-split.
+        'semitexa-dev/src/Application/Console/Command/AiWorkCommand.php' => [20, 707],
         // 933 -> 936 on 2026-10-07: lint:components joined the plan — one row
         // for the new component kind and one entry in each of the cross-file
         // and all-lints lists (the template row only grew a name). Data, not

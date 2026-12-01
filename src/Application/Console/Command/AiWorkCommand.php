@@ -16,12 +16,14 @@ use Semitexa\Dev\Application\Service\Ai\Presence\TaskClaim;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceEvent;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceEventKind;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceStore;
+use Semitexa\Dev\Application\Service\Ai\Work\AcceptanceClaims;
 use Semitexa\Dev\Application\Service\Ai\Work\BacklogHygiene;
 use Semitexa\Dev\Application\Service\Ai\Work\BacklogScope;
 use Semitexa\Dev\Application\Service\Ai\Work\EpicStore;
 use Semitexa\Dev\Application\Service\Ai\Work\ResumeService;
 use Semitexa\Dev\Application\Service\Ai\Work\ResumeSnapshot;
 use Semitexa\Dev\Application\Service\Ai\Work\Task;
+use Semitexa\Dev\Application\Service\Ai\Work\TaskAcceptance;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskFiling;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskNextCommands;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskProofs;
@@ -99,6 +101,9 @@ final class AiWorkCommand extends BaseCommand
             ->addOption('take-over', null, InputOption::VALUE_NONE, 'Take an in_progress task another live agent holds (update)')
             ->addOption('context-ref', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Path or symbol the task is anchored to (repeatable)')
             ->addOption('spec', null, InputOption::VALUE_REQUIRED, 'What done means, apart from the next step (start sets it, update replaces it, --spec="" takes it away; --next-step never touches it). The owner approves this text: once it changes, the task is flagged spec_changed_since_approval until ai:work:approve is run again')
+            ->addOption('accept', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'An acceptance scenario, "when <trigger> -> then <outcome>" (repeatable; numbered from 1 in the order given). The owner approves them with the spec. On update the ones given replace the list; a lone blank one clears it')
+            ->addOption('proves', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Closing a task that has scenarios: <n>=<test target that passed in its ai:verify run, e.g. phpunit:SomeTest>, for each scenario (repeatable)')
+            ->addOption('unproved', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Closing a task that has scenarios: <n>=<why no test can answer it, 20 characters or more>, for a scenario that has no --proves (repeatable)')
             ->addOption('next-step', null, InputOption::VALUE_REQUIRED, 'One-line next step for the resuming agent')
             ->addOption('note', null, InputOption::VALUE_REQUIRED, 'Free-form note (appended to the linked trace)')
             ->addOption('no-proof-because', null, InputOption::VALUE_REQUIRED, 'Close a task no test can prove, with the reason: at least 20 characters, only with update --status=done, refused after a failing ai:verify run; kept on the task')
@@ -189,6 +194,7 @@ final class AiWorkCommand extends BaseCommand
             approval:     TaskFiling::approvalOnFiling($phase, $recipe, $now, $stabilization, $blocker, $evidence),
             phase:        $phase,
             spec:         $this->optionalString($input, 'spec'),
+            accept:       TaskAcceptance::normalise(AcceptanceClaims::strings($input->getOption('accept'))),
         );
         $this->taskStore->save($task);
 
@@ -335,6 +341,7 @@ final class AiWorkCommand extends BaseCommand
         }
         $nextStep = $this->optionalString($input, 'next-step');
         $spec = is_string($given = $input->getOption('spec')) ? (trim($given) === '' ? '' : $given) : null; // '' takes the spec away; null is an omitted option
+        $accept = ($given = AcceptanceClaims::strings($input->getOption('accept'))) === [] ? null : TaskAcceptance::normalise($given); // [] clears them; null is an omitted option
         $refsOpt = ($refs = $this->contextRefs($input)) === [] ? null : $refs;
 
         // Re-parenting. Epic membership is derived from the task, so a move is
@@ -360,6 +367,13 @@ final class AiWorkCommand extends BaseCommand
         }
         $movedFrom = $epicId === null ? null : $task->epicId;
 
+        try {
+            $claims = AcceptanceClaims::parse(AcceptanceClaims::strings($input->getOption('proves')), AcceptanceClaims::strings($input->getOption('unproved')));
+            $claims->isEmpty() || $status === TaskStatus::DONE || throw new \InvalidArgumentException('--proves and --unproved answer the scenarios when a task is closed: use them with --status=done');
+        } catch (\InvalidArgumentException $e) {
+            return $this->error($output, $e->getMessage(), $jsonMode);
+        }
+
         // Read here, not only in the note action. --note is declared on the
         // command and its description promises the trace; update() ignored it,
         // so closing a task WITH its reasoning changed the status, printed the
@@ -368,12 +382,12 @@ final class AiWorkCommand extends BaseCommand
         $note = $this->optionalString($input, 'note');
 
         if ($title === null && $recipe === null && $risk === null && $status === null
-            && $nextStep === null && $spec === null && $refsOpt === null && $note === null && $epicId === null && $phase === null) {
-            return $this->error($output, 'update requires at least one of --title, --recipe, --risk, --status, --phase, --spec, --next-step, --context-ref, --note, --epic', $jsonMode);
+            && $nextStep === null && $spec === null && $accept === null && $refsOpt === null && $note === null && $epicId === null && $phase === null) {
+            return $this->error($output, 'update requires at least one of --title, --recipe, --risk, --status, --phase, --spec, --accept, --next-step, --context-ref, --note, --epic', $jsonMode);
         }
 
         $because = TaskProofs::because($reasonGiven = $this->optionalString($input, 'no-proof-because'));
-        if (($refused = TaskProofs::refusalOfReason($reasonGiven, $status) ?? (new TaskProofs(ProjectRoot::get()))->refusalToClose($task, $status, $because, $recipe) ?? TaskClaim::claim(ProjectRoot::get(), $id, $status, (bool) $input->getOption('take-over'))) !== null) {
+        if (($refused = TaskProofs::refusalOfReason($reasonGiven, $status) ?? (new TaskProofs(ProjectRoot::get()))->refusalToClose($task, $status, $because, $recipe, $claims) ?? TaskClaim::claim(ProjectRoot::get(), $id, $status, (bool) $input->getOption('take-over'))) !== null) {
             return $this->error($output, $refused, $jsonMode, TaskNextCommands::afterRefusal($task, $refused));
         }
         $updated = $this->taskStore->change($id, static fn (Task $current): Task => (new TaskProofs(ProjectRoot::get()))->settle(TaskFiling::afterEdit($current->with(
@@ -387,7 +401,8 @@ final class AiWorkCommand extends BaseCommand
             epicId:      $epicId,
             phase:       $phase,
             spec:        $spec,
-        ), date('c'), $stabilization && TaskFiling::isRefiled($current, $recipe, $phase)), $status, $because));
+            accept:      $accept,
+        ), date('c'), $stabilization && TaskFiling::isRefiled($current, $recipe, $phase)), $status, $because, $claims));
 
         $kind = $status !== null ? TraceEventKind::NEXT_STEP : TraceEventKind::NOTE;
         $summary = match (true) {
@@ -405,6 +420,7 @@ final class AiWorkCommand extends BaseCommand
             'phase'        => $phase?->value,
             'next_step'    => $nextStep,
             'spec'         => $spec,
+            'accept'       => $accept,
             'context_refs' => $refsOpt,
             'epic_id'      => $epicId,
             'moved_from'   => $movedFrom,
