@@ -13,7 +13,9 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 
 /**
  * Mirrors the project root's AI-guidance .md files into the scaffold package
- * (packages/semitexa-ultimate/). Run this before tagging a new release of
+ * (packages/semitexa-ultimate/), and the agent docs among them into
+ * packages/semitexa-installer/scaffold/ as well, which ships them to projects
+ * from step 7b of one source for bin/semitexa. Run this before tagging a new release of
  * semitexa/ultimate so new projects (made by the installer from its archive)
  * get the current guidance.
  *
@@ -68,6 +70,17 @@ final class ScaffoldSyncDocsCommand extends BaseCommand
     private const SCAFFOLD_DIR = 'packages/semitexa-ultimate';
 
     /**
+     * The agent docs semitexa/installer ships (step 7b of one source for
+     * bin/semitexa): every mirrored file but README.md. scaffold:sync rebuilds
+     * the installer's manifest after this command.
+     *
+     * @var list<string>
+     */
+    public const INSTALLER_FILES = ['AGENTS.md', 'AGENTS_DOCTRINE.md', 'AI_ENTRY.md', 'AI_REFERENCE.md', 'AI_CONTEXT.md', 'CLAUDE.md'];
+
+    private const INSTALLER_SCAFFOLD_DIR = 'packages/semitexa-installer/scaffold';
+
+    /**
      * Substring that must appear near the top of every mirrored source file.
      * Uniquely identifies the scaffold-source note added by this command's
      * documented convention — the note is the signal to a reading agent that
@@ -113,7 +126,6 @@ final class ScaffoldSyncDocsCommand extends BaseCommand
 
         foreach (self::MIRRORED_FILES as $relative) {
             $src = $root . '/' . $relative;
-            $dst = $scaffold . '/' . $relative;
 
             if (!is_file($src)) {
                 $missing[] = $relative;
@@ -130,18 +142,20 @@ final class ScaffoldSyncDocsCommand extends BaseCommand
                 continue;
             }
 
-            if (is_file($dst) && $this->filesIdentical($src, $dst)) {
-                $inSync[] = $relative;
-                continue;
-            }
-
-            $drift[] = $relative;
-
-            if (!$checkOnly) {
-                if (!$this->copyFile($src, $dst)) {
-                    return $this->fail($input, $output, 'Failed to write: ' . $relative, $asJson);
+            foreach ($this->targets($root, $scaffold, $relative) as $dst => $label) {
+                if (is_file($dst) && $this->filesIdentical($src, $dst)) {
+                    $inSync[] = $label;
+                    continue;
                 }
-                $synced[] = $relative;
+
+                $drift[] = $label;
+
+                if (!$checkOnly) {
+                    if (!$this->copyFile($src, $dst)) {
+                        return $this->fail($input, $output, 'Failed to write: ' . $label, $asJson);
+                    }
+                    $synced[] = $label;
+                }
             }
         }
 
@@ -173,6 +187,25 @@ final class ScaffoldSyncDocsCommand extends BaseCommand
         }
 
         return $exitCode;
+    }
+
+    /**
+     * Where one mirrored file goes, copy => how the report names it: ultimate
+     * always; the installer's scaffold too for an agent doc, from step 7b of one
+     * source for bin/semitexa, which ships the docs to projects. README.md is
+     * ultimate's own page and has no policy row in the installer.
+     *
+     * @return array<string, string>
+     */
+    private function targets(string $root, string $scaffold, string $relative): array
+    {
+        $targets = [$scaffold . '/' . $relative => $relative];
+        $installer = $root . '/' . self::INSTALLER_SCAFFOLD_DIR;
+        if (in_array($relative, self::INSTALLER_FILES, true) && is_dir($installer)) {
+            $targets[$installer . '/' . $relative] = self::INSTALLER_SCAFFOLD_DIR . '/' . $relative;
+        }
+
+        return $targets;
     }
 
     private function resolveRoot(): ?string
@@ -281,10 +314,20 @@ final class ScaffoldSyncDocsCommand extends BaseCommand
             if ($envelope['synced'] === [] && $envelope['drift'] === []) {
                 $io->success('All mirrored docs were already in sync.');
             } else {
+                // Each copy by its own path: an installer-only sync wrote nothing
+                // into ultimate, and said so (review, semitexa-dev#324).
+                $perTarget = [];
                 foreach ($envelope['synced'] as $f) {
-                    $io->text('SYNCED: ' . $f);
+                    $copy = str_starts_with($f, 'packages/') ? $f : self::SCAFFOLD_DIR . '/' . $f;
+                    $io->text('SYNCED: ' . $copy);
+                    $target = str_starts_with($f, self::INSTALLER_SCAFFOLD_DIR . '/') ? self::INSTALLER_SCAFFOLD_DIR : self::SCAFFOLD_DIR;
+                    $perTarget[$target] = ($perTarget[$target] ?? 0) + 1;
                 }
-                $io->success(count($envelope['synced']) . ' file(s) synced from root to ' . self::SCAFFOLD_DIR . '.');
+                $io->success(implode('; ', array_map(
+                    static fn (string $target, int $count): string => $count . ' file(s) synced from root to ' . $target,
+                    array_keys($perTarget),
+                    $perTarget,
+                )) . '.');
             }
         }
 
