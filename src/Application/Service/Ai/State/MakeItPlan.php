@@ -42,7 +42,7 @@ final readonly class MakeItPlan
     private const LISTED = 10;
 
     /**
-     * @param list<array{id: string, title: string, epic: string, status: string, phase: ?string, bug: bool, next_step: ?string, context_refs: list<string>}> $tasks what the state names: the task to take, the ones left, or the ideas
+     * @param list<array{id: string, title: string, epic: string, status: string, phase: ?string, bug: bool, spec: ?string, spec_changed: bool, next_step: ?string, context_refs: list<string>}> $tasks what the state names: the task to take, the ones left, or the ideas
      */
     private function __construct(
         public string $state,
@@ -137,7 +137,7 @@ final readonly class MakeItPlan
         return new self($state, array_map(self::row(...), array_slice($tasks, 0, self::LISTED)), count($tasks));
     }
 
-    /** @return array{id: string, title: string, epic: string, status: string, phase: ?string, bug: bool, next_step: ?string, context_refs: list<string>} */
+    /** @return array{id: string, title: string, epic: string, status: string, phase: ?string, bug: bool, spec: ?string, spec_changed: bool, next_step: ?string, context_refs: list<string>} */
     private static function row(Task $task): array
     {
         return [
@@ -147,6 +147,8 @@ final readonly class MakeItPlan
             'status' => $task->status->value,
             'phase' => TaskFiling::phaseOf($task->phase, $task->recipe)?->value,
             'bug' => TaskFiling::isBug($task->recipe),
+            'spec' => $task->spec,
+            'spec_changed' => $task->specChangedSinceApproval(),
             'next_step' => $task->nextStep,
             'context_refs' => $task->contextRefs,
         ];
@@ -173,7 +175,8 @@ final readonly class MakeItPlan
                 $this->openQuestions > 0 => 'The backlog is empty. Before any code, find out what this project is: interview the architect.',
                 default => 'The backlog is empty and the charter is complete: find out what must work first.',
             } . ($this->total > 0 ? sprintf(' %d framework tasks are left out: --with-framework counts them.', $this->total) : ''),
-            self::WORK => sprintf('Taking %s: %s (%d open).', $this->tasks[0]['id'], $this->tasks[0]['title'], $this->total),
+            self::WORK => sprintf('Taking %s: %s (%d open).', $this->tasks[0]['id'], $this->tasks[0]['title'], $this->total)
+                . ($this->tasks[0]['spec_changed'] ? ' Its spec changed after the owner approved it.' : ''),
             self::WAITING => sprintf('Nothing to take now: %d open, all blocked, set aside or held by another agent. Show the architect what they wait for.', $this->total),
             self::IDEAS => sprintf($this->hasTasks ? 'Everything approved is closed. %d ideas are waiting: offer them and ask which to approve.' : 'Nothing is approved yet. %d ideas are waiting: offer them and ask which to approve.', $this->total),
             default => $this->only !== null
@@ -199,7 +202,7 @@ final readonly class MakeItPlan
                 'Show the architect the list. On their yes: bin/semitexa ai:work:approve --epic=<id> --words="<what they said>".',
                 'Run ' . $command . ' again.',
             ],
-            self::WORK => self::stepsFor($this->tasks[0]['id'], $command, $ownerDecides, $decidedOn, $this->mode),
+            self::WORK => self::stepsFor($this->tasks[0]['id'], $command, $ownerDecides, $decidedOn, $this->mode, $this->tasks[0]['spec_changed']),
             self::WAITING => ['Commit var/ai-work if it changed. Name each task and what it waits for, then stop: a question for the architect is in its next step. When they answer, record it before you act on it: ' . self::RECORD . '.'],
             self::IDEAS => ['Commit var/ai-work if it changed. Offer them and take none. On a yes: bin/semitexa ai:work:approve --id=<id> --words="<what they said>", then run ' . $command . ' again.'],
             default => [$this->only !== null ? ($this->mode !== null ? 'Commit var/ai-work if it changed, then stop here and report: in the stabilization mode nothing more is looked for under a phase.' : 'Commit var/ai-work if it changed, then stop here, or find what this phase owes and file it.') : 'Commit var/ai-work if it changed, then stop here. A new idea goes in with ai:work start; on a yes, approve it and run ' . $command . ' again.'],
@@ -245,13 +248,14 @@ final readonly class MakeItPlan
      * @param list<string>|null $decidedOn
      * @return list<string>
      */
-    private static function stepsFor(string $id, string $command, ?array $ownerDecides, ?array $decidedOn, ?Stabilization $mode = null): array
+    private static function stepsFor(string $id, string $command, ?array $ownerDecides, ?array $decidedOn, ?Stabilization $mode = null, bool $specChanged = false): array
     {
         $found = $mode === null
             ? 'Found a bug or debt off your path? File it and carry on: bin/semitexa ai:work start --id=<id> --epic=<epic> --title="<what>" --context-ref=<path> with --recipe=fix_bug, or --phase=right, or --phase=fast. File what this task showed you; do not go looking for more.'
             : 'Found a bug or debt off your path? ' . $mode->label() . ': file it as an idea and carry on: bin/semitexa ai:work start --id=<id> --epic=<epic> --title="<what>" --context-ref=<path> --evidence="<command> => <its output>", with no recipe and no phase. Only a blocker counts at once: add --recipe=fix_bug --blocker=<' . implode('|', TaskFiling::BLOCKERS) . '>. One class of finding is one ticket; end your report with Done / Quarantined (the idea ids). Do not go looking for more.';
 
         return [
+            ...($specChanged ? ["The spec of {$id} is not what the owner approved (spec_changed_since_approval): show it to them as it is now and ask whether it stands. On their yes: bin/semitexa ai:work:approve --id={$id} --spec-hash=<spec_hash from ai:work show, as you showed it> --words=\"<what they said>\". Build nothing on it before that."] : []),
             "Claim it: bin/semitexa ai:work update --id={$id} --status=in_progress.",
             'Do it, with a test: a task counts as done only when a test proves it. Docs and config need none.',
             ...self::authority($ownerDecides),

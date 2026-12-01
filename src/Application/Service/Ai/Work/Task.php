@@ -43,7 +43,45 @@ final readonly class Task
         public ?Phase $phase = null,
         public ?TaskProof $proof = null,
         public ?TaskNoProof $noProof = null,
+        public ?string $spec = null,
     ) {}
+
+    /**
+     * What the owner approves is this text: what done means, apart from the next
+     * step, which an agent rewrites every time it stops (a spec kept there was
+     * overwritten once). Line endings and the edges are not part of it.
+     */
+    public static function specHash(?string $spec): ?string
+    {
+        $text = trim(str_replace("\r\n", "\n", (string) $spec));
+
+        return $text === '' ? null : hash('sha256', $text);
+    }
+
+    /**
+     * The spec is not what the owner approved: it was edited, or given, after
+     * their yes. Only the owner's own approval is judged. A bug counts by rule,
+     * which says nothing about its spec.
+     */
+    public function specChangedSinceApproval(): bool
+    {
+        return $this->approval !== null && TaskFiling::hasOwnersApproval($this) && $this->approval->specHash !== self::specHash($this->spec);
+    }
+
+    /**
+     * The task as an envelope shows it: its record, and a flag only when the spec
+     * moved since approval. The flag is derived, so it is not in toArray(),
+     * which is what is stored.
+     *
+     * @return array<string, mixed>
+     */
+    public function toView(): array
+    {
+        $hash = self::specHash($this->spec);
+
+        // spec_hash is what ai:work:approve --spec-hash is given: the text the owner saw, named.
+        return $this->toArray() + ($hash === null ? [] : ['spec_hash' => $hash]) + ($this->specChangedSinceApproval() ? ['spec_changed_since_approval' => true] : []);
+    }
 
     /** An idea until someone approves it for implementation. */
     public function isApproved(): bool
@@ -70,6 +108,7 @@ final readonly class Task
             phase:        $this->phase,
             proof:        $this->proof,
             noProof:      $this->noProof,
+            spec:         $this->spec,
         );
     }
 
@@ -92,6 +131,7 @@ final readonly class Task
             phase:        $this->phase,
             proof:        $proof,
             noProof:      $noProof,
+            spec:         $this->spec,
         );
     }
 
@@ -116,7 +156,9 @@ final readonly class Task
         ?string $updatedAt = null,
         ?string $epicId = null,
         ?Phase $phase = null,
+        ?string $spec = null,
     ): self {
+        // $spec: null keeps the spec, '' takes it away, any other text replaces it.
         return new self(
             id:           $this->id,
             epicId:       $epicId ?? $this->epicId,
@@ -133,6 +175,7 @@ final readonly class Task
             phase:        $phase ?? $this->phase,
             proof:        $this->proof,
             noProof:      $this->noProof,
+            spec:         $spec === null ? $this->spec : ($spec === '' ? null : $spec),
         );
     }
 
@@ -159,6 +202,7 @@ final readonly class Task
             'phase'          => $this->phase?->value,
             'proof'          => $this->proof?->toArray(),
             'no_proof'       => $this->noProof?->toArray(),
+            'spec'           => $this->spec,
         ];
     }
 
@@ -194,6 +238,7 @@ final readonly class Task
             phase:        is_string($row['phase'] ?? null) ? Phase::tryFrom($row['phase']) : null,
             proof:        TaskProof::fromStored($row['proof'] ?? null),
             noProof:      TaskNoProof::fromStored($row['no_proof'] ?? null),
+            spec:         isset($row['spec']) && is_string($row['spec']) && $row['spec'] !== '' ? $row['spec'] : null,
         );
     }
 }

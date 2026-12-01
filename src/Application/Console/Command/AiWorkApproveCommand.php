@@ -64,6 +64,7 @@ final class AiWorkApproveCommand extends BaseCommand
             ->addOption('epic', null, InputOption::VALUE_REQUIRED, 'Approve every task in this epic except discarded ones')
             ->addOption('words', null, InputOption::VALUE_REQUIRED, 'The owner\'s own words')
             ->addOption('by', null, InputOption::VALUE_REQUIRED, 'Who decided (default: owner)')
+            ->addOption('spec-hash', null, InputOption::VALUE_REQUIRED, 'With --id: the spec_hash (8 or more hex characters of it) of the spec the owner was shown; refused, under the lock, if the task\'s spec is not that one now')
             ->addOption('revoke', null, InputOption::VALUE_NONE, 'Return to ideas instead of approving')
             ->addOption('json', null, InputOption::VALUE_NONE, 'One JSON envelope (always; kept for the ai:* convention)');
     }
@@ -85,6 +86,10 @@ final class AiWorkApproveCommand extends BaseCommand
             return $this->fail($output, '--words and --by must be valid UTF-8');
         }
         $revoke = (bool) $input->getOption('revoke');
+        $seen = self::text($input, 'spec-hash');
+        if ($seen !== '' && ($id === '' || $revoke || preg_match('/\A[0-9a-f]{8,64}\z/', $seen) !== 1)) {
+            return $this->fail($output, '--spec-hash names the spec of one task the owner is approving: use it with --id, as 8 to 64 lower-case hex characters of spec_hash, and not with --revoke');
+        }
 
         try {
             $tasks = $id !== '' ? [$this->taskStore->get($id)] : $this->tasksOfEpic($epicId, $revoke);
@@ -101,30 +106,43 @@ final class AiWorkApproveCommand extends BaseCommand
 
         $by = $by !== '' ? $by : 'owner';
         $now = date('c');
-        $approval = $revoke ? null : new TaskApproval($by, $words, $now);
 
+        $byId = $id !== '';
         $changed = [];
         $unchanged = [];
+        $specChanged = [];
         $failed = [];
         foreach ($tasks as $task) {
-            if (self::staysAsItIs($task, $revoke)) {
+            // A named spec is checked under the lock whatever the task is, so it is not passed over here.
+            if ($seen === '' && self::staysAsItIs($task, $revoke, $byId)) {
                 $unchanged[] = $task->id;
+                self::heldForSpec($task, $revoke, $byId) && $specChanged[] = $task->id;
                 continue;
             }
             // One broken task file must not stop the rest, or a rerun stops at it forever.
             try {
                 // Judged again under the lock: the task may have moved since the listing.
                 $wrote = false;
-                $this->taskStore->change($task->id, static function (Task $current) use ($approval, $now, $revoke, &$wrote): Task {
-                    if (self::staysAsItIs($current, $revoke)) {
+                $held = false;
+                $this->taskStore->change($task->id, static function (Task $current) use ($by, $words, $now, $revoke, $seen, $byId, &$wrote, &$held): Task {
+                    // Before anything else, under the lock: an approval is of the text the owner was shown, not of what is there by now.
+                    $hash = Task::specHash($current->spec);
+                    if ($seen !== '' && ($hash === null || !str_starts_with($hash, $seen))) {
+                        throw new \RuntimeException("the spec of '{$current->id}' is not the one the owner was shown (spec_hash now " . ($hash === null ? 'none' : substr($hash, 0, 12)) . '): show it again and approve that');
+                    }
+                    if (self::staysAsItIs($current, $revoke, $byId)) {
+                        $held = self::heldForSpec($current, $revoke, $byId);
+
                         return $current;
                     }
                     $wrote = true;
 
-                    return $current->withApproval($approval, $now);
+                    // The spec as it is under the lock is what the owner approves: its hash is kept with their words.
+                    return $current->withApproval($revoke ? null : new TaskApproval($by, $words, $now, Task::specHash($current->spec)), $now);
                 });
                 if (!$wrote) {
                     $unchanged[] = $task->id;
+                    $held && $specChanged[] = $task->id;
                     continue;
                 }
             } catch (\RuntimeException | \InvalidArgumentException $e) {
@@ -140,6 +158,7 @@ final class AiWorkApproveCommand extends BaseCommand
             'action' => $revoke ? 'revoked' : 'approved',
             'changed' => $changed,
             'unchanged' => $unchanged,
+            'spec_changed' => $specChanged,
             'failed' => $failed,
         ]);
 
@@ -148,14 +167,24 @@ final class AiWorkApproveCommand extends BaseCommand
 
     /**
      * What this run leaves alone. An approval by rule does not count as already
-     * approved: the owner's word goes on the task, and outlives the rule. A
-     * discarded task takes no approval, and a live bug cannot lose one.
+     * approved: the owner's word goes on the task, and outlives the rule. An
+     * approval whose spec has changed since is not left as it was when one task
+     * is named (--id): approving again is how the owner takes the new spec. An
+     * epic is approved as a list of titles, so it never takes a changed spec on
+     * their behalf: such a task stays flagged and is named in `spec_changed`.
+     * A discarded task takes no approval, and a live bug cannot lose one.
      */
-    private static function staysAsItIs(Task $task, bool $revoke): bool
+    private static function staysAsItIs(Task $task, bool $revoke, bool $byId = true): bool
     {
         return $revoke
             ? !$task->isApproved() || ($task->status !== TaskStatus::DISCARDED && TaskFiling::isBug($task->recipe))
-            : TaskFiling::hasOwnersApproval($task) || $task->status === TaskStatus::DISCARDED;
+            : (TaskFiling::hasOwnersApproval($task) && (!$byId || !$task->specChangedSinceApproval())) || $task->status === TaskStatus::DISCARDED;
+    }
+
+    /** An epic's approval left this task alone only because its spec changed after the owner's yes. */
+    private static function heldForSpec(Task $task, bool $revoke, bool $byId): bool
+    {
+        return !$revoke && !$byId && $task->status !== TaskStatus::DISCARDED && $task->specChangedSinceApproval();
     }
 
     /** @return list<Task> */

@@ -17,16 +17,19 @@ final readonly class TaskApproval
         public string $by,
         public string $words,
         public string $at,
+        /** Hash of the task's spec when it was approved (see Task::specHash()); null when it had none. */
+        public ?string $specHash = null,
     ) {
         if ($by === '' || $words === '' || $at === '') {
             throw new \InvalidArgumentException('an approval needs who gave it, their words and when');
         }
     }
 
-    /** @return array{by: string, words: string, at: string} */
+    /** @return array{by: string, words: string, at: string, spec_hash?: string} */
     public function toArray(): array
     {
-        return ['by' => $this->by, 'words' => $this->words, 'at' => $this->at];
+        // Written only when there is a spec, so an approval of a task without one keeps the shape it always had.
+        return ['by' => $this->by, 'words' => $this->words, 'at' => $this->at] + ($this->specHash === null ? [] : ['spec_hash' => $this->specHash]);
     }
 
     /**
@@ -45,6 +48,8 @@ final readonly class TaskApproval
             return null;
         }
 
-        return new self($by, $words, $at);
+        $hash = $row['spec_hash'] ?? null;
+
+        return new self($by, $words, $at, is_string($hash) && $hash !== '' ? $hash : null);
     }
 }

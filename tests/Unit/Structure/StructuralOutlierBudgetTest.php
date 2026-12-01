@@ -582,7 +582,12 @@ final class StructuralOutlierBudgetTest extends TestCase
         // (ai:decision stabilization-2026-11). What landed here is --blocker and
         // --evidence, the injected DecisionStore and one call each in start and
         // update; the rule is TaskFiling's, the mode Stabilization's. No new method.
-        'semitexa-dev/src/Application/Console/Command/AiWorkCommand.php' => [20, 685],
+        // 685 -> 691 on 2026-12-01, deliberately: a task's spec is a field of its own
+        // (tk-task-spec-frozen-at-approval). What landed here is the --spec option,
+        // one read of it in start and in update, and its place in the trace; what
+        // the spec means (its hash, the change since approval, the view) is Task's.
+        // No new method.
+        'semitexa-dev/src/Application/Console/Command/AiWorkCommand.php' => [20, 691],
         // 933 -> 936 on 2026-10-07: lint:components joined the plan — one row
         // for the new component kind and one entry in each of the cross-file
         // and all-lints lists (the template row only grew a name). Data, not
