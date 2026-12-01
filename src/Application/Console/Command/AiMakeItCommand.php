@@ -259,6 +259,9 @@ final class AiMakeItCommand extends BaseCommand
         }
         foreach ($plan->tasks as $task) {
             $text[] = sprintf('  %s: %s', $task['id'], $task['title']);
+            if ($task['spec'] !== null) {
+                $text[] = '    spec: ' . $task['spec'];
+            }
             if ($task['next_step'] !== null) {
                 $text[] = '    next: ' . $task['next_step'];
             }

@@ -101,7 +101,6 @@ final class AiWorkApproveCommand extends BaseCommand
 
         $by = $by !== '' ? $by : 'owner';
         $now = date('c');
-        $approval = $revoke ? null : new TaskApproval($by, $words, $now);
 
         $changed = [];
         $unchanged = [];
@@ -115,13 +114,14 @@ final class AiWorkApproveCommand extends BaseCommand
             try {
                 // Judged again under the lock: the task may have moved since the listing.
                 $wrote = false;
-                $this->taskStore->change($task->id, static function (Task $current) use ($approval, $now, $revoke, &$wrote): Task {
+                $this->taskStore->change($task->id, static function (Task $current) use ($by, $words, $now, $revoke, &$wrote): Task {
                     if (self::staysAsItIs($current, $revoke)) {
                         return $current;
                     }
                     $wrote = true;
 
-                    return $current->withApproval($approval, $now);
+                    // The spec as it is under the lock is what the owner approves: its hash is kept with their words.
+                    return $current->withApproval($revoke ? null : new TaskApproval($by, $words, $now, Task::specHash($current->spec)), $now);
                 });
                 if (!$wrote) {
                     $unchanged[] = $task->id;
@@ -148,14 +148,16 @@ final class AiWorkApproveCommand extends BaseCommand
 
     /**
      * What this run leaves alone. An approval by rule does not count as already
-     * approved: the owner's word goes on the task, and outlives the rule. A
-     * discarded task takes no approval, and a live bug cannot lose one.
+     * approved: the owner's word goes on the task, and outlives the rule. An
+     * approval whose spec has changed since is not left as it was: approving
+     * again is how the owner takes the new spec. A discarded task takes no
+     * approval, and a live bug cannot lose one.
      */
     private static function staysAsItIs(Task $task, bool $revoke): bool
     {
         return $revoke
             ? !$task->isApproved() || ($task->status !== TaskStatus::DISCARDED && TaskFiling::isBug($task->recipe))
-            : TaskFiling::hasOwnersApproval($task) || $task->status === TaskStatus::DISCARDED;
+            : (TaskFiling::hasOwnersApproval($task) && !$task->specChangedSinceApproval()) || $task->status === TaskStatus::DISCARDED;
     }
 
     /** @return list<Task> */

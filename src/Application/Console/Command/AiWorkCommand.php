@@ -36,10 +36,10 @@ use Symfony\Component\Console\Output\OutputInterface;
 /**
  * Work item (task) CLI — the main surface for agent decomposition and resume.
  *
- *   bin/semitexa ai:work start  --id=tk-fix-wm --epic=ep-wm --title="..." [--recipe=...] [--risk=...] [--phase=work|right|fast] [--trace=...] [--context-ref=...]* [--next-step=...] [--blocker=<class> --evidence="<command> => <its output>"]
+ *   bin/semitexa ai:work start  --id=tk-fix-wm --epic=ep-wm --title="..." [--recipe=...] [--risk=...] [--phase=work|right|fast] [--trace=...] [--context-ref=...]* [--spec=...] [--next-step=...] [--blocker=<class> --evidence="<command> => <its output>"]
  *   bin/semitexa ai:work list   [--epic=...] [--status=new|in_progress|blocked|done[,...]] [--json]
  *   bin/semitexa ai:work show   --id=tk-fix-wm [--json]
- *   bin/semitexa ai:work update --id=tk-fix-wm [--status=...] [--title=...] [--recipe=...] [--risk=...] [--phase=...] [--next-step=...] [--context-ref=...]* [--epic=...]
+ *   bin/semitexa ai:work update --id=tk-fix-wm [--status=...] [--title=...] [--recipe=...] [--risk=...] [--phase=...] [--spec=...] [--next-step=...] [--context-ref=...]* [--epic=...]
  *   bin/semitexa ai:work note   --id=tk-fix-wm --note="..." [--next-step=...]
  *   bin/semitexa ai:work resume --id=tk-fix-wm [--tail=5]
  *
@@ -98,6 +98,7 @@ final class AiWorkCommand extends BaseCommand
             ->addOption('scope', null, InputOption::VALUE_REQUIRED, 'List filter: ' . implode('|', BacklogScope::all()) . ' (default: active)')
             ->addOption('take-over', null, InputOption::VALUE_NONE, 'Take an in_progress task another live agent holds (update)')
             ->addOption('context-ref', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Path or symbol the task is anchored to (repeatable)')
+            ->addOption('spec', null, InputOption::VALUE_REQUIRED, 'What done means, apart from the next step (start sets it, update replaces it; --next-step never touches it). The owner approves this text: once it changes, the task is flagged spec_changed_since_approval until ai:work:approve is run again')
             ->addOption('next-step', null, InputOption::VALUE_REQUIRED, 'One-line next step for the resuming agent')
             ->addOption('note', null, InputOption::VALUE_REQUIRED, 'Free-form note (appended to the linked trace)')
             ->addOption('no-proof-because', null, InputOption::VALUE_REQUIRED, 'Close a task no test can prove, with the reason: at least 20 characters, only with update --status=done, refused after a failing ai:verify run; kept on the task')
@@ -187,6 +188,7 @@ final class AiWorkCommand extends BaseCommand
             updatedAt:    $now,
             approval:     TaskFiling::approvalOnFiling($phase, $recipe, $now, $stabilization, $blocker, $evidence),
             phase:        $phase,
+            spec:         $this->optionalString($input, 'spec'),
         );
         $this->taskStore->save($task);
 
@@ -199,6 +201,7 @@ final class AiWorkCommand extends BaseCommand
             'phase'        => $phase?->value,
             'context_refs' => $refs,
             'next_step'    => $task->nextStep,
+            'spec'         => $task->spec,
         ] + array_filter(['blocker' => $blocker, 'evidence' => $evidence], static fn (?string $v): bool => $v !== null));
 
         return $this->emitTask($output, $task, 'task_started', $jsonMode);
@@ -331,6 +334,7 @@ final class AiWorkCommand extends BaseCommand
             return $this->error($output, $e->getMessage(), $jsonMode);
         }
         $nextStep = $this->optionalString($input, 'next-step');
+        $spec = $this->optionalString($input, 'spec');
         $refsOpt = ($refs = $this->contextRefs($input)) === [] ? null : $refs;
 
         // Re-parenting. Epic membership is derived from the task, so a move is
@@ -364,8 +368,8 @@ final class AiWorkCommand extends BaseCommand
         $note = $this->optionalString($input, 'note');
 
         if ($title === null && $recipe === null && $risk === null && $status === null
-            && $nextStep === null && $refsOpt === null && $note === null && $epicId === null && $phase === null) {
-            return $this->error($output, 'update requires at least one of --title, --recipe, --risk, --status, --phase, --next-step, --context-ref, --note, --epic', $jsonMode);
+            && $nextStep === null && $spec === null && $refsOpt === null && $note === null && $epicId === null && $phase === null) {
+            return $this->error($output, 'update requires at least one of --title, --recipe, --risk, --status, --phase, --spec, --next-step, --context-ref, --note, --epic', $jsonMode);
         }
 
         $because = TaskProofs::because($reasonGiven = $this->optionalString($input, 'no-proof-because'));
@@ -382,6 +386,7 @@ final class AiWorkCommand extends BaseCommand
             updatedAt:   date('c'),
             epicId:      $epicId,
             phase:       $phase,
+            spec:        $spec,
         ), date('c'), $stabilization && TaskFiling::isRefiled($current, $recipe, $phase)), $status, $because));
 
         $kind = $status !== null ? TraceEventKind::NEXT_STEP : TraceEventKind::NOTE;
@@ -399,6 +404,7 @@ final class AiWorkCommand extends BaseCommand
             'status'       => $status?->value,
             'phase'        => $phase?->value,
             'next_step'    => $nextStep,
+            'spec'         => $spec,
             'context_refs' => $refsOpt,
             'epic_id'      => $epicId,
             'moved_from'   => $movedFrom,
@@ -520,7 +526,7 @@ final class AiWorkCommand extends BaseCommand
     {
         $envelope = [
             'artifact'      => 'semitexa.ai-work.task-resume/v1',
-            'task'          => $snapshot->task->toArray(),
+            'task'          => $snapshot->task->toView(),
             'trace_header'  => $snapshot->traceHeader?->toArray(),
             'tail_events'   => array_map(static fn(TraceEvent $e) => $e->toArray(), $snapshot->tailEvents),
             'trace_warning' => $snapshot->traceWarning,
@@ -540,7 +546,7 @@ final class AiWorkCommand extends BaseCommand
             'tail_events'  => count($snapshot->tailEvents),
             'next_step'    => $snapshot->task->nextStep,
         ], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
-        $output->writeln(json_encode(['kind' => 'task'] + $snapshot->task->toArray(), JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+        $output->writeln(json_encode(['kind' => 'task'] + $snapshot->task->toView(), JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
         if ($snapshot->traceHeader !== null) {
             $output->writeln(json_encode(['kind' => 'trace_header'] + $snapshot->traceHeader->toArray(), JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
         }
@@ -566,12 +572,12 @@ final class AiWorkCommand extends BaseCommand
         if ($jsonMode) {
             $output->writeln(json_encode([
                 'artifact'     => 'semitexa.ai-work.task/v1',
-                'task'         => $task->toArray(),
+                'task'         => $task->toView(),
                 'next_command' => TaskNextCommands::for($task),
             ], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
             return self::SUCCESS;
         }
-        $output->writeln(json_encode(['kind' => $kind] + $task->toArray(), JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+        $output->writeln(json_encode(['kind' => $kind] + $task->toView(), JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
         return self::SUCCESS;
     }
 

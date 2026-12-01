@@ -150,6 +150,31 @@ final class MakeItPlanTest extends TestCase
         self::assertSame('tk-a', $plan->tasks[0]['id']);
     }
 
+    public function test_a_task_whose_spec_moved_after_the_yes_says_so_and_asks_before_anything_is_built(): void
+    {
+        $approved = new TaskApproval('owner', 'Так', self::NOW, Task::specHash('when a -> then b'));
+        $moved = new Task('tk-a', 'ep-a', 't', TaskStatus::NEW, '', 'low', [], null, 'tk-a', self::NOW, self::NOW, $approved, Phase::WORK, null, null, 'when a -> then c');
+        $plan = $this->plan([$moved]);
+
+        self::assertSame(['when a -> then c', true], [$plan->tasks[0]['spec'], $plan->tasks[0]['spec_changed']]);
+        self::assertStringContainsString('Its spec changed after the owner approved it.', $plan->say());
+        $steps = $plan->steps('bin/semitexa ai:make-it');
+        self::assertStringContainsString('ai:work:approve --id=tk-a', $steps[0]);
+        self::assertStringContainsString('Build nothing on it before that.', $steps[0]);
+        self::assertStringStartsWith('Claim it:', $steps[1]);
+    }
+
+    public function test_a_task_whose_spec_stands_has_no_extra_step_or_words(): void
+    {
+        $approved = new TaskApproval('owner', 'Так', self::NOW, Task::specHash('when a -> then b'));
+        $kept = new Task('tk-a', 'ep-a', 't', TaskStatus::NEW, '', 'low', [], null, 'tk-a', self::NOW, self::NOW, $approved, Phase::WORK, null, null, 'when a -> then b');
+        $plan = $this->plan([$kept]);
+
+        self::assertFalse($plan->tasks[0]['spec_changed']);
+        self::assertSame('Taking tk-a: t (1 open).', $plan->say());
+        self::assertStringStartsWith('Claim it:', $plan->steps('bin/semitexa ai:make-it')[0]);
+    }
+
     public function test_the_order_is_bugs_work_right_fast_then_no_phase(): void
     {
         $tasks = [

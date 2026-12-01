@@ -15,6 +15,14 @@ final class TaskNextCommands
         $out = [];
         $status = $task->status->value;
 
+        if ($task->specChangedSinceApproval()) {
+            $out[] = [
+                'cmd'  => 'ai:work:approve',
+                'args' => ['--id=' . $task->id, '--words=<the owner\'s words>'],
+                'why'  => 'the spec is not what the owner approved: show them the spec as it is now and, on their yes, approve it again; until then it is not a settled definition of done',
+            ];
+        }
+
         if ($status === 'new') {
             $out[] = [
                 'cmd'  => 'ai:work',
