@@ -44,18 +44,87 @@ final readonly class Task
         public ?TaskProof $proof = null,
         public ?TaskNoProof $noProof = null,
         public ?string $spec = null,
+        /** @var list<string> the acceptance scenarios the owner approves with the spec (TaskAcceptance) */
+        public array $accept = [],
+        /** @var list<array{n: int, test?: string, reason?: string}> how closing answered each one */
+        public array $scenarios = [],
     ) {}
 
     /**
      * What the owner approves is this text: what done means, apart from the next
      * step, which an agent rewrites every time it stops (a spec kept there was
-     * overwritten once). Line endings and the edges are not part of it.
+     * overwritten once). Line endings and the edges are not part of it. The
+     * acceptance scenarios, when there are any, are part of it, so a task with
+     * none keeps the hash it always had. With scenarios the text and the list are
+     * encoded as JSON, which cannot be read two ways (a separator inside a
+     * scenario could make two scenarios one, or a spec pass for a spec with
+     * scenarios), and hashed with another algorithm than the legacy form, so the
+     * two forms cannot meet.
+     *
+     * @param list<string> $accept
      */
-    public static function specHash(?string $spec): ?string
+    public static function specHash(?string $spec, array $accept = []): ?string
     {
         $text = trim(str_replace("\r\n", "\n", (string) $spec));
+        $scenarios = TaskAcceptance::normalise($accept);
+        if ($scenarios !== []) {
+            return hash('sha3-256', json_encode([$text, $scenarios], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        }
 
         return $text === '' ? null : hash('sha256', $text);
+    }
+
+    /** The hash of what the owner is asked to approve for this task: its spec and its scenarios. */
+    public function pinHash(): ?string
+    {
+        return self::specHash($this->spec, $this->accept);
+    }
+
+    /**
+     * @return list<array{n: int, test?: string, reason?: string}>
+     */
+    private static function scenariosFrom(mixed $rows): array
+    {
+        $out = [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            if (!is_array($row) || !is_int($row['n'] ?? null)) {
+                continue;
+            }
+            $out[] = ['n' => $row['n']]
+                + (is_string($row['test'] ?? null) ? ['test' => $row['test']] : [])
+                + (is_string($row['reason'] ?? null) ? ['reason' => $row['reason']] : []);
+        }
+
+        return $out;
+    }
+
+    /**
+     * The same task with how closing answered each scenario, or none.
+     *
+     * @param list<array{n: int, test?: string, reason?: string}> $scenarios
+     */
+    public function withScenarios(array $scenarios): self
+    {
+        return new self(
+            id:           $this->id,
+            epicId:       $this->epicId,
+            title:        $this->title,
+            status:       $this->status,
+            recipe:       $this->recipe,
+            risk:         $this->risk,
+            contextRefs:  $this->contextRefs,
+            nextStep:     $this->nextStep,
+            traceId:      $this->traceId,
+            createdAt:    $this->createdAt,
+            updatedAt:    $this->updatedAt,
+            approval:     $this->approval,
+            phase:        $this->phase,
+            proof:        $this->proof,
+            noProof:      $this->noProof,
+            spec:         $this->spec,
+            accept:       $this->accept,
+            scenarios:    $scenarios,
+        );
     }
 
     /**
@@ -65,7 +134,7 @@ final readonly class Task
      */
     public function specChangedSinceApproval(): bool
     {
-        return $this->approval !== null && TaskFiling::hasOwnersApproval($this) && $this->approval->specHash !== self::specHash($this->spec);
+        return $this->approval !== null && TaskFiling::hasOwnersApproval($this) && $this->approval->specHash !== $this->pinHash();
     }
 
     /**
@@ -77,7 +146,7 @@ final readonly class Task
      */
     public function toView(): array
     {
-        $hash = self::specHash($this->spec);
+        $hash = $this->pinHash();
 
         // spec_hash is what ai:work:approve --spec-hash is given: the text the owner saw, named.
         return $this->toArray() + ($hash === null ? [] : ['spec_hash' => $hash]) + ($this->specChangedSinceApproval() ? ['spec_changed_since_approval' => true] : []);
@@ -109,6 +178,8 @@ final readonly class Task
             proof:        $this->proof,
             noProof:      $this->noProof,
             spec:         $this->spec,
+            accept:       $this->accept,
+            scenarios:    $this->scenarios,
         );
     }
 
@@ -132,6 +203,8 @@ final readonly class Task
             proof:        $proof,
             noProof:      $noProof,
             spec:         $this->spec,
+            accept:       $this->accept,
+            scenarios:    $this->scenarios,
         );
     }
 
@@ -145,6 +218,7 @@ final readonly class Task
      * writes no trace event, so the reason for the move was lost every time.
      *
      * @param list<string>|null $contextRefs
+     * @param list<string>|null $accept
      */
     public function with(
         ?string $title = null,
@@ -157,8 +231,9 @@ final readonly class Task
         ?string $epicId = null,
         ?Phase $phase = null,
         ?string $spec = null,
+        ?array $accept = null,
     ): self {
-        // $spec: null keeps the spec, '' takes it away, any other text replaces it.
+        // $spec: null keeps the spec, '' takes it away, any other text replaces it. $accept: null keeps the scenarios, a list replaces them.
         return new self(
             id:           $this->id,
             epicId:       $epicId ?? $this->epicId,
@@ -176,6 +251,9 @@ final readonly class Task
             proof:        $this->proof,
             noProof:      $this->noProof,
             spec:         $spec === null ? $this->spec : ($spec === '' ? null : $spec),
+            accept:       $accept ?? $this->accept,
+            // The answers are numbered by position: a list that changed (reordered, edited, one dropped) is not the one they answered.
+            scenarios:    $accept === null || $accept === $this->accept ? $this->scenarios : [],
         );
     }
 
@@ -203,7 +281,8 @@ final readonly class Task
             'proof'          => $this->proof?->toArray(),
             'no_proof'       => $this->noProof?->toArray(),
             'spec'           => $this->spec,
-        ];
+        ] + ($this->accept === [] ? [] : ['accept' => $this->accept])
+          + ($this->scenarios === [] ? [] : ['scenarios' => $this->scenarios]);
     }
 
     /**
@@ -239,6 +318,8 @@ final readonly class Task
             proof:        TaskProof::fromStored($row['proof'] ?? null),
             noProof:      TaskNoProof::fromStored($row['no_proof'] ?? null),
             spec:         isset($row['spec']) && is_string($row['spec']) && $row['spec'] !== '' ? $row['spec'] : null,
+            accept:       is_array($row['accept'] ?? null) ? array_values(array_filter($row['accept'], static fn (mixed $s): bool => is_string($s) && $s !== '')) : [],
+            scenarios:    self::scenariosFrom($row['scenarios'] ?? null),
         );
     }
 }

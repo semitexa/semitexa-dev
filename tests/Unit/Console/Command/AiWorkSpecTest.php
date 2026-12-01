@@ -143,7 +143,7 @@ final class AiWorkSpecTest extends TestCase
         $this->start('tk-a');
         $this->work->execute(['action' => 'update', '--id' => 'tk-a', '--json' => true]);
 
-        self::assertStringContainsString('--phase, --spec, --next-step', $this->work->getDisplay());
+        self::assertStringContainsString('--phase, --spec, --accept, --next-step', $this->work->getDisplay());
     }
 
     public function test_an_approval_keeps_the_hash_of_the_spec_it_approved(): void
@@ -313,5 +313,137 @@ final class AiWorkSpecTest extends TestCase
         self::assertSame(['tk-held'], $this->approve(['--id' => 'tk-held', '--words' => 'Так, нова специфікація'])['changed']);
         self::assertFalse($this->tasks->get('tk-held')->specChangedSinceApproval());
         self::assertSame([], $this->approve(['--epic' => 'ep-a', '--words' => 'Ще раз'])['spec_changed']);
+    }
+
+    private const REASON = 'a person looks at the page in a browser';
+
+    private function startWithScenarios(string $id): void
+    {
+        $this->work(['action' => 'start', '--id' => $id, '--epic' => 'ep-a', '--title' => 'T', '--spec' => 'what done means', '--accept' => ['when a -> then b', '  ', 'when c -> then d']]);
+    }
+
+    /** tk-acceptance-scenarios-bound-to-proof: scenarios are given, numbered, approved with the spec and flagged when they change. */
+    public function test_scenarios_are_given_at_start_approved_with_the_spec_and_flagged_when_they_change(): void
+    {
+        $this->startWithScenarios('tk-a');
+        self::assertSame(['when a -> then b', 'when c -> then d'], $this->tasks->get('tk-a')->accept);
+        $this->approve(['--id' => 'tk-a']);
+        self::assertSame(Task::specHash('what done means', ['when a -> then b', 'when c -> then d']), $this->tasks->get('tk-a')->approval?->specHash);
+        $shown = $this->work(['action' => 'show', '--id' => 'tk-a'])['task'];
+        self::assertSame(['when a -> then b', 'when c -> then d'], $shown['accept']);
+        self::assertArrayNotHasKey('spec_changed_since_approval', $shown);
+
+        $this->work(['action' => 'update', '--id' => 'tk-a', '--accept' => ['when a -> then b']]);
+        $changed = $this->work(['action' => 'show', '--id' => 'tk-a'])['task'];
+        self::assertSame(['when a -> then b'], $changed['accept']);
+        self::assertTrue($changed['spec_changed_since_approval'], 'a scenario dropped after the yes');
+
+        $this->work(['action' => 'update', '--id' => 'tk-a', '--accept' => ' ']);
+        self::assertSame([], $this->tasks->get('tk-a')->accept);
+        $this->work(['action' => 'update', '--id' => 'tk-a', '--next-step' => 'only a step']);
+        $this->startWithScenarios('tk-b');
+        $this->work(['action' => 'update', '--id' => 'tk-b', '--next-step' => 'only a step']);
+        self::assertCount(2, $this->tasks->get('tk-b')->accept, 'an omitted --accept keeps the scenarios');
+    }
+
+    public function test_closing_a_task_with_scenarios_is_refused_until_each_is_answered(): void
+    {
+        $this->startWithScenarios('tk-a');
+        $this->approve(['--id' => 'tk-a']);
+
+        $this->work->execute(['action' => 'update', '--id' => 'tk-a', '--status' => 'done', '--no-proof-because' => 'no test can prove this one, a person looks', '--json' => true]);
+        self::assertSame(1, $this->work->getStatusCode());
+        self::assertStringContainsString('has acceptance scenarios, and closing it answers each', $this->work->getDisplay());
+        self::assertStringContainsString('scenario 1 has neither', $this->work->getDisplay());
+        self::assertSame('new', $this->tasks->get('tk-a')->status->value, 'refused: it is not closed');
+
+        $this->work->execute(['action' => 'update', '--id' => 'tk-a', '--status' => 'done', '--proves' => ['1=phpunit:SomeTest'], '--unproved' => ['2=' . self::REASON], '--no-proof-because' => 'no test can prove this one', '--json' => true]);
+        self::assertSame(1, $this->work->getStatusCode());
+        self::assertStringContainsString('scenario 1 names phpunit:SomeTest, which did not pass', $this->work->getDisplay());
+        self::assertStringContainsString('Tests that passed: none yet', $this->work->getDisplay());
+    }
+
+    public function test_every_scenario_answered_with_a_reason_closes_the_task_and_the_answers_stay_on_it(): void
+    {
+        $this->startWithScenarios('tk-a');
+        $this->approve(['--id' => 'tk-a']);
+
+        $closed = $this->work(['action' => 'update', '--id' => 'tk-a', '--status' => 'done', '--unproved' => ['1=' . self::REASON, '2=' . self::REASON . ' in dark mode'], '--no-proof-because' => 'no test can prove these, a person looks']);
+
+        self::assertSame('done', $closed['task']['status']);
+        self::assertSame([['n' => 1, 'reason' => self::REASON], ['n' => 2, 'reason' => self::REASON . ' in dark mode']], $closed['task']['scenarios']);
+        self::assertSame($closed['task']['scenarios'], $this->work(['action' => 'show', '--id' => 'tk-a'])['task']['scenarios']);
+
+        $reopened = $this->work(['action' => 'update', '--id' => 'tk-a', '--status' => 'in_progress']);
+        self::assertSame('in_progress', $reopened['task']['status']);
+        self::assertArrayNotHasKey('scenarios', $reopened['task'], 'reopening drops the answers with the proof');
+    }
+
+    /** Review of semitexa-dev#329: the gate judges the task as the update would write it. */
+    public function test_scenarios_or_a_spec_edited_in_the_closing_call_are_what_the_gate_judges(): void
+    {
+        // Approved, then the spec edited and the task closed in one call.
+        $this->work(['action' => 'start', '--id' => 'tk-a', '--epic' => 'ep-a', '--title' => 'T', '--spec' => 'what done means']);
+        $this->approve(['--id' => 'tk-a']);
+        $this->work->execute(['action' => 'update', '--id' => 'tk-a', '--status' => 'done', '--spec' => 'what done means, and more', '--no-proof-because' => 'no test can prove this one, a person looks', '--json' => true]);
+        self::assertSame(1, $this->work->getStatusCode());
+        self::assertStringContainsString('changed since the owner approved them', $this->work->getDisplay());
+        self::assertSame('new', $this->tasks->get('tk-a')->status->value);
+        self::assertSame(['what done means', []], [$this->tasks->get('tk-a')->spec, $this->tasks->get('tk-a')->accept], 'a refused update writes nothing');
+
+        // Scenarios are not edited in the call that closes: for an approved task, a task approved by rule, or an idea.
+        $this->work(['action' => 'start', '--id' => 'tk-bug', '--epic' => 'ep-a', '--title' => 'T', '--recipe' => 'fix_bug', '--accept' => ['when a -> then b']]);
+        $this->work->execute(['action' => 'update', '--id' => 'tk-bug', '--status' => 'done', '--accept' => ' ', '--no-proof-because' => 'no test can prove this one, a person looks', '--json' => true]);
+        self::assertSame(1, $this->work->getStatusCode());
+        self::assertStringContainsString('scenarios are not edited in the call that closes a task', $this->work->getDisplay());
+        self::assertSame(['when a -> then b'], $this->tasks->get('tk-bug')->accept);
+
+        // Approved scenarios replaced, and answers written for the old ones.
+        $this->startWithScenarios('tk-b');
+        $this->approve(['--id' => 'tk-b']);
+        $this->work->execute(['action' => 'update', '--id' => 'tk-b', '--status' => 'done', '--accept' => ['only one now'], '--unproved' => ['1=' . self::REASON], '--no-proof-because' => 'no test can prove this one', '--json' => true]);
+        self::assertSame(1, $this->work->getStatusCode());
+        self::assertStringContainsString('scenarios are not edited in the call that closes a task', $this->work->getDisplay());
+        self::assertCount(2, $this->tasks->get('tk-b')->accept);
+
+        // Edited first, the change is flagged until the owner approves it, and then the close is refused.
+        $this->work(['action' => 'update', '--id' => 'tk-b', '--accept' => ['only one now']]);
+        $this->work->execute(['action' => 'update', '--id' => 'tk-b', '--status' => 'done', '--unproved' => ['1=' . self::REASON], '--no-proof-because' => 'no test can prove this one', '--json' => true]);
+        self::assertSame(1, $this->work->getStatusCode());
+        self::assertStringContainsString('changed since the owner approved them', $this->work->getDisplay());
+    }
+
+    /** Review of semitexa-dev#329, round three: through the command, a reordered list leaves no answers behind. */
+    public function test_a_closed_task_whose_scenarios_are_reordered_is_not_closed_on_the_old_answers(): void
+    {
+        $this->startWithScenarios('tk-a');
+        $this->approve(['--id' => 'tk-a']);
+        $this->work(['action' => 'update', '--id' => 'tk-a', '--status' => 'done', '--unproved' => ['1=' . self::REASON, '2=' . self::REASON . ' in dark mode'], '--no-proof-because' => 'no test can prove these, a person looks']);
+        self::assertCount(2, $this->tasks->get('tk-a')->scenarios);
+
+        $this->work(['action' => 'update', '--id' => 'tk-a', '--accept' => ['when c -> then d', 'when a -> then b']]);
+        $reordered = $this->tasks->get('tk-a');
+        self::assertSame(['when c -> then d', 'when a -> then b'], $reordered->accept);
+        self::assertSame([], $reordered->scenarios);
+        $this->approve(['--id' => 'tk-a', '--words' => 'Так, новий порядок']);
+
+        $this->work->execute(['action' => 'update', '--id' => 'tk-a', '--status' => 'done', '--no-proof-because' => 'no test can prove these, a person looks', '--json' => true]);
+        self::assertSame(1, $this->work->getStatusCode());
+        self::assertStringContainsString('scenario 1 has neither', $this->work->getDisplay());
+    }
+
+    public function test_the_claims_are_for_closing_and_must_be_well_formed(): void
+    {
+        $this->startWithScenarios('tk-a');
+
+        foreach ([
+            [['--proves' => ['1=phpunit:A']], '--proves and --unproved answer the scenarios when a task is closed'],
+            [['--status' => 'done', '--proves' => ['phpunit:A']], '--proves takes <scenario number>=<text>'],
+            [['--status' => 'done', '--proves' => ['1=phpunit:A'], '--unproved' => ['1=' . self::REASON]], 'scenario 1 is claimed twice'],
+        ] as [$input, $message]) {
+            $this->work->execute(['action' => 'update', '--id' => 'tk-a', '--json' => true] + $input);
+            self::assertSame(1, $this->work->getStatusCode());
+            self::assertStringContainsString($message, $this->work->getDisplay());
+        }
     }
 }

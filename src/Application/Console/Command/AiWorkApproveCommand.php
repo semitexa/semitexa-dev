@@ -126,7 +126,7 @@ final class AiWorkApproveCommand extends BaseCommand
                 $held = false;
                 $this->taskStore->change($task->id, static function (Task $current) use ($by, $words, $now, $revoke, $seen, $byId, &$wrote, &$held): Task {
                     // Before anything else, under the lock: an approval is of the text the owner was shown, not of what is there by now.
-                    $hash = Task::specHash($current->spec);
+                    $hash = $current->pinHash();
                     if ($seen !== '' && ($hash === null || !str_starts_with($hash, $seen))) {
                         throw new \RuntimeException("the spec of '{$current->id}' is not the one the owner was shown (spec_hash now " . ($hash === null ? 'none' : substr($hash, 0, 12)) . '): show it again and approve that');
                     }
@@ -138,7 +138,7 @@ final class AiWorkApproveCommand extends BaseCommand
                     $wrote = true;
 
                     // The spec as it is under the lock is what the owner approves: its hash is kept with their words.
-                    return $current->withApproval($revoke ? null : new TaskApproval($by, $words, $now, Task::specHash($current->spec)), $now);
+                    return $current->withApproval($revoke ? null : new TaskApproval($by, $words, $now, $current->pinHash()), $now);
                 });
                 if (!$wrote) {
                     $unchanged[] = $task->id;

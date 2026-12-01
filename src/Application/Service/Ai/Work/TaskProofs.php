@@ -44,9 +44,27 @@ final readonly class TaskProofs
      * drops it. With no proof the reason stands in, the one given now or the one
      * the task already carries; a proof found wins over both.
      */
-    public function settle(Task $task, ?TaskStatus $movedTo, ?TaskNoProof $because = null): Task
+    public function settle(Task $task, ?TaskStatus $movedTo, ?TaskNoProof $because = null, ?AcceptanceClaims $claims = null): Task
     {
-        return $this->settleOn($task, $movedTo, $because, $movedTo === TaskStatus::DONE ? $this->runs($task) : []);
+        $settled = $this->settleOn($task, $movedTo, $because, $movedTo === TaskStatus::DONE ? $this->runs($task) : []);
+        if ($movedTo === null) {
+            return $settled;
+        }
+        // The gate in refusalToClose() read the task and the receipts before the lock; this runs under it, on the task as it is
+        // about to be written: another update may have changed the scenarios since, or a run landed and replaced the proof. What the
+        // owner approved is judged again, and the answers against the proof stored here. A close they do not fit is refused, nothing written.
+        if ($movedTo === TaskStatus::DONE && ($settled->isApproved() || TaskFiling::isBug($settled->recipe))
+            && ($refused = $settled->specChangedSinceApproval() ? self::changedSinceApproval($settled->id) : TaskAcceptance::refusal($settled->id, $settled->accept, $claims === null || $claims->isEmpty() ? AcceptanceClaims::fromRecords($settled->scenarios) : $claims, $settled->proof->tests ?? [])) !== null) {
+            throw new \RuntimeException($refused);
+        }
+
+        // How closing answered each scenario stays with the proof it rests on; reopening drops both. A task with no scenarios has nothing to answer.
+        return $settled->withScenarios($movedTo !== TaskStatus::DONE ? [] : ($claims === null || $claims->isEmpty() || $settled->accept === [] ? $settled->scenarios : $claims->records()));
+    }
+
+    private static function changedSinceApproval(string $id): string
+    {
+        return "task '{$id}' has a spec or acceptance scenarios changed since the owner approved them: show them as they are now and approve again (ai:work:approve --id={$id} --spec-hash=<spec_hash as shown>), then close it.";
     }
 
     /**
@@ -109,7 +127,7 @@ final readonly class TaskProofs
      * closes freely. Asked before the claim is touched: a refused close must
      * leave everything as it was.
      */
-    public function refusalToClose(Task $task, ?TaskStatus $movedTo, ?TaskNoProof $because, ?string $recipe = null): ?string
+    public function refusalToClose(Task $task, ?TaskStatus $movedTo, ?TaskNoProof $because, ?string $recipe = null, ?AcceptanceClaims $claims = null): ?string
     {
         if ($movedTo !== TaskStatus::DONE || !($task->isApproved() || TaskFiling::isBug($recipe ?? $task->recipe))) {
             return null;
@@ -133,6 +151,17 @@ final readonly class TaskProofs
             }
 
             return "task '{$task->id}' " . self::NO_PROOF . ": its latest ai:verify run{$run} failed, and neither a proof nor a reason closes past a failing run. Fix what it found, run `bin/semitexa ai:verify --trace={$task->traceId} --files={$files}` until it passes, and close again.";
+        }
+        // Scenarios the owner approved are answered one by one, and a reason for the whole task does not answer them.
+        $claims = $claims === null || $claims->isEmpty() ? AcceptanceClaims::fromRecords($task->scenarios) : $claims; // closed again: the answers it kept
+        // Whatever the owner approved as done is what closes the task, so a spec or scenarios changed since (or taken away) stop it,
+        // with scenarios or without: a task whose scenarios were cleared has none left to show the change.
+        if ($task->specChangedSinceApproval()) {
+            return self::changedSinceApproval($task->id);
+        }
+        // The proof settle() will keep: the retained one when no receipt is left to read, as settleOn() does.
+        if (($refused = TaskAcceptance::refusal($task->id, $task->accept, $claims, ($runs === [] ? $task->proof : $this->proofIn($task, $runs))->tests ?? [])) !== null) {
+            return $refused;
         }
         if ($because !== null) {
             return null;
