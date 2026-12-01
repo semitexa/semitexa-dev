@@ -101,7 +101,13 @@ final class SimilarityIndexBuilder
     private function extractArtifact(string $absPath, string $kind, string $module): ?IndexedArtifact
     {
         $source = @file_get_contents($absPath);
-        if ($source === false || $source === '') {
+        if ($source === false) {
+            // A gate that cannot read a file fails rather than skips it: a payload
+            // left out is a route owner the duplicate gate never sees, and make:*
+            // would write a second owner (review, semitexa-dev#327).
+            throw new \RuntimeException('The similarity index could not read ' . ltrim(str_replace($this->projectRoot, '', $absPath), '/') . ', so the duplicate check cannot run; fix its permissions and retry.');
+        }
+        if ($source === '') {
             return null;
         }
 

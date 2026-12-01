@@ -101,4 +101,26 @@ PHP);
         }
         rmdir($dir);
     }
+
+    /**
+     * Review of semitexa-dev#327: an unreadable payload was skipped, so the
+     * duplicate gate never saw the route it owns and make:page could write a
+     * second owner. The index refuses to build instead.
+     */
+    public function test_an_unreadable_artifact_stops_the_build_instead_of_being_skipped(): void
+    {
+        $file = $this->root . '/src/modules/Foo/src/Application/Payload/Request/GetThingPayload.php';
+        file_put_contents($file, "<?php\nnamespace Semitexa\\Modules\\Foo\\Application\\Payload\\Request;\nfinal class GetThingPayload {}\n");
+        chmod($file, 0000);
+        clearstatcache();
+        // The stack runs as uid 1000; root reads every file whatever its mode.
+        self::assertFalse(is_readable($file), 'the file is unreadable for this user, as the test needs');
+        try {
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionMessage('src/modules/Foo/src/Application/Payload/Request/GetThingPayload.php');
+            (new SimilarityIndexBuilder($this->root))->build();
+        } finally {
+            chmod($file, 0644);
+        }
+    }
 }
