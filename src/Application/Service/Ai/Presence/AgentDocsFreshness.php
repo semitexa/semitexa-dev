@@ -14,7 +14,10 @@ use Composer\InstalledVersions;
  * The portal's was five months old and had no "Say you are here" directive, so
  * its agents never joined and nobody saw them. `bin/semitexa update` now
  * carries the agent docs; this says when a project has not taken them, by
- * hashing AGENTS.md against semitexa/update's scaffold manifest.
+ * hashing AGENTS.md against the scaffold manifest that ships them:
+ * semitexa/installer's from step 7b of one source for bin/semitexa,
+ * semitexa/update's before. Update's went in 7c, and reading it alone would
+ * have made every answer UNKNOWN (Fable's review of update#132).
  */
 final class AgentDocsFreshness
 {
@@ -24,7 +27,7 @@ final class AgentDocsFreshness
     /** No released version: edited here, so update leaves AGENTS.md.new to merge. */
     public const EDITED = 'edited';
     public const MISSING = 'missing';
-    /** No manifest to compare with (semitexa/update not installed): nothing to say. */
+    /** No manifest that ships AGENTS.md (neither package installed): nothing to say. */
     public const UNKNOWN = 'unknown';
 
     private const MANIFEST = 'resources/scaffold-manifest.json';
@@ -52,40 +55,52 @@ final class AgentDocsFreshness
         };
     }
 
-    /** @return array<string, mixed>|null */
+    /**
+     * The entry of the first manifest that ships $path: the installer's when
+     * it carries the agent docs, update's in a project on an older release,
+     * whose installer manifest has the runtime files only.
+     *
+     * @return array<string, mixed>|null
+     */
     private function entry(string $path): ?array
     {
-        $manifest = $this->manifestPath ?? $this->findManifest();
-        if ($manifest === null || !is_file($manifest)) {
-            return null;
-        }
-        $data = json_decode((string) file_get_contents($manifest), true);
-        foreach (is_array($data) ? (array) ($data['files'] ?? []) : [] as $entry) {
-            if (is_array($entry) && ($entry['path'] ?? null) === $path) {
-                return $entry;
+        foreach ($this->manifestPath !== null ? [$this->manifestPath] : $this->manifests() as $manifest) {
+            if (!is_file($manifest)) {
+                continue;
+            }
+            $data = json_decode((string) file_get_contents($manifest), true);
+            foreach (is_array($data) ? (array) ($data['files'] ?? []) : [] as $entry) {
+                if (is_array($entry) && ($entry['path'] ?? null) === $path) {
+                    return $entry;
+                }
             }
         }
 
         return null;
     }
 
-    private function findManifest(): ?string
+    /**
+     * The project's own copies first, then where Composer says the packages
+     * are; the installer before update in each.
+     *
+     * @return list<string>
+     */
+    private function manifests(): array
     {
         $candidates = [];
-        if (class_exists(InstalledVersions::class) && InstalledVersions::isInstalled('semitexa/update')) {
-            $installed = InstalledVersions::getInstallPath('semitexa/update');
-            if ($installed !== null) {
-                $candidates[] = $installed . '/' . self::MANIFEST;
-            }
+        foreach (['semitexa/installer' => 'semitexa-installer', 'semitexa/update' => 'semitexa-update'] as $package => $dir) {
+            $candidates[] = $this->projectRoot . '/vendor/' . $package . '/' . self::MANIFEST;
+            $candidates[] = $this->projectRoot . '/packages/' . $dir . '/' . self::MANIFEST;
         }
-        $candidates[] = $this->projectRoot . '/vendor/semitexa/update/' . self::MANIFEST;
-        $candidates[] = $this->projectRoot . '/packages/semitexa-update/' . self::MANIFEST;
-        foreach ($candidates as $candidate) {
-            if (is_file($candidate)) {
-                return $candidate;
+        if (class_exists(InstalledVersions::class)) {
+            foreach (['semitexa/installer', 'semitexa/update'] as $package) {
+                $installed = InstalledVersions::isInstalled($package) ? InstalledVersions::getInstallPath($package) : null;
+                if ($installed !== null) {
+                    $candidates[] = $installed . '/' . self::MANIFEST;
+                }
             }
         }
 
-        return null;
+        return array_values(array_unique($candidates));
     }
 }
