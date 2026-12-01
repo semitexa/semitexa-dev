@@ -550,6 +550,32 @@ final class AgentPresenceTest extends TestCase
         self::assertSame(AgentDocsFreshness::UNKNOWN, (new AgentDocsFreshness($this->root, $this->root . '/none.json'))->agentsMd(), 'no manifest, nothing to say');
     }
 
+    /**
+     * Step 7c of one source for bin/semitexa removes semitexa/update's manifest;
+     * the installer's ships the docs from 7b. Reading update's alone answered
+     * UNKNOWN for every project (Fable's review of update#132).
+     */
+    #[Test]
+    public function the_manual_is_compared_with_the_installers_manifest_and_updates_on_an_older_release(): void
+    {
+        $write = function (string $dir, array $files): void {
+            mkdir($this->root . '/vendor/semitexa/' . $dir . '/resources', 0777, true);
+            file_put_contents($this->root . '/vendor/semitexa/' . $dir . '/resources/scaffold-manifest.json', json_encode(['files' => $files]));
+        };
+        $docs = new AgentDocsFreshness($this->root);
+        file_put_contents($this->root . '/AGENTS.md', "old manual\n");
+
+        // An older release: the installer ships the runtime files only, update the docs.
+        $write('installer', [['path' => 'bin/semitexa', 'current_sha256' => hash('sha256', "bin\n"), 'previous_sha256' => []]]);
+        $write('update', [['path' => 'AGENTS.md', 'current_sha256' => hash('sha256', "new manual\n"), 'previous_sha256' => [hash('sha256', "old manual\n")]]]);
+        self::assertSame(AgentDocsFreshness::BEHIND, $docs->agentsMd(), "update's manifest, while the installer has no AGENTS.md");
+
+        // After 7c: update ships no manifest, the installer the docs.
+        exec('rm -rf ' . escapeshellarg($this->root . '/vendor/semitexa'));
+        $write('installer', [['path' => 'AGENTS.md', 'current_sha256' => hash('sha256', "old manual\n"), 'previous_sha256' => []]]);
+        self::assertSame(AgentDocsFreshness::CURRENT, $docs->agentsMd(), "the installer's manifest");
+    }
+
     #[Test]
     public function the_projects_own_store_is_still_read_and_the_shared_one_is_owner_only(): void
     {
