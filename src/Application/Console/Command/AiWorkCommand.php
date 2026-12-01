@@ -370,6 +370,7 @@ final class AiWorkCommand extends BaseCommand
         try {
             $claims = AcceptanceClaims::parse(AcceptanceClaims::strings($input->getOption('proves')), AcceptanceClaims::strings($input->getOption('unproved')));
             $claims->isEmpty() || $status === TaskStatus::DONE || throw new \InvalidArgumentException('--proves and --unproved answer the scenarios when a task is closed: use them with --status=done');
+            $accept === null || $status !== TaskStatus::DONE || throw new \InvalidArgumentException('scenarios are not edited in the call that closes a task: change them first with --accept (the owner approves them), then close');
         } catch (\InvalidArgumentException $e) {
             return $this->error($output, $e->getMessage(), $jsonMode);
         }
@@ -406,7 +407,7 @@ final class AiWorkCommand extends BaseCommand
                 accept:      $accept,
             ), date('c'), $stabilization && TaskFiling::isRefiled($current, $recipe, $phase)), $status, $because, $claims));
         } catch (\RuntimeException $e) {
-            return $this->error($output, $e->getMessage(), $jsonMode); // a close the proof under the lock does not support: nothing was written
+            return $this->error($output, $e->getMessage(), $jsonMode); // a close the proof under the lock does not support: the task was not written (the claim the gate took is already let go)
         }
 
         $kind = $status !== null ? TraceEventKind::NEXT_STEP : TraceEventKind::NOTE;

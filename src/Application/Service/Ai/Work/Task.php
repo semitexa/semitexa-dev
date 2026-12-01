@@ -55,7 +55,11 @@ final readonly class Task
      * step, which an agent rewrites every time it stops (a spec kept there was
      * overwritten once). Line endings and the edges are not part of it. The
      * acceptance scenarios, when there are any, are part of it, so a task with
-     * none keeps the hash it always had.
+     * none keeps the hash it always had. With scenarios the text and the list are
+     * encoded as JSON, which cannot be read two ways (a separator inside a
+     * scenario could make two scenarios one, or a spec pass for a spec with
+     * scenarios), and hashed with another algorithm than the legacy form, so the
+     * two forms cannot meet.
      *
      * @param list<string> $accept
      */
@@ -64,10 +68,10 @@ final readonly class Task
         $text = trim(str_replace("\r\n", "\n", (string) $spec));
         $scenarios = TaskAcceptance::normalise($accept);
         if ($scenarios !== []) {
-            $text .= "\n\x1e acceptance\n" . implode("\n\x1f\n", $scenarios);
+            return hash('sha3-256', json_encode([$text, $scenarios], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         }
 
-        return trim($text) === '' ? null : hash('sha256', $text);
+        return $text === '' ? null : hash('sha256', $text);
     }
 
     /** The hash of what the owner is asked to approve for this task: its spec and its scenarios. */

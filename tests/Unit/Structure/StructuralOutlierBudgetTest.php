@@ -597,7 +597,8 @@ final class StructuralOutlierBudgetTest extends TestCase
         // 707 -> 712 in the review of that PR: a close the proof under the lock does
         // not support is refused (the try/catch around the write), and the gate
         // judges the task as the update would write it. No new method.
-        'semitexa-dev/src/Application/Console/Command/AiWorkCommand.php' => [20, 712],
+        // 712 -> 713: scenarios are not edited in the call that closes a task (Fable's review).
+        'semitexa-dev/src/Application/Console/Command/AiWorkCommand.php' => [20, 713],
         // 933 -> 936 on 2026-10-07: lint:components joined the plan — one row
         // for the new component kind and one entry in each of the cross-file
         // and all-lints lists (the template row only grew a name). Data, not

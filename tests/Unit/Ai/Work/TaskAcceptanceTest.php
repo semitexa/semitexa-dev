@@ -115,6 +115,21 @@ final class TaskAcceptanceTest extends TestCase
         self::assertTrue($this->task(approvedWith: Task::specHash($spec))->specChangedSinceApproval(), 'scenarios added after the yes');
     }
 
+    /** Fable's review of semitexa-dev#329: a separator inside a scenario or a spec must not read as another list. */
+    public function test_the_hash_cannot_be_made_to_read_two_ways(): void
+    {
+        $two = Task::specHash('S', ['A', 'B']);
+
+        self::assertNotNull($two);
+        self::assertNotSame($two, Task::specHash('S', ["A\n\x1f\nB"]), 'two scenarios are not one scenario holding a separator');
+        self::assertNotSame($two, Task::specHash("S\n\x1e acceptance\nA\n\x1f\nB"), 'a spec cannot pass for a spec with scenarios');
+        self::assertNotSame($two, Task::specHash("S\n\x1e acceptance\nA\n\x1f\nB", []));
+        self::assertSame(Task::specHash('S', ['A']), Task::specHash('S', ['A', '']), 'a blank scenario is dropped, not a second one');
+        self::assertNotSame(Task::specHash('S', ['A']), Task::specHash('S', ['A', 'A']), 'the same scenario twice is two');
+        self::assertSame(Task::specHash('S', ['A']), Task::specHash(" S\r\n", [" A \n"]));
+        self::assertSame(hash('sha256', 'S'), Task::specHash('S'), 'a task with no scenarios keeps the hash it had');
+    }
+
     public function test_scenarios_and_their_answers_are_stored_only_when_there_are_some(): void
     {
         $answered = [['n' => 1, 'test' => 'phpunit:A'], ['n' => 2, 'reason' => self::REASON]];
