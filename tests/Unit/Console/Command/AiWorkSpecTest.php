@@ -379,6 +379,34 @@ final class AiWorkSpecTest extends TestCase
         self::assertArrayNotHasKey('scenarios', $reopened['task'], 'reopening drops the answers with the proof');
     }
 
+    /** Review of semitexa-dev#329: the gate judges the task as the update would write it. */
+    public function test_scenarios_or_a_spec_edited_in_the_closing_call_are_what_the_gate_judges(): void
+    {
+        // Approved with no scenarios, then scenarios added and the task closed in one call.
+        $this->work(['action' => 'start', '--id' => 'tk-a', '--epic' => 'ep-a', '--title' => 'T', '--spec' => 'what done means']);
+        $this->approve(['--id' => 'tk-a']);
+        $this->work->execute(['action' => 'update', '--id' => 'tk-a', '--status' => 'done', '--accept' => ['when a -> then b'], '--no-proof-because' => 'no test can prove this one, a person looks', '--json' => true]);
+        self::assertSame(1, $this->work->getStatusCode());
+        self::assertStringContainsString('changed since the owner approved them', $this->work->getDisplay());
+        self::assertSame('new', $this->tasks->get('tk-a')->status->value);
+        self::assertSame(['what done means', []], [$this->tasks->get('tk-a')->spec, $this->tasks->get('tk-a')->accept], 'a refused update writes nothing');
+
+        // Approved scenarios replaced, and answers written for the old ones.
+        $this->startWithScenarios('tk-b');
+        $this->approve(['--id' => 'tk-b']);
+        $this->work->execute(['action' => 'update', '--id' => 'tk-b', '--status' => 'done', '--accept' => ['only one now'], '--unproved' => ['1=' . self::REASON], '--no-proof-because' => 'no test can prove this one', '--json' => true]);
+        self::assertSame(1, $this->work->getStatusCode());
+        self::assertStringContainsString('changed since the owner approved them', $this->work->getDisplay());
+
+        // Cleared and closed.
+        $this->startWithScenarios('tk-c');
+        $this->approve(['--id' => 'tk-c']);
+        $this->work->execute(['action' => 'update', '--id' => 'tk-c', '--status' => 'done', '--accept' => ' ', '--no-proof-because' => 'no test can prove this one, a person looks', '--json' => true]);
+        self::assertSame(1, $this->work->getStatusCode());
+        self::assertStringContainsString('changed since the owner approved them', $this->work->getDisplay());
+        self::assertCount(2, $this->tasks->get('tk-c')->accept);
+    }
+
     public function test_the_claims_are_for_closing_and_must_be_well_formed(): void
     {
         $this->startWithScenarios('tk-a');

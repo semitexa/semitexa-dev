@@ -10,6 +10,7 @@ use Semitexa\Dev\Application\Service\Ai\Work\AcceptanceClaims;
 use Semitexa\Dev\Application\Service\Ai\Work\Task;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskAcceptance;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskApproval;
+use Semitexa\Dev\Application\Service\Ai\Work\TaskProof;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskProofs;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskStatus;
 
@@ -39,13 +40,13 @@ final class TaskAcceptanceTest extends TestCase
 
     /**
      * @param list<string> $accept
-     * @param list<array<string, mixed>>|null $scenarios
+     * @param list<array{n: int, test?: string, reason?: string}>|null $scenarios
      */
-    private function task(array $accept = self::SCENARIOS, bool $approved = true, ?string $approvedWith = null, string $spec = 'what done means', ?array $scenarios = null): Task
+    private function task(array $accept = self::SCENARIOS, bool $approved = true, ?string $approvedWith = null, string $spec = 'what done means', ?array $scenarios = null, ?TaskProof $proof = null): Task
     {
         $approval = $approved ? new TaskApproval('owner', 'Так', self::NOW, $approvedWith ?? Task::specHash($spec, $accept)) : null;
 
-        return new Task('tk-a', 'ep-a', 't', TaskStatus::IN_PROGRESS, '', 'low', [], null, 'tk-a', self::NOW, self::NOW, $approval, null, null, null, $spec, $accept, $scenarios ?? []);
+        return new Task('tk-a', 'ep-a', 't', TaskStatus::IN_PROGRESS, '', 'low', [], null, 'tk-a', self::NOW, self::NOW, $approval, null, $proof, null, $spec, $accept, $scenarios ?? []);
     }
 
     /** Writes a receipt for a passing run over one file, with these test targets. @param list<string> $tests */
@@ -218,6 +219,58 @@ final class TaskAcceptanceTest extends TestCase
     public function test_an_idea_nobody_approved_is_closed_freely_scenarios_or_not(): void
     {
         self::assertNull($this->refusal($this->task(approved: false), AcceptanceClaims::none()));
+    }
+
+    /** Review of semitexa-dev#329: scenarios taken away leave no scenarios to show the change, but the owner approved them. */
+    public function test_clearing_the_scenarios_of_an_approved_task_stops_the_close_until_it_is_approved_again(): void
+    {
+        $this->pass(['phpunit:A']);
+        $cleared = $this->task(accept: [], approvedWith: Task::specHash('what done means', self::SCENARIOS));
+
+        $refused = $this->refusal($cleared, AcceptanceClaims::none(), because: 'no test can prove this one, a person looks');
+
+        self::assertNotNull($refused);
+        self::assertStringContainsString('changed since the owner approved them', $refused);
+    }
+
+    /** The same holds without scenarios: a spec changed after the yes is not what was approved as done. */
+    public function test_a_spec_changed_after_the_yes_stops_the_close_of_a_task_without_scenarios_too(): void
+    {
+        $this->pass(['phpunit:A']);
+        $edited = $this->task(accept: [], approvedWith: Task::specHash('what done meant'), spec: 'what done means now');
+
+        self::assertStringContainsString('changed since the owner approved them', (string) $this->refusal($edited, AcceptanceClaims::none()));
+        self::assertNull($this->refusal($this->task(accept: [], spec: 'what done means now'), AcceptanceClaims::none()), 'approved as it stands: closes');
+    }
+
+    /** Review of semitexa-dev#329: the proof a task keeps when its receipts are pruned still answers a scenario. */
+    public function test_a_retained_proof_answers_the_scenarios_when_no_receipt_is_left_to_read(): void
+    {
+        $retained = new TaskProof('rcpt-20261125-000001-aaaaaa', self::NOW, ['phpunit:OwnedRouteTest'], []);
+        $claims = AcceptanceClaims::parse(['1=phpunit:OwnedRouteTest'], ['2=' . self::REASON]);
+
+        self::assertNull($this->refusal($this->task(proof: $retained), $claims), 'no receipt is left, the kept proof stands');
+
+        // A current receipt that does not hold the test overrides what was kept.
+        $this->pass(['phpunit:SomethingElseTest']);
+        self::assertStringContainsString('phpunit:OwnedRouteTest, which did not pass', (string) $this->refusal($this->task(proof: $retained), $claims));
+    }
+
+    /** Review of semitexa-dev#329: the answers are judged again against the proof stored under the lock. */
+    public function test_settling_refuses_answers_the_proof_it_stores_does_not_hold(): void
+    {
+        $this->pass(['phpunit:SomethingElseTest']);
+
+        try {
+            (new TaskProofs($this->root))->settle($this->task(), TaskStatus::DONE, null, AcceptanceClaims::parse(['1=phpunit:OwnedRouteTest'], ['2=' . self::REASON]));
+            self::fail('the close was not refused');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('scenario 1 names phpunit:OwnedRouteTest, which did not pass in the run that proves this task', $e->getMessage());
+        }
+
+        // An idea nobody approved is not judged, as before: it is settled, and what was said about its scenarios is kept.
+        $idea = (new TaskProofs($this->root))->settle($this->task(approved: false), TaskStatus::DONE, null, AcceptanceClaims::parse(['1=phpunit:OwnedRouteTest'], []));
+        self::assertSame([['n' => 1, 'test' => 'phpunit:OwnedRouteTest']], $idea->scenarios);
     }
 
     public function test_claims_given_for_a_task_with_no_scenarios_are_not_kept_on_it(): void

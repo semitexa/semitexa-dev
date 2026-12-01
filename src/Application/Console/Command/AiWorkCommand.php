@@ -387,22 +387,27 @@ final class AiWorkCommand extends BaseCommand
         }
 
         $because = TaskProofs::because($reasonGiven = $this->optionalString($input, 'no-proof-because'));
-        if (($refused = TaskProofs::refusalOfReason($reasonGiven, $status) ?? (new TaskProofs(ProjectRoot::get()))->refusalToClose($task, $status, $because, $recipe, $claims) ?? TaskClaim::claim(ProjectRoot::get(), $id, $status, (bool) $input->getOption('take-over'))) !== null) {
+        // The gate judges the task as this update would write it: a spec or scenarios edited in the same call are what is asked about.
+        if (($refused = TaskProofs::refusalOfReason($reasonGiven, $status) ?? (new TaskProofs(ProjectRoot::get()))->refusalToClose($task->with(spec: $spec, accept: $accept), $status, $because, $recipe, $claims) ?? TaskClaim::claim(ProjectRoot::get(), $id, $status, (bool) $input->getOption('take-over'))) !== null) {
             return $this->error($output, $refused, $jsonMode, TaskNextCommands::afterRefusal($task, $refused));
         }
-        $updated = $this->taskStore->change($id, static fn (Task $current): Task => (new TaskProofs(ProjectRoot::get()))->settle(TaskFiling::afterEdit($current->with(
-            title:       $title,
-            status:      $status,
-            recipe:      $recipe,
-            risk:        $risk,
-            contextRefs: $refsOpt,
-            nextStep:    $nextStep,
-            updatedAt:   date('c'),
-            epicId:      $epicId,
-            phase:       $phase,
-            spec:        $spec,
-            accept:      $accept,
-        ), date('c'), $stabilization && TaskFiling::isRefiled($current, $recipe, $phase)), $status, $because, $claims));
+        try {
+            $updated = $this->taskStore->change($id, static fn (Task $current): Task => (new TaskProofs(ProjectRoot::get()))->settle(TaskFiling::afterEdit($current->with(
+                title:       $title,
+                status:      $status,
+                recipe:      $recipe,
+                risk:        $risk,
+                contextRefs: $refsOpt,
+                nextStep:    $nextStep,
+                updatedAt:   date('c'),
+                epicId:      $epicId,
+                phase:       $phase,
+                spec:        $spec,
+                accept:      $accept,
+            ), date('c'), $stabilization && TaskFiling::isRefiled($current, $recipe, $phase)), $status, $because, $claims));
+        } catch (\RuntimeException $e) {
+            return $this->error($output, $e->getMessage(), $jsonMode); // a close the proof under the lock does not support: nothing was written
+        }
 
         $kind = $status !== null ? TraceEventKind::NEXT_STEP : TraceEventKind::NOTE;
         $summary = match (true) {

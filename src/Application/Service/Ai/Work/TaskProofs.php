@@ -50,6 +50,12 @@ final readonly class TaskProofs
         if ($movedTo === null) {
             return $settled;
         }
+        // The gate read the receipts before the lock and this reads them under it: a run that landed between may have
+        // replaced the proof. The answers are judged again against the proof stored here, and a close they do not fit is refused.
+        if ($movedTo === TaskStatus::DONE && $claims !== null && !$claims->isEmpty() && $settled->accept !== [] && ($settled->isApproved() || TaskFiling::isBug($settled->recipe))
+            && ($refused = TaskAcceptance::refusal($settled->id, $settled->accept, $claims, $settled->proof->tests ?? [])) !== null) {
+            throw new \RuntimeException($refused);
+        }
 
         // How closing answered each scenario stays with the proof it rests on; reopening drops both. A task with no scenarios has nothing to answer.
         return $settled->withScenarios($movedTo !== TaskStatus::DONE ? [] : ($claims === null || $claims->isEmpty() || $settled->accept === [] ? $settled->scenarios : $claims->records()));
@@ -142,10 +148,13 @@ final readonly class TaskProofs
         }
         // Scenarios the owner approved are answered one by one, and a reason for the whole task does not answer them.
         $claims ??= AcceptanceClaims::none();
-        if ($task->accept !== [] && $task->specChangedSinceApproval()) {
+        // Whatever the owner approved as done is what closes the task, so a spec or scenarios changed since (or taken away) stop it,
+        // with scenarios or without: a task whose scenarios were cleared has none left to show the change.
+        if ($task->specChangedSinceApproval()) {
             return "task '{$task->id}' has a spec or acceptance scenarios changed since the owner approved them: show them as they are now and approve again (ai:work:approve --id={$task->id} --spec-hash=<spec_hash as shown>), then close it.";
         }
-        if (($refused = TaskAcceptance::refusal($task->id, $task->accept, $claims, $this->proofIn($task, $runs)->tests ?? [])) !== null) {
+        // The proof settle() will keep: the retained one when no receipt is left to read, as settleOn() does.
+        if (($refused = TaskAcceptance::refusal($task->id, $task->accept, $claims, ($runs === [] ? $task->proof : $this->proofIn($task, $runs))->tests ?? [])) !== null) {
             return $refused;
         }
         if ($because !== null) {
