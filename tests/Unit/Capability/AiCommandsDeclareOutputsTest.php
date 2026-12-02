@@ -27,14 +27,14 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
     private const UNDECLARED = [
         'ai', 'ai:ask',
-        'ai:invoke', 'ai:observe',
+        'ai:observe',
         'ai:report', 'ai:review-graph:capabilities', 'ai:review-graph:context',
         'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
         'ai:review-graph:flow-trace', 'ai:review-graph:generate', 'ai:review-graph:impact',
         'ai:review-graph:intelligence', 'ai:review-graph:module', 'ai:review-graph:query',
         'ai:review-graph:show', 'ai:review-graph:ui-flow', 'ai:review-graph:watch',
-        'ai:verify', 'ai:verify:receipt',
-        'ai:work:approve', 'ai:work:intake',
+        'ai:verify',
+        'ai:work:approve',
     ];
 
     /**
@@ -55,6 +55,10 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:backlog' => [['action' => 'stats', '--json' => true]],
         'ai:trace' => [['action' => 'list', '--json' => true]],
         'ai:verify:covers' => [['--json' => true]],
+        'ai:verify:receipt' => [['--unread' => true, '--json' => true]],
+        'ai:invoke' => [['--route' => '/', '--preview' => true, '--json' => true]],
+        // Both shapes: a project with a log, and one with none (the note alone).
+        'ai:work:intake' => [['--json' => true], ['--json' => true, self::SCRATCH => true]],
         'ai:charter' => [['action' => 'show', '--json' => true]],
         'ai:decision' => [['action' => 'list', '--json' => true]],
         'ai:agent' => [['action' => 'list', '--json' => true]],
