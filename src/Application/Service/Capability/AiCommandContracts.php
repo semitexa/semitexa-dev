@@ -158,7 +158,7 @@ final class AiCommandContracts
                     'epic' => 'The epic the list was filtered by, else null',
                     'status' => 'The status the list was filtered by, else null',
                     'scope' => 'Which tasks are listed (the default is active)',
-                    'tasks' => 'Each task: id, title, status, epic, phase, recipe, risk, spec, next_step, context_refs, approval and proof, with its quality, issues, suggested status and suggested action',
+                    'tasks' => 'Each task: id, title, status, epic_id, phase, recipe, risk, spec, next_step, context_refs, approval and proof, with its quality, issues, suggested status and suggested action',
                     'task_count' => 'How many tasks are listed',
                     'hidden_by_scope' => 'How many the scope left out',
                     'total_in_store' => 'How many tasks the backlog holds',
