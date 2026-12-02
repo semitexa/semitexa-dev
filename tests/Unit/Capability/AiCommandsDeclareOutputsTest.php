@@ -8,8 +8,10 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Core\Console\Application;
 use Semitexa\Core\Support\ProjectRoot;
+use Semitexa\Dev\Application\Service\Ai\Intake\AppLogSignals;
 use Semitexa\Dev\Application\Service\Capability\AiCommandContracts;
 use Semitexa\Dev\Application\Service\Capability\RuntimeCommandCatalog;
+use Semitexa\Dev\Tests\Unit\Capability\Fixtures\ContractProbeHandler;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 
@@ -56,9 +58,9 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:trace' => [['action' => 'list', '--json' => true]],
         'ai:verify:covers' => [['--json' => true]],
         'ai:verify:receipt' => [['--unread' => true, '--json' => true]],
-        'ai:invoke' => [['--route' => '/', '--preview' => true, '--json' => true]],
-        // Both shapes: a project with a log, and one with none (the note alone).
-        'ai:work:intake' => [['--json' => true], ['--json' => true, self::SCRATCH => true]],
+        'ai:invoke' => [['--handler' => ContractProbeHandler::class, '--preview' => true, '--json' => true]],
+        // Both shapes: a project with no log (the note alone), and one whose log holds an error.
+        'ai:work:intake' => [['--json' => true, self::SCRATCH => true], ['--json' => true, self::SCRATCH => true, self::LOG => true]],
         'ai:charter' => [['action' => 'show', '--json' => true]],
         'ai:decision' => [['action' => 'list', '--json' => true]],
         'ai:agent' => [['action' => 'list', '--json' => true]],
@@ -74,6 +76,11 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     ];
 
     private const SCRATCH = '@scratch-root';
+
+    /** With SCRATCH: the root's application log holds one error. */
+    private const LOG = '@scratch-log';
+
+    private const LOG_LINE = '{"timestamp":"2026-12-02T12:00:00+00:00","level":"error","message":"Order total could not be computed","context":{"exception":"DomainException","message":"no price for sku 42"},"channel":"app"}';
 
     private static ?Application $application = null;
 
@@ -134,6 +141,24 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         self::assertArrayNotHasKey('brief', $full);
     }
 
+    #[Test]
+    public function ai_work_intake_prints_every_key_with_a_log_and_only_the_note_without(): void
+    {
+        // CodeRabbit, dev#341: with every log-backed key optional, a project
+        // with no log satisfied the comparison alone. Both shapes are held.
+        $declared = array_keys(AiCommandContracts::all()['ai:work:intake']['outputs']);
+
+        [$exit, $text] = self::runIn(true, 'ai:work:intake', ['--json' => true]);
+        self::assertSame(0, $exit, $text);
+        self::assertSame(['artifact', 'mode', 'source', 'note'], array_keys((array) json_decode($text, true)));
+
+        [$exit, $text] = self::runIn(true, 'ai:work:intake', ['--json' => true], true);
+        self::assertSame(0, $exit, $text);
+        $envelope = (array) json_decode($text, true);
+        self::assertSame(array_values(array_diff($declared, ['note'])), array_keys($envelope), $text);
+        self::assertSame(1, $envelope['signals'], 'the one error in the log is one signal');
+    }
+
     /**
      * @param array<string, bool|string> $options
      * @return array<string, mixed>
@@ -158,7 +183,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         foreach (AiCommandContracts::all() as $name => $contract) {
             foreach (self::RUNS[$name] as $options) {
                 $run = $name . ' ' . implode(' ', array_map(static fn (string $k, bool|string $v): string => is_string($v) ? $v : $k, array_keys($options), $options));
-                [$exit, $text] = self::runIn(isset($options[self::SCRATCH]), $name, array_diff_key($options, [self::SCRATCH => true]));
+                [$exit, $text] = self::runIn(isset($options[self::SCRATCH]), $name, array_diff_key($options, [self::SCRATCH => true, self::LOG => true]), isset($options[self::LOG]));
                 self::assertSame(0, $exit, $run . " exited {$exit}: " . $text);
                 $envelope = json_decode($text, true);
                 self::assertIsArray($envelope, $run . ' printed no JSON envelope: ' . $text);
@@ -176,7 +201,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
      * @param array<string, bool|string> $options
      * @return array{int, string}
      */
-    private static function runIn(bool $scratch, string $name, array $options): array
+    private static function runIn(bool $scratch, string $name, array $options, bool $log = false): array
     {
         $cwd = (string) getcwd();
         $root = null;
@@ -184,6 +209,12 @@ final class AiCommandsDeclareOutputsTest extends TestCase
             $root = sys_get_temp_dir() . '/semitexa-ai-contract-' . bin2hex(random_bytes(4));
             mkdir($root . '/src/modules', 0755, true);
             file_put_contents($root . '/composer.json', '{}');
+            // Where the command reads it: LOG_FILE moves it (var/log/test.log under tests).
+            $logFile = $log ? AppLogSignals::locate($root) : null;
+            if ($logFile !== null) {
+                @mkdir(dirname($logFile), 0755, true);
+                file_put_contents($logFile, self::LOG_LINE . "\n");
+            }
             chdir($root);
             ProjectRoot::reset();
         }
