@@ -17,7 +17,7 @@ use Symfony\Component\Console\Output\OutputInterface;
  * argument (the "subject"), forwarded to the underlying command that owns
  * the implementation.
  *
- *   ai:ask capabilities [--search=word] [--json]
+ *   ai:ask capabilities [--search=word] [--name=ai:verify] [--json]
  *   ai:ask project      [--json]
  *   ai:ask module       --name=Billing [--json]
  *   ai:ask route        --path=/billing/{id} [--method=GET] [--json]
@@ -83,7 +83,7 @@ final class AiAskCommand extends BaseCommand
             // Union of options accepted by the delegated targets. Only the
             // ones the target actually declares are forwarded (see
             // CommandDelegator). Anything else is silently dropped.
-            ->addOption('name', null, InputOption::VALUE_REQUIRED, 'Module/event name, a framework class, or a UI entry (for subject=module|event|api|components)')
+            ->addOption('name', null, InputOption::VALUE_REQUIRED, 'Module/event name, a framework class, a UI entry, or a command to show in full (for subject=module|event|api|components|capabilities)')
             ->addOption('screen', null, InputOption::VALUE_REQUIRED, 'One screen: its node id, its payload class or its path (for subject=ui-flow)')
             ->addOption('module', null, InputOption::VALUE_REQUIRED, 'One module: its screens and the wires between them (for subject=ui-flow)')
             ->addOption('search', null, InputOption::VALUE_REQUIRED, 'Find framework classes and members by name or doc summary (for subject=api), or mechanisms and commands by a word (for subject=mechanisms|capabilities)')

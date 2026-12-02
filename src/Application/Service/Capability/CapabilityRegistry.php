@@ -45,11 +45,14 @@ final class CapabilityRegistry
             new CommandCapability(
                 name: 'dev:graph:capabilities',
                 kind: 'introspection',
-                summary: 'List all available generator and introspection commands with inputs, outputs, and usage guidance.',
-                use_when: 'Starting a new task that might involve code generation, or when unsure what commands exist. Prefer `ai:ask capabilities`.',
+                summary: 'List the commands this build has, with when to use each; one command in full with --name.',
+                use_when: 'Starting a new task that might involve code generation, or when unsure what commands exist. Prefer `ai:ask capabilities`; then `--name=<command>` for its inputs and outputs.',
                 avoid_when: 'You already know the exact command and flags to use.',
-                outputs: ['manifest' => 'JSON capability manifest (semitexa.ai-capabilities/v1)'],
-                supports: ['--json'],
+                outputs: [
+                    'index' => 'JSON index (semitexa.ai-capabilities-index/v1): name, kind, summary, use_when per command',
+                    'manifest' => 'with --name: that command in full (semitexa.ai-capabilities/v1)',
+                ],
+                supports: ['--json', '--search', '--name'],
             ),
             new CommandCapability(
                 name: 'dev:graph:mechanisms',

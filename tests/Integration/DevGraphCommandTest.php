@@ -123,8 +123,59 @@ class DevGraphCommandTest extends TestCase
         $this->assertSame(0, $exit);
         $data = json_decode(trim($tester->getDisplay()), true);
         $this->assertIsArray($data);
-        $this->assertSame('semitexa.ai-capabilities/v1', $data['artifact']);
+        $this->assertSame('semitexa.ai-capabilities-index/v1', $data['artifact']);
         $this->assertIsArray($data['commands']);
         $this->assertNotEmpty($data['commands']);
+    }
+
+    public function test_the_capabilities_index_names_each_command_and_leaves_the_detail_to_name(): void
+    {
+        // tk-ai-commands-declare-outputs: every command in full was 171 KB of
+        // JSON for an agent choosing one. The index carries what one chooses
+        // by; --name gives the chosen command's inputs and outputs.
+        $data = $this->capabilities(['--json' => true]);
+
+        $this->assertSame(['artifact', 'generated_at', 'detail', 'commands'], array_keys($data));
+        $this->assertSame(['name', 'kind', 'summary', 'use_when'], array_keys($data['commands'][0]));
+        $this->assertStringContainsString('--name=<command>', $data['detail']);
+    }
+
+    public function test_name_gives_one_command_in_full(): void
+    {
+        $data = $this->capabilities(['--json' => true, '--name' => 'dev:graph:capabilities']);
+
+        $this->assertSame('semitexa.ai-capabilities/v1', $data['artifact']);
+        $this->assertSame(['dev:graph:capabilities'], array_column($data['commands'], 'name'));
+        $this->assertSame(['--json', '--search', '--name'], array_keys($data['commands'][0]['optional_inputs']));
+        $this->assertArrayHasKey('avoid_when', $data['commands'][0]);
+    }
+
+    public function test_an_unknown_name_fails_and_says_which_commands_come_close(): void
+    {
+        $app = new Application();
+        $app->add(new DevGraphCapabilitiesCommand());
+        $tester = new CommandTester($app->find('dev:graph:capabilities'));
+
+        $this->assertSame(1, $tester->execute(['--json' => true, '--name' => 'graph:capab']));
+        $data = json_decode(trim($tester->getDisplay()), true);
+        $this->assertSame('error', $data['kind'] ?? null);
+        $this->assertSame(['dev:graph:capabilities'], $data['did_you_mean']);
+    }
+
+    /**
+     * @param array<string, bool|string> $options
+     * @return array<string, mixed>
+     */
+    private function capabilities(array $options): array
+    {
+        $app = new Application();
+        $app->add(new DevGraphCapabilitiesCommand());
+        $tester = new CommandTester($app->find('dev:graph:capabilities'));
+
+        $this->assertSame(0, $tester->execute($options));
+        $data = json_decode(trim($tester->getDisplay()), true);
+        $this->assertIsArray($data);
+
+        return $data;
     }
 }
