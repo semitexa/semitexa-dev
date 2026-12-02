@@ -125,7 +125,7 @@ final class AiCommandContracts
                 'outputs' => [
                     'artifact' => 'Envelope id, semitexa-dev.ai-quality/v1',
                     'action' => 'The action run: next',
-                    'verdict' => 'pass when the ledger names targets, skipped when nothing is recorded yet',
+                    'verdict' => 'pass when the ledger names targets, skipped when it names none (nothing recorded yet, or no metric with a breakdown to improve)',
                     'reason' => 'Why there are no targets, else null',
                     'targets' => 'The places to improve first: metric, key, count, total, what it sees, since when and why',
                     'next_command' => 'The commands that prove and record a change, empty without targets',
