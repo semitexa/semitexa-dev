@@ -46,6 +46,48 @@ final class AiCommandContracts
                     'warning' => 'An audit that could not be read, else null',
                 ],
             ],
+            'ai:orient' => [
+                'use_when' => 'A cold start: what this session is in (git, the active epic, tasks in progress and who holds them, recent traces, the last verify) and the next command to run. The default is a brief; --full gives every field.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.ai-orient/v1',
+                    'working_now' => 'This agent session and the other live ones, with what each is doing',
+                    'generated_at' => 'When the dashboard was built (UTC)',
+                    'cwd' => 'The directory it ran in',
+                    'git' => 'Branch, head, last commit, dirty, ahead and behind of the working directory',
+                    'unshipped_commits' => 'Commits in the workspace that were never pushed',
+                    'backlog' => 'The active epic, tasks in progress (with who holds them) and blocked tasks',
+                    'recent_traces' => 'The latest task traces and their last events',
+                    'last_verify' => 'The latest ai:verify verdict',
+                    'unread_failed_verify' => 'Red verify runs of the last day nobody read with ai:verify:receipt',
+                    'quality_next' => 'What the quality ledger says to improve next',
+                    'owner_questions' => 'What Semitexa asks the owner next, and how',
+                    'quality_error' => 'Why the quality ledger could not be read, else null',
+                    'suggest_next' => 'The next step in one sentence',
+                    'next_command' => 'The commands that take that step',
+                    'brief' => 'How to get the full dashboard (the brief only)',
+                ],
+            ],
+            'ai:review-graph:stats' => [
+                'use_when' => 'Checking the project graph is built and current before asking it a question: how many files, nodes and edges it holds and when it was last generated.',
+                'outputs' => [
+                    'last_generated' => 'When the graph was last generated, else null',
+                    'indexed_files' => 'How many source files it read',
+                    'total_nodes' => 'Nodes recorded, current or not',
+                    'live_nodes' => 'Nodes of the current code',
+                    'total_edges' => 'Edges recorded, current or not',
+                    'live_edges' => 'Edges of the current code',
+                    'node_counts' => 'Nodes by kind',
+                ],
+            ],
+            'ai:skills' => [
+                'use_when' => 'Finding what an AI skill can do here: the #[AsAiSkill] skills the project exposes, with their inputs, and the channels they are offered on.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.ai-skills/v1',
+                    'generated_at' => 'When the manifest was built',
+                    'skills' => 'Each skill: name, source command, summary, use_when, risk level, confirmation, inputs and channels',
+                    'channels' => 'The channels the skills are offered on, else null',
+                ],
+            ],
             'ai:state' => [
                 'use_when' => 'Reporting progress: one line of how far work, right and fast have come, counted from the backlog, and the charter\'s signs of success.',
                 'outputs' => [

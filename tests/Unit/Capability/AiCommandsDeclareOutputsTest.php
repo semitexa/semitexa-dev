@@ -26,13 +26,13 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
     private const UNDECLARED = [
         'ai', 'ai:agent', 'ai:ask', 'ai:audit', 'ai:backlog', 'ai:charter', 'ai:context', 'ai:decision',
-        'ai:epic', 'ai:evidence', 'ai:invoke', 'ai:observe', 'ai:orient', 'ai:plan',
+        'ai:epic', 'ai:evidence', 'ai:invoke', 'ai:observe', 'ai:plan',
         'ai:quality', 'ai:report', 'ai:review-graph:capabilities', 'ai:review-graph:context',
         'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
         'ai:review-graph:flow-trace', 'ai:review-graph:generate', 'ai:review-graph:impact',
         'ai:review-graph:intelligence', 'ai:review-graph:module', 'ai:review-graph:query',
-        'ai:review-graph:show', 'ai:review-graph:stats', 'ai:review-graph:ui-flow', 'ai:review-graph:watch',
-        'ai:skills', 'ai:task', 'ai:trace', 'ai:verify', 'ai:verify:covers', 'ai:verify:receipt', 'ai:work',
+        'ai:review-graph:show', 'ai:review-graph:ui-flow', 'ai:review-graph:watch',
+        'ai:task', 'ai:trace', 'ai:verify', 'ai:verify:covers', 'ai:verify:receipt', 'ai:work',
         'ai:work:approve', 'ai:work:intake',
     ];
 
@@ -41,6 +41,9 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:make-it' => ['--with-framework' => true, '--json' => true],
         'ai:state' => ['--with-framework' => true, '--json' => true],
         'ai:verify:rules' => ['--json' => true],
+        'ai:orient' => ['--json' => true],
+        'ai:review-graph:stats' => ['--json' => true],
+        'ai:skills' => ['--json' => true],
     ];
 
     private static ?Application $application = null;
