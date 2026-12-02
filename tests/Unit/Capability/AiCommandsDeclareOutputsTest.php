@@ -25,9 +25,9 @@ final class AiCommandsDeclareOutputsTest extends TestCase
 {
     /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
     private const UNDECLARED = [
-        'ai', 'ai:agent', 'ai:ask', 'ai:backlog', 'ai:context',
+        'ai', 'ai:ask', 'ai:backlog', 'ai:context',
         'ai:evidence', 'ai:invoke', 'ai:observe', 'ai:plan',
-        'ai:quality', 'ai:report', 'ai:review-graph:capabilities', 'ai:review-graph:context',
+        'ai:report', 'ai:review-graph:capabilities', 'ai:review-graph:context',
         'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
         'ai:review-graph:flow-trace', 'ai:review-graph:generate', 'ai:review-graph:impact',
         'ai:review-graph:intelligence', 'ai:review-graph:module', 'ai:review-graph:query',
@@ -47,6 +47,8 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:audit' => [['action' => 'list']],
         'ai:charter' => [['action' => 'show', '--json' => true]],
         'ai:decision' => [['action' => 'list', '--json' => true]],
+        'ai:agent' => [['action' => 'list', '--json' => true]],
+        'ai:quality' => [['action' => 'next', '--json' => true]],
         'ai:epic' => [['action' => 'list', '--json' => true]],
         'ai:work' => [['action' => 'list', '--json' => true]],
         'ai:make-it' => [['--with-framework' => true, '--json' => true]],

@@ -27,6 +27,17 @@ final class AiCommandContracts
     public static function all(): array
     {
         return [
+            'ai:agent' => [
+                'use_when' => 'Seeing who else works in this project and on which repositories before editing: `list` shows the live agent sessions (--all: ended ones too), the repositories with uncommitted work and who claims them, and recent stack events; `join`, `beat` and `leave` keep this session\'s own entry. The outputs below are those of `list --json`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa-dev.ai-agent/v1',
+                    'action' => 'The action run: list',
+                    'agents' => 'Each session this project can see: id, agent, intent, repos, task, joined, last beat, live, silent_s, you and elsewhere',
+                    'agents_elsewhere' => 'How many sessions work on other projects (counted, not listed)',
+                    'activity' => 'The repositories with uncommitted changes: how many files, the last edit, a sample, and the sessions that claim each (readable false when git could not read one)',
+                    'stack' => 'The latest five server:start, server:stop and server:restart runs on the shared dev stack, and who ran each'
+                ],
+            ],
             'ai:audit' => [
                 'use_when' => 'Telling a clean right or fast phase from an unread one: `list` shows each recorded audit (phase, when, by whom, what it covered, with or without the framework); `record` adds one after reading the source. The outputs below are those of `list`.',
                 'outputs' => [
@@ -108,6 +119,17 @@ final class AiCommandContracts
                     'brief' => 'How to get the full dashboard (the brief only; absent with --full)',
                 ],
                 'optional' => ['brief'],
+            ],
+            'ai:quality' => [
+                'use_when' => 'Choosing what to make better next, or proving a change moved a metric: `next` reads the recorded quality ledger and names the targets, measuring nothing; `check` measures every metric against its baseline, `record` keeps an improvement and `accept` a regression with a reason. The outputs below are those of `next --json`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa-dev.ai-quality/v1',
+                    'action' => 'The action run: next',
+                    'verdict' => 'pass when the ledger names targets, skipped when it names none (nothing recorded yet, or no metric with a breakdown to improve)',
+                    'reason' => 'Why there are no targets, else null',
+                    'targets' => 'The places to improve first: metric, key, count, total, what it sees, since when and why',
+                    'next_command' => 'The commands that prove and record a change, empty without targets',
+                ],
             ],
             'ai:review-graph:stats' => [
                 'use_when' => 'Checking the project graph is built and current before asking it a question: how many files, nodes and edges it holds and when it was last generated.',
