@@ -140,6 +140,64 @@ final class ChangedLineTypeCheckTest extends TestCase
         self::assertSame('phpstan_di → 0 violations; phpstan_types → 1', ChangedLineTypeCheck::merge($pass, $fail)->rawSignal);
     }
 
+    #[Test]
+    public function it_runs_with_the_release_gate_config_when_the_project_has_one(): void
+    {
+        // tk-verify-phpstan-level-below-release-gate: level 5 passed
+        // `$this->writePolicy->value` on a nullable, and the release preflight,
+        // which counts phpstan-strict.neon at level max, stopped on it.
+        [$command, $root] = $this->phpstanCommand(true);
+
+        self::assertContains($root . '/' . ChangedLineTypeCheck::RELEASE_GATE_CONFIG, $command);
+        self::assertSame([], array_values(array_filter($command, static fn (string $a): bool => str_starts_with($a, '--level'))), 'the gate config sets its own level');
+    }
+
+    #[Test]
+    public function a_project_without_the_release_gate_config_is_checked_at_level_5(): void
+    {
+        [$command, $root] = $this->phpstanCommand(false);
+
+        self::assertNotContains($root . '/' . ChangedLineTypeCheck::RELEASE_GATE_CONFIG, $command);
+        self::assertContains('--level=' . ChangedLineTypeCheck::LEVEL, $command);
+    }
+
+    /** @return array{list<string>, string} the phpstan command the check ran, and the project root */
+    private function phpstanCommand(bool $withGateConfig): array
+    {
+        $root = sys_get_temp_dir() . '/changed-line-gate-config-' . bin2hex(random_bytes(4));
+        @mkdir($root . '/vendor/bin', 0777, true);
+        @mkdir($root . '/packages/semitexa-x/src', 0777, true);
+        file_put_contents($root . '/vendor/bin/phpstan', "#!/bin/sh\n");
+        chmod($root . '/vendor/bin/phpstan', 0755);
+        file_put_contents($root . '/' . self::EDITED, "<?php\n");
+        if ($withGateConfig) {
+            file_put_contents($root . '/' . ChangedLineTypeCheck::RELEASE_GATE_CONFIG, "parameters:\n    level: max\n");
+        }
+
+        $process = new class () implements ProcessRunner {
+            /** @var list<string> */
+            public array $phpstan = [];
+
+            public function run(array $command, string $cwd): array
+            {
+                if ($command[0] === 'git') {
+                    return ['exit' => 0, 'output' => ''];
+                }
+                $this->phpstan = array_values(array_map('strval', $command));
+
+                return ['exit' => 0, 'output' => (string) json_encode(['totals' => ['errors' => 0, 'file_errors' => 0], 'files' => [], 'errors' => []])];
+            }
+        };
+        try {
+            (new ChangedLineTypeCheck($root, $process))->run([self::EDITED]);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+        self::assertNotSame([], $process->phpstan, 'phpstan was not run');
+
+        return [$process->phpstan, $root];
+    }
+
     /**
      * Edited.php is tracked, its change one hunk at lines 10-12 against HEAD
      * or, $committed, against origin/develop only; Added.php is not tracked.
