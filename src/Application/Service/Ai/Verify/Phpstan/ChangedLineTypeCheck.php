@@ -8,8 +8,15 @@ use Semitexa\Dev\Application\Service\Ai\Verify\ProcessRunner;
 use Semitexa\Dev\Application\Service\Ai\Verify\ShellProcessRunner;
 
 /**
- * PHPStan at level 5 on the changed files, reporting what lands on a line the
- * change touched: the type errors this change made.
+ * PHPStan on the changed files with the release gate's own config, reporting
+ * what lands on a line the change touched: the type errors this change made.
+ *
+ * The config is the project's phpstan-strict.neon, which the release gate
+ * counts (level max, the project's baseline). This check used to run level 5:
+ * `$this->writePolicy->value` on a nullable passed ai:verify and stopped the
+ * release preflight (BulkResourceDelete.php:149, 2026-11-16), because a
+ * nullable is a level-8 error (tk-verify-phpstan-level-below-release-gate).
+ * A project without that file is checked at level 5 with ai:verify's config.
  *
  * phpstan_di runs at level 0, which checks no argument types. A call
  * `StaticLoggerBridge::warning($message, $context)` that left out the channel
@@ -35,7 +42,11 @@ use Semitexa\Dev\Application\Service\Ai\Verify\ShellProcessRunner;
  */
 final class ChangedLineTypeCheck
 {
+    /** The level when the project has no release-gate config. */
     public const LEVEL = 5;
+
+    /** The config the release gate counts, at the project root. */
+    public const RELEASE_GATE_CONFIG = 'phpstan-strict.neon';
 
     public function __construct(
         private readonly string $projectRoot,
@@ -62,8 +73,7 @@ final class ChangedLineTypeCheck
             array_push($names, ...$this->declaredOn($key, $lines[$key]));
         }
 
-        $result = ($this->phpstan ?? new PhpstanRunner($this->projectRoot, $this->processRunner, level: self::LEVEL, check: 'phpstan_types'))
-            ->run(array_keys($lines));
+        $result = ($this->phpstan ?? $this->runner())->run(array_keys($lines));
 
         $mine = static function (array $d) use ($lines, $names): bool {
             $path = self::normalise((string) ($d['path'] ?? ''));
@@ -109,9 +119,20 @@ final class ChangedLineTypeCheck
         );
     }
 
+    /** The release gate's config when the project has one; else level 5 on ai:verify's. */
+    private function runner(): PhpstanRunner
+    {
+        $gate = rtrim($this->projectRoot, '/') . '/' . self::RELEASE_GATE_CONFIG;
+        if (is_file($gate)) {
+            return new PhpstanRunner($this->projectRoot, $this->processRunner, configPath: $gate, check: 'phpstan_types');
+        }
+
+        return new PhpstanRunner($this->projectRoot, $this->processRunner, level: self::LEVEL, check: 'phpstan_types');
+    }
+
     /**
      * The DI run and this one as one result: the worse status, both signals,
-     * every diagnostic once — what level 0 reports, level 5 reports again.
+     * every diagnostic once — what level 0 reports, the type run reports again.
      */
     public static function merge(PhpstanRunResult $di, PhpstanRunResult $types): PhpstanRunResult
     {
