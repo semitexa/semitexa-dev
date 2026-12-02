@@ -205,7 +205,12 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     {
         $cwd = (string) getcwd();
         $root = null;
+        $sink = getenv('LOG_SINK');
         if ($scratch) {
+            // The log goes to a file in a scratch root whatever the caller's
+            // sink: under LOG_SINK=stderr there is no file to read, and the
+            // logged run would print the no-log shape (CodeRabbit, dev#341).
+            putenv('LOG_SINK=file');
             $root = sys_get_temp_dir() . '/semitexa-ai-contract-' . bin2hex(random_bytes(4));
             mkdir($root . '/src/modules', 0755, true);
             file_put_contents($root . '/composer.json', '{}');
@@ -227,6 +232,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
             return [$exit, $output->fetch()];
         } finally {
             if ($root !== null) {
+                putenv($sink === false ? 'LOG_SINK' : 'LOG_SINK=' . $sink);
                 chdir($cwd);
                 ProjectRoot::reset();
                 self::remove($root);
