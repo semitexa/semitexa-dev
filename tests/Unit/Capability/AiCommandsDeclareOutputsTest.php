@@ -36,14 +36,19 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:work:approve', 'ai:work:intake',
     ];
 
-    /** How each declared command is run for the comparison: read-only, with --json. */
+    /**
+     * How each declared command is run for the comparison: read-only, with
+     * --json, once per envelope shape it has (ai:orient: the brief and --full).
+     *
+     * @var array<string, list<array<string, bool>>>
+     */
     private const RUNS = [
-        'ai:make-it' => ['--with-framework' => true, '--json' => true],
-        'ai:state' => ['--with-framework' => true, '--json' => true],
-        'ai:verify:rules' => ['--json' => true],
-        'ai:orient' => ['--json' => true],
-        'ai:review-graph:stats' => ['--json' => true],
-        'ai:skills' => ['--json' => true],
+        'ai:make-it' => [['--with-framework' => true, '--json' => true]],
+        'ai:state' => [['--with-framework' => true, '--json' => true]],
+        'ai:verify:rules' => [['--json' => true]],
+        'ai:orient' => [['--json' => true], ['--json' => true, '--full' => true]],
+        'ai:review-graph:stats' => [['--json' => true]],
+        'ai:skills' => [['--json' => true]],
     ];
 
     private static ?Application $application = null;
@@ -100,20 +105,23 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         self::assertSame([], array_values(array_diff(array_keys(AiCommandContracts::all()), array_keys(self::RUNS))), 'every declared command has a run here');
 
         foreach (AiCommandContracts::all() as $name => $contract) {
-            $input = new ArrayInput(self::RUNS[$name]);
-            $input->setInteractive(false);
-            $output = new BufferedOutput();
-            $exit = self::application()->find($name)->run($input, $output);
-            $text = $output->fetch();
-            self::assertSame(0, $exit, $name . " exited {$exit}: " . $text);
-            $envelope = json_decode($text, true);
-            self::assertIsArray($envelope, $name . ' printed no JSON envelope: ' . $text);
+            foreach (self::RUNS[$name] as $options) {
+                $run = $name . ' ' . implode(' ', array_keys($options));
+                $input = new ArrayInput($options);
+                $input->setInteractive(false);
+                $output = new BufferedOutput();
+                $exit = self::application()->find($name)->run($input, $output);
+                $text = $output->fetch();
+                self::assertSame(0, $exit, $run . " exited {$exit}: " . $text);
+                $envelope = json_decode($text, true);
+                self::assertIsArray($envelope, $run . ' printed no JSON envelope: ' . $text);
 
-            $printed = array_keys($envelope);
-            $declared = array_keys($contract['outputs']);
-            $optional = $contract['optional'] ?? [];
-            self::assertSame([], array_values(array_diff($printed, $declared)), $name . ': printed but not declared');
-            self::assertSame([], array_values(array_diff($declared, $printed, $optional)), $name . ': declared but not printed');
+                $printed = array_keys($envelope);
+                $declared = array_keys($contract['outputs']);
+                $optional = $contract['optional'] ?? [];
+                self::assertSame([], array_values(array_diff($printed, $declared)), $run . ': printed but not declared');
+                self::assertSame([], array_values(array_diff($declared, $printed, $optional)), $run . ': declared but not printed');
+            }
         }
     }
 }
