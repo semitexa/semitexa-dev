@@ -45,6 +45,15 @@ final class AiCommandContracts
                     'audits' => 'Each recorded audit: phase, at, by, covered and with_framework',
                 ],
             ],
+            'ai:backlog' => [
+                'use_when' => 'Seeing the shape of the whole backlog at once: `stats` counts epics and tasks by status and by quality, and warns about entries that break a backlog rule; `clean` archives what the rules say is finished. The outputs below are those of `stats --json`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.ai-work.backlog-stats/v1',
+                    'epics' => 'Epics counted by_quality, by_status and by_status_quality',
+                    'tasks' => 'Tasks counted the same three ways',
+                    'warnings' => 'Each backlog rule broken, with the ids that break it',
+                ],
+            ],
             'ai:charter' => [
                 'use_when' => 'Reading what the project is for (goal, audience, problem, signs of success, constraints, non-goals, what the owner decides) and what the interview still asks: `show`; `next` asks the next question, `answer` records it, `check` lists what is missing. The outputs below are those of `show`.',
                 'outputs' => [
@@ -205,6 +214,27 @@ final class AiCommandContracts
                     'next' => 'The next step in one sentence',
                     'next_command' => 'The commands that take it (ai:context, ai:plan, …)',
                     'alternatives' => 'The other recipes that matched: recipe_id and score',
+                ],
+            ],
+            'ai:trace' => [
+                'use_when' => 'Finding what an earlier run recorded for a task: `list` shows the newest traces with their topic and when they began; `show`, `start` and `append` read or write one. The outputs below are those of `list --json`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa-dev.ai-trace-list/v1',
+                    'action' => 'The action run: list',
+                    'order' => 'How the traces are sorted: newest_first',
+                    'traces' => 'Each trace\'s header: id, schema, when it was created, its topic',
+                    'trace_count' => 'How many traces are listed here',
+                    'total' => 'How many traces there are',
+                    'limit' => 'How many a list shows at most',
+                ],
+            ],
+            'ai:verify:covers' => [
+                'use_when' => 'Checking before a push that a passing ai:verify receipt covers each commit (the pre-push gate runs it; --install-hook writes that gate into every workspace repository).',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa-dev.verify-covers/v1',
+                    'repo' => 'The workspace-relative repository checked; empty for the project root',
+                    'covered' => 'Whether every commit named has a passing receipt',
+                    'receipts' => 'Each commit sha with the id of the passing receipt that covers it, or null (the command then exits 1)',
                 ],
             ],
             'ai:verify:rules' => [
