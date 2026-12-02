@@ -163,6 +163,30 @@ class DevGraphCommandTest extends TestCase
         $this->assertArrayHasKey('avoid_when', $data['commands'][0]);
     }
 
+    public function test_a_search_does_not_hide_the_command_a_name_asks_for(): void
+    {
+        // Review of dev#339: --search filtered first, and --name then said the
+        // command did not exist.
+        $data = $this->capabilities(['--json' => true, '--search' => 'no-command-says-this', '--name' => 'dev:graph:capabilities']);
+
+        $this->assertSame(['dev:graph:capabilities'], array_column($data['commands'], 'name'));
+    }
+
+    public function test_name_without_json_prints_the_commands_advice(): void
+    {
+        $app = new Application();
+        $app->add(new DevGraphCapabilitiesCommand());
+        $tester = new CommandTester($app->find('dev:graph:capabilities'));
+
+        $this->assertSame(0, $tester->execute(['--name' => 'dev:graph:capabilities']));
+        $text = preg_replace('/\s+/', ' ', $tester->getDisplay());
+        $this->assertStringContainsString('Use when: Starting a new task', $text);
+        $this->assertStringContainsString('Avoid when: You already know the exact command', $text);
+
+        $this->assertSame(1, $tester->execute(['--name' => 'graph:capab']));
+        $this->assertStringContainsString('Did you mean: dev:graph:capabilities?', preg_replace('/\s+/', ' ', $tester->getDisplay()));
+    }
+
     public function test_an_unknown_name_fails_and_says_which_commands_come_close(): void
     {
         $app = new Application();

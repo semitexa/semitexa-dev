@@ -53,6 +53,14 @@ final class DevGraphCapabilitiesCommand extends BaseCommand
         }
 
         $capabilities = (new RuntimeCommandCatalog())->all($application);
+
+        // A name is exact, so it is looked up in every command: --search
+        // narrows a list, and must not hide the command a name asks for.
+        $name = $input->getOption('name');
+        if (is_string($name) && $name !== '') {
+            return $this->one($capabilities, $name, (bool) $input->getOption('json'), $output, $io);
+        }
+
         // The whole manifest is 150 KB of JSON: more than an agent reads to find one command.
         $search = $input->getOption('search');
         if (is_string($search) && $search !== '') {
@@ -65,10 +73,6 @@ final class DevGraphCapabilitiesCommand extends BaseCommand
             ));
         }
 
-        $name = $input->getOption('name');
-        if (is_string($name) && $name !== '') {
-            return $this->one($capabilities, $name, (bool) $input->getOption('json'), $output, $io);
-        }
 
         if ($input->getOption('json')) {
             // The index, not the manifest: every command in full was 171 KB of
