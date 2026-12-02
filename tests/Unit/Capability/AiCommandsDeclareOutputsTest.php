@@ -1,0 +1,116 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Semitexa\Dev\Tests\Unit\Capability;
+
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Semitexa\Core\Console\Application;
+use Semitexa\Dev\Application\Service\Capability\AiCommandContracts;
+use Semitexa\Dev\Application\Service\Capability\RuntimeCommandCatalog;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
+
+/**
+ * tk-ai-commands-declare-outputs: `ai:ask capabilities` told an agent nothing
+ * about when to use 42 of the 43 ai:* commands or what their envelopes hold.
+ *
+ * A declaration says use_when and the envelope's top-level keys; this test
+ * runs every declared command and compares, so it cannot drift. The commands
+ * not declared yet are listed below, and the list may only shrink: a new ai:*
+ * command comes declared, and a declared one leaves the list.
+ */
+final class AiCommandsDeclareOutputsTest extends TestCase
+{
+    /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
+    private const UNDECLARED = [
+        'ai', 'ai:agent', 'ai:ask', 'ai:audit', 'ai:backlog', 'ai:charter', 'ai:context', 'ai:decision',
+        'ai:epic', 'ai:evidence', 'ai:invoke', 'ai:observe', 'ai:orient', 'ai:plan',
+        'ai:quality', 'ai:report', 'ai:review-graph:capabilities', 'ai:review-graph:context',
+        'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
+        'ai:review-graph:flow-trace', 'ai:review-graph:generate', 'ai:review-graph:impact',
+        'ai:review-graph:intelligence', 'ai:review-graph:module', 'ai:review-graph:query',
+        'ai:review-graph:show', 'ai:review-graph:stats', 'ai:review-graph:ui-flow', 'ai:review-graph:watch',
+        'ai:skills', 'ai:task', 'ai:trace', 'ai:verify', 'ai:verify:covers', 'ai:verify:receipt', 'ai:work',
+        'ai:work:approve', 'ai:work:intake',
+    ];
+
+    /** How each declared command is run for the comparison: read-only, with --json. */
+    private const RUNS = [
+        'ai:make-it' => ['--with-framework' => true, '--json' => true],
+        'ai:state' => ['--with-framework' => true, '--json' => true],
+        'ai:verify:rules' => ['--json' => true],
+    ];
+
+    private static ?Application $application = null;
+
+    private static function application(): Application
+    {
+        return self::$application ??= new Application();
+    }
+
+    /** @return list<string> */
+    private static function aiCommands(): array
+    {
+        $names = [];
+        foreach ((new RuntimeCommandCatalog())->all(self::application()) as $capability) {
+            if ($capability->name === 'ai' || str_starts_with($capability->name, 'ai:')) {
+                $names[] = $capability->name;
+            }
+        }
+
+        return $names;
+    }
+
+    #[Test]
+    public function every_ai_command_is_declared_or_listed_as_not_yet(): void
+    {
+        $commands = self::aiCommands();
+        $declared = AiCommandContracts::all();
+
+        self::assertSame([], array_values(array_diff($commands, array_keys($declared), self::UNDECLARED)), 'a new ai:* command comes with its declaration in AiCommandContracts');
+        self::assertSame([], array_values(array_intersect(self::UNDECLARED, array_keys($declared))), 'declared now: remove it from UNDECLARED');
+        self::assertSame([], array_values(array_diff(self::UNDECLARED, $commands)), 'no such command any more: remove it from UNDECLARED');
+        self::assertSame([], array_values(array_diff(array_keys($declared), $commands)), 'a declaration for a command that does not exist');
+    }
+
+    #[Test]
+    public function a_declaration_is_never_empty_and_the_catalog_shows_it(): void
+    {
+        $catalog = [];
+        foreach ((new RuntimeCommandCatalog())->all(self::application()) as $capability) {
+            $catalog[$capability->name] = $capability;
+        }
+        foreach (AiCommandContracts::all() as $name => $contract) {
+            self::assertNotSame('', trim($contract['use_when']), $name . ': use_when');
+            self::assertNotSame([], $contract['outputs'], $name . ': outputs');
+            self::assertSame([], array_values(array_diff($contract['optional'] ?? [], array_keys($contract['outputs']))), $name . ': an optional key is one of its outputs');
+            self::assertSame($contract['use_when'], $catalog[$name]->use_when, $name);
+            self::assertSame($contract['outputs'], $catalog[$name]->outputs, $name);
+        }
+    }
+
+    #[Test]
+    public function a_declared_envelope_has_the_keys_a_real_run_prints(): void
+    {
+        self::assertSame([], array_values(array_diff(array_keys(AiCommandContracts::all()), array_keys(self::RUNS))), 'every declared command has a run here');
+
+        foreach (AiCommandContracts::all() as $name => $contract) {
+            $input = new ArrayInput(self::RUNS[$name]);
+            $input->setInteractive(false);
+            $output = new BufferedOutput();
+            $exit = self::application()->find($name)->run($input, $output);
+            $text = $output->fetch();
+            self::assertSame(0, $exit, $name . " exited {$exit}: " . $text);
+            $envelope = json_decode($text, true);
+            self::assertIsArray($envelope, $name . ' printed no JSON envelope: ' . $text);
+
+            $printed = array_keys($envelope);
+            $declared = array_keys($contract['outputs']);
+            $optional = $contract['optional'] ?? [];
+            self::assertSame([], array_values(array_diff($printed, $declared)), $name . ': printed but not declared');
+            self::assertSame([], array_values(array_diff($declared, $printed, $optional)), $name . ': declared but not printed');
+        }
+    }
+}

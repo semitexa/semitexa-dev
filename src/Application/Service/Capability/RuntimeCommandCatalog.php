@@ -108,6 +108,8 @@ final class RuntimeCommandCatalog
     {
         $name = (string) $command->getName();
         [$required, $optional, $supports] = $this->inputs($command);
+        // An ai:* command's declared envelope; a curated entry still wins.
+        $contract = AiCommandContracts::all()[$name] ?? null;
 
         return new CommandCapability(
             name: $name,
@@ -115,11 +117,11 @@ final class RuntimeCommandCatalog
             // The description the command declares. A curated summary that
             // disagreed with it would be a second answer to the same question.
             summary: $command->getDescription() !== '' ? $command->getDescription() : ($curated?->summary ?? ''),
-            use_when: $curated?->use_when ?? '',
+            use_when: $curated->use_when ?? $contract['use_when'] ?? '',
             avoid_when: $curated?->avoid_when ?? '',
             required_inputs: $required,
             optional_inputs: $optional,
-            outputs: $curated?->outputs ?? [],
+            outputs: $curated->outputs ?? $contract['outputs'] ?? [],
             supports: $supports,
             follow_up: $curated?->follow_up ?? [],
         );
