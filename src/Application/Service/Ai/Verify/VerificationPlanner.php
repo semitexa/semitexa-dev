@@ -706,26 +706,9 @@ final class VerificationPlanner
             return;
         }
 
-        foreach ($this->findMatchingTests($file->path) + $this->referencingTests->of($file->path) as $testClass => $testPath) {
-            if (isset($phpunitTargets[$testClass])) {
-                $phpunitTargets[$testClass] = new VerificationTarget(
-                    type: VerificationTarget::TYPE_PHPUNIT,
-                    id: "phpunit:{$testClass}",
-                    reason: $phpunitTargets[$testClass]->reason,
-                    triggeredBy: array_values(array_unique([...$phpunitTargets[$testClass]->triggeredBy, $file->path])),
-                    filePath: $phpunitTargets[$testClass]->filePath ?? $testPath,
-                    testFilter: $testClass,
-                );
-                continue;
-            }
-            $phpunitTargets[$testClass] = new VerificationTarget(
-                type: VerificationTarget::TYPE_PHPUNIT,
-                id: "phpunit:{$testClass}",
-                reason: (str_contains(basename($testPath), $this->classNameFromPath($file->path)) ? 'matching test found for ' : 'a test names ') . $this->classNameFromPath($file->path),
-                triggeredBy: [$file->path],
-                filePath: $testPath,
-                testFilter: $testClass,
-            );
+        foreach ($this->findMatchingTests($file->path) + $this->referencingTests->of($file->path) as $testPath => $testClass) {
+            $reason = (str_contains(basename($testPath), $this->classNameFromPath($file->path)) ? 'matching test found for ' : 'a test names ') . $this->classNameFromPath($file->path);
+            $phpunitTargets = ChangedTestTargets::found($testPath, $testClass, $file->path, $reason, $phpunitTargets);
         }
     }
 
@@ -823,7 +806,7 @@ final class VerificationPlanner
     }
 
     /**
-     * @return array<string, string> testClassName => relative test path
+     * @return array<string, string> relative test path => test class name
      */
     private function findMatchingTests(string $changedRelPath): array
     {
@@ -848,12 +831,14 @@ final class VerificationPlanner
                     continue;
                 }
                 if (str_contains(basename($entryPath), $base)) {
-                    $className = basename($entryPath, '.php');
                     $rel = ltrim(str_replace($this->projectRoot, '', $entryPath), '/');
-                    $results[$className] = $rel;
+                    $results[$rel] = basename($entryPath, '.php');
                 }
             }
         }
+        // By path, in path order: which of two same-named files keeps the
+        // class-name target must not depend on the directory walk.
+        ksort($results);
         return $results;
     }
 

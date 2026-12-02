@@ -38,7 +38,10 @@ final class ReferencingTests
     }
 
     /**
-     * @return array<string, string> test class name => project-relative path
+     * Keyed by path: two test files may share a class name (one per
+     * package, or twice in one package's tests), and each is a test to run.
+     *
+     * @return array<string, string> project-relative path => test class name
      */
     public function of(string $changedRelPath): array
     {
@@ -52,9 +55,12 @@ final class ReferencingTests
         $found = [];
         foreach ($this->sourcesIn(self::testRootOf($changedRelPath)) as $relPath => $source) {
             if (str_contains($source, $shortName) && (preg_match($pattern, $source) === 1 || self::inGroupedImport($source, $fullName))) {
-                $found[basename($relPath, '.php')] = $relPath;
+                $found[$relPath] = basename($relPath, '.php');
             }
         }
+        // In path order: which of two same-named files keeps the class-name
+        // target must not depend on the directory walk.
+        ksort($found);
 
         return $found;
     }
