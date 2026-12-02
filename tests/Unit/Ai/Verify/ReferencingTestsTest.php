@@ -88,6 +88,55 @@ final class ReferencingTestsTest extends TestCase
         self::assertSame([self::COMMAND, 'packages/semitexa-foo/src/Console/Formatter.php'], $targets[0]->triggeredBy);
     }
 
+    /**
+     * tk-verify-plans-one-of-two-same-named-tests: two test files that share a
+     * class name (SearchConfigTest twice in semitexa-search) were one target
+     * keyed by that name, so only one of them ran. Each runs now: the first by
+     * its class name, as a proof claim names it, the other by its path.
+     */
+    public function test_two_same_named_tests_are_both_planned_whether_matched_by_name_or_by_import(): void
+    {
+        $this->command();
+        $this->write('packages/semitexa-foo/tests/Unit/FindingsCommandTest.php', "<?php\n\nfinal class FindingsCommandTest\n{\n}\n");
+        $this->write('packages/semitexa-foo/tests/Integration/FindingsCommandTest.php', "<?php\n\nfinal class FindingsCommandTest\n{\n}\n");
+        $this->testImporting('packages/semitexa-foo/tests/Unit/OutputFormatTest.php');
+        $this->testImporting('packages/semitexa-foo/tests/Integration/Console/OutputFormatTest.php');
+
+        $targets = $this->phpunitTargets([self::COMMAND]);
+        $planned = array_map(static fn (VerificationTarget $target): array => [$target->id, $target->testFilter, $target->filePath], $targets);
+        usort($planned, static fn (array $a, array $b): int => strcmp((string) $a[2], (string) $b[2]));
+
+        self::assertSame([
+            ['phpunit:OutputFormatTest', 'OutputFormatTest', 'packages/semitexa-foo/tests/Integration/Console/OutputFormatTest.php'],
+            ['phpunit:FindingsCommandTest', 'FindingsCommandTest', 'packages/semitexa-foo/tests/Integration/FindingsCommandTest.php'],
+            ['phpunit:packages/semitexa-foo/tests/Unit/FindingsCommandTest.php', 'FindingsCommandTest', 'packages/semitexa-foo/tests/Unit/FindingsCommandTest.php'],
+            ['phpunit:packages/semitexa-foo/tests/Unit/OutputFormatTest.php', 'OutputFormatTest', 'packages/semitexa-foo/tests/Unit/OutputFormatTest.php'],
+        ], $planned);
+        foreach ($targets as $target) {
+            self::assertSame([self::COMMAND], $target->triggeredBy, $target->id);
+        }
+    }
+
+    public function test_a_changed_same_named_test_joins_the_path_target_its_class_already_planned(): void
+    {
+        $this->command();
+        $this->write('packages/semitexa-foo/tests/Integration/FindingsCommandTest.php', "<?php\n\nfinal class FindingsCommandTest\n{\n}\n");
+        $unit = 'packages/semitexa-foo/tests/Unit/FindingsCommandTest.php';
+        $this->write($unit, "<?php\n\nfinal class FindingsCommandTest\n{\n}\n");
+
+        // Sorted, the class comes first: found() plans the Unit file by its path, then the changed Unit test arrives.
+        $plan = (new VerificationPlanner($this->root))->plan([new ChangedFile(self::COMMAND, ChangedFile::KIND_COMMAND), new ChangedFile($unit, ChangedFile::KIND_TEST)], VerificationPlan::SCOPE_STANDARD);
+        $byId = [];
+        foreach ($plan->targets as $target) {
+            if ($target->type === VerificationTarget::TYPE_PHPUNIT) {
+                $byId[$target->id] = $target->triggeredBy;
+            }
+        }
+
+        self::assertSame([self::COMMAND, $unit], $byId['phpunit:' . $unit] ?? null, 'the changed test is named by the target that runs it');
+        self::assertSame([self::COMMAND], $byId['phpunit:FindingsCommandTest'] ?? null);
+    }
+
     public function test_a_short_name_alone_a_longer_name_and_another_package_do_not_select_a_test(): void
     {
         $this->command();
@@ -112,7 +161,7 @@ final class ReferencingTestsTest extends TestCase
         $this->command();
         $this->write('packages/semitexa-foo/tests/Unit/QualifiedTest.php', "<?php\n\nnamespace Acme\\Foo\\Tests;\n\nfinal class QualifiedTest\n{\n    public function run(): string\n    {\n        return \\Acme\\Foo\\Console\\FindingsCommand::class;\n    }\n}\n");
 
-        self::assertSame(['QualifiedTest' => 'packages/semitexa-foo/tests/Unit/QualifiedTest.php'], (new ReferencingTests($this->root))->of(self::COMMAND));
+        self::assertSame(['packages/semitexa-foo/tests/Unit/QualifiedTest.php' => 'QualifiedTest'], (new ReferencingTests($this->root))->of(self::COMMAND));
     }
 
     public function test_a_file_outside_packages_looks_in_the_projects_own_tests(): void
@@ -121,7 +170,7 @@ final class ReferencingTestsTest extends TestCase
         $this->write('tests/Unit/UsesThingTest.php', "<?php\n\nnamespace Tests;\n\nuse App\\Modules\\Foo\\Service\\Thing;\n\nfinal class UsesThingTest\n{\n    public function run(): string\n    {\n        return Thing::class;\n    }\n}\n");
         $this->write('packages/semitexa-foo/tests/Unit/OtherPackageTest.php', "<?php\n\nnamespace Tests;\n\nuse App\\Modules\\Foo\\Service\\Thing;\n\nfinal class OtherPackageTest\n{\n    public function run(): string\n    {\n        return Thing::class;\n    }\n}\n");
 
-        self::assertSame(['UsesThingTest' => 'tests/Unit/UsesThingTest.php'], (new ReferencingTests($this->root))->of('src/modules/Foo/Application/Service/Thing.php'));
+        self::assertSame(['tests/Unit/UsesThingTest.php' => 'UsesThingTest'], (new ReferencingTests($this->root))->of('src/modules/Foo/Application/Service/Thing.php'));
     }
 
     /** Scenario 4: what is not a class file is planned as before. */
@@ -158,7 +207,7 @@ final class ReferencingTestsTest extends TestCase
         $this->write('packages/semitexa-foo/tests/Unit/QualifiedElsewhereTest.php', "<?php\n\nuse Acme\\Bar\\{Console\\FindingsCommand};\n\nfinal class QualifiedElsewhereTest\n{\n}\n");
         $this->write('packages/semitexa-foo/tests/Unit/FunctionGroupTest.php', "<?php\n\nuse function Acme\\Foo\\Console\\{FindingsCommand};\n\nfinal class FunctionGroupTest\n{\n}\n");
 
-        $found = array_keys((new ReferencingTests($this->root))->of(self::COMMAND));
+        $found = array_values((new ReferencingTests($this->root))->of(self::COMMAND));
         sort($found);
 
         self::assertSame(['AliasedGroupTest', 'GroupedTest', 'OnlyThisTest', 'QualifiedGroupTest'], $found);
@@ -170,7 +219,7 @@ final class ReferencingTestsTest extends TestCase
         $this->write(self::COMMAND, "<?php\n\ndeclare(strict_types=1);\n\nnamespace Acme\\Foo\\Console {\n    final class FindingsCommand\n    {\n    }\n}\n");
         $this->testImporting('packages/semitexa-foo/tests/Integration/OutputFormatTest.php');
 
-        self::assertSame(['OutputFormatTest' => 'packages/semitexa-foo/tests/Integration/OutputFormatTest.php'], (new ReferencingTests($this->root))->of(self::COMMAND));
+        self::assertSame(['packages/semitexa-foo/tests/Integration/OutputFormatTest.php' => 'OutputFormatTest'], (new ReferencingTests($this->root))->of(self::COMMAND));
     }
 
     /** Review of semitexa-dev#330: a gate that cannot read a file fails, and says which. */
