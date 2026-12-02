@@ -121,6 +121,7 @@ final class VerificationPlanner
     private readonly ModuleStructureTargetResolver $targetResolver;
 
     private readonly ContractMoveResolver $contractMoveResolver;
+    private readonly ReferencingTests $referencingTests;
 
     public function __construct(
         private readonly string $projectRoot,
@@ -132,6 +133,7 @@ final class VerificationPlanner
     ) {
         $this->targetResolver = $targetResolver ?? new ModuleStructureTargetResolver($projectRoot);
         $this->contractMoveResolver = $contractMoveResolver ?? new ContractMoveResolver($projectRoot);
+        $this->referencingTests = new ReferencingTests($projectRoot);
     }
 
     /**
@@ -704,7 +706,7 @@ final class VerificationPlanner
             return;
         }
 
-        foreach ($this->findMatchingTests($file->path) as $testClass => $testPath) {
+        foreach ($this->findMatchingTests($file->path) + $this->referencingTests->of($file->path) as $testClass => $testPath) {
             if (isset($phpunitTargets[$testClass])) {
                 $phpunitTargets[$testClass] = new VerificationTarget(
                     type: VerificationTarget::TYPE_PHPUNIT,
@@ -719,7 +721,7 @@ final class VerificationPlanner
             $phpunitTargets[$testClass] = new VerificationTarget(
                 type: VerificationTarget::TYPE_PHPUNIT,
                 id: "phpunit:{$testClass}",
-                reason: "matching test found for {$this->classNameFromPath($file->path)}",
+                reason: (str_contains(basename($testPath), $this->classNameFromPath($file->path)) ? 'matching test found for ' : 'a test names ') . $this->classNameFromPath($file->path),
                 triggeredBy: [$file->path],
                 filePath: $testPath,
                 testFilter: $testClass,
