@@ -27,6 +27,24 @@ final class AiCommandContracts
     public static function all(): array
     {
         return [
+            'ai:audit' => [
+                'use_when' => 'Telling a clean right or fast phase from an unread one: `list` shows each recorded audit (phase, when, by whom, what it covered, with or without the framework); `record` adds one after reading the source. The outputs below are those of `list`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.ai-audit/v1',
+                    'audits' => 'Each recorded audit: phase, at, by, covered and with_framework',
+                ],
+            ],
+            'ai:charter' => [
+                'use_when' => 'Reading what the project is for (goal, audience, problem, signs of success, constraints, non-goals, what the owner decides) and what the interview still asks: `show`; `next` asks the next question, `answer` records it, `check` lists what is missing. The outputs below are those of `show`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.ai-charter/v1',
+                    'complete' => 'Whether every charter question is answered',
+                    'open' => 'How many questions are still unanswered',
+                    'next_question' => 'The next question to ask the owner, else null',
+                    'how_to_ask' => 'How to put that question to the owner, else null',
+                    'charter' => 'The charter\'s fields as recorded',
+                ],
+            ],
             'ai:make-it' => [
                 'use_when' => 'Deciding what to work on next: it names the next task of the make it work / right / fast cycle, or why there is none, with the steps to take it to done.',
                 'outputs' => [
@@ -55,7 +73,7 @@ final class AiCommandContracts
                     'cwd' => 'The directory it ran in',
                     'git' => 'Branch, head, last commit, dirty, ahead and behind of the working directory',
                     'unshipped_commits' => 'Commits in the workspace that were never pushed',
-                    'backlog' => 'The active epic, tasks in progress (with who holds them) and blocked tasks',
+                    'backlog' => 'The active epic, tasks in progress (with who holds them) and blocked tasks; the brief gives each task as id, title, updated_at, held_by, stale and suggested',
                     'recent_traces' => 'The latest task traces: in the brief the last three with id, topic and last_at; with --full each with its last event',
                     'last_verify' => 'The latest ai:verify verdict',
                     'unread_failed_verify' => 'Red verify runs of the last day nobody read with ai:verify:receipt: in the brief their count, this_session, other_sessions and the latest three ids; with --full the list of runs',
