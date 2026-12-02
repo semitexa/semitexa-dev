@@ -56,6 +56,14 @@ final class AiCommandContracts
                     'charter' => 'The charter\'s fields as recorded',
                 ],
             ],
+            'ai:context' => [
+                'use_when' => 'Before making something with a recipe (the id ai:task names): the project\'s conventions and prior art for that recipe, packed as records. Appends a summary to the active trace, if any.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa-dev.ai-context/v1',
+                    'status' => 'ok, or error (an unknown recipe, in a record of kind error)',
+                    'records' => 'The NDJSON records: a summary, conventions, prior_art and notes',
+                ],
+            ],
             'ai:decision' => [
                 'use_when' => 'Checking what the owner has already decided before asking again (a release word, a standing rule, a one-time permission): `list` shows the active decisions, `--applies-to=<tag>` narrows them, `--all` adds spent and revoked ones; `record`, `consume` and `revoke` change them. The outputs below are those of `list`.',
                 'outputs' => [
@@ -77,6 +85,17 @@ final class AiCommandContracts
                     'epic_count' => 'How many epics are listed',
                     'hidden_by_scope' => 'How many the scope left out',
                     'total_in_store' => 'How many epics the backlog holds',
+                ],
+            ],
+            'ai:evidence' => [
+                'use_when' => 'Keeping review evidence (screenshots, traces, exports) private with a passport and an expiry: `list` shows what is kept, after first adopting whatever a tool dropped in the inbox; `add`, `show`, `prune` and `publish` (which needs the operator at a terminal) work on one. The outputs below are those of `list --json`.',
+                'outputs' => [
+                    'action' => 'The action run: list',
+                    'evidence' => 'Each record kept, with its passport, path and whether it has expired',
+                    'unreadable' => 'Evidence files whose passport could not be read',
+                    'unregistered' => 'Files in the evidence store that no passport names',
+                    'inbox' => 'What this run adopted from the inbox, and what it rejected and why',
+                    'ok' => 'Whether the action succeeded',
                 ],
             ],
             'ai:make-it' => [
@@ -120,6 +139,14 @@ final class AiCommandContracts
                 ],
                 'optional' => ['brief'],
             ],
+            'ai:plan' => [
+                'use_when' => 'Before a change made with a recipe: its risk scored, with the reasons and the steps to take, packed as records. Appends the decision to the active trace, if any.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa-dev.ai-plan/v1',
+                    'status' => 'ok, or error (an unknown recipe, in a record of kind error)',
+                    'records' => 'The NDJSON records: a summary with the risk, its reasons and the steps',
+                ],
+            ],
             'ai:quality' => [
                 'use_when' => 'Choosing what to make better next, or proving a change moved a metric: `next` reads the recorded quality ledger and names the targets, measuring nothing; `check` measures every metric against its baseline, `record` keeps an improvement and `accept` a regression with a reason. The outputs below are those of `next --json`.',
                 'outputs' => [
@@ -162,6 +189,23 @@ final class AiCommandContracts
                     'charter_error' => 'Why the charter could not be read (only then)',
                 ],
                 'optional' => ['charter_error'],
+            ],
+            'ai:task' => [
+                'use_when' => 'Turning a request in plain words into a recipe: which one fits, how sure, the module it suggests, the make:* chain that builds it and the commands to run next. Appends the result to the active trace, if any.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.ai-task/v1',
+                    'recipe' => 'The recipe id that fits best (unknown_task when none does)',
+                    'label' => 'The recipe in words',
+                    'score' => 'How well it matched',
+                    'confidence' => 'high (score 8 or more, 3 ahead of the next), low (a guess to clarify first) or none (unknown_task)',
+                    'reason' => 'Why this recipe',
+                    'suggested_module' => 'The module it would go in, else null',
+                    'risk_hint' => 'The recipe\'s default risk',
+                    'generator_chain' => 'The make:* commands that build it',
+                    'next' => 'The next step in one sentence',
+                    'next_command' => 'The commands that take it (ai:context, ai:plan, …)',
+                    'alternatives' => 'The other recipes that matched: recipe_id and score',
+                ],
             ],
             'ai:verify:rules' => [
                 'use_when' => 'Pruning or auditing ai:verify\'s rules: how often each fired over the recorded runs, and which never did.',
