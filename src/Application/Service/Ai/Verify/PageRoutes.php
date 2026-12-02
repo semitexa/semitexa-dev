@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Application\Service\Ai\Verify;
 
 use Semitexa\Core\Attribute\AsResource;
+use Semitexa\Core\Attribute\TransportType;
 use Semitexa\Core\Auth\PayloadAccessType;
 use Semitexa\Core\Discovery\AttributeDiscovery;
 use Semitexa\Core\ModuleRegistry;
@@ -131,7 +132,9 @@ final class PageRoutes
         if (!in_array('GET', (array) $methods, true) || $access !== 'public' || $path === '' || str_contains($path, '{') || preg_match(self::ACTIONS, rtrim($path, '/')) === 1) {
             return false;
         }
-        if (self::isCollectionFeed($route['class'] ?? null)) {
+        // A route that streams (an SSE feed, a raw stream) answers a live connection, not a document; it says so in its transport.
+        $transport = $route['transport'] ?? null;
+        if (in_array($transport instanceof TransportType ? $transport->value : $transport, [TransportType::Sse->value, TransportType::Stream->value], true) || self::isCollectionFeed($route['class'] ?? null)) {
             return false;
         }
         $produces = array_filter((array) ($route['produces'] ?? []), 'is_string');
