@@ -11,7 +11,8 @@ use Symfony\Component\Console\Tester\CommandTester;
 
 /**
  * Step 7b of one source for bin/semitexa: semitexa/installer ships the agent
- * docs to projects, so scaffold:sync-docs keeps its copies with ultimate's.
+ * docs to projects, so scaffold:sync-docs keeps its copies; from step 7d the
+ * installer's are the only ones (ultimate's go in 7e).
  * Fable's review of the plan: without this leg the installer's copy goes
  * stale, and since update#130 that stale copy wins in a project.
  */
@@ -41,7 +42,7 @@ final class ScaffoldSyncDocsMirrorsIntoTheInstallerTest extends TestCase
     }
 
     #[Test]
-    public function the_agent_docs_go_to_the_installer_too_and_readme_only_to_ultimate(): void
+    public function the_agent_docs_go_to_the_installer_only_and_readme_only_to_ultimate(): void
     {
         $tester = new CommandTester(new ScaffoldSyncDocsCommand());
         $exit = $tester->execute(['--json' => true], ['interactive' => false]);
@@ -49,7 +50,8 @@ final class ScaffoldSyncDocsMirrorsIntoTheInstallerTest extends TestCase
         self::assertSame(0, $exit, $tester->getDisplay());
         foreach (ScaffoldSyncDocsCommand::INSTALLER_FILES as $doc) {
             self::assertFileEquals($this->root . '/' . $doc, $this->root . '/packages/semitexa-installer/scaffold/' . $doc);
-            self::assertFileEquals($this->root . '/' . $doc, $this->root . '/packages/semitexa-ultimate/' . $doc);
+            // Step 7d: ultimate's copies go in 7e; nothing writes them now.
+            self::assertFileDoesNotExist($this->root . '/packages/semitexa-ultimate/' . $doc);
         }
         self::assertFileExists($this->root . '/packages/semitexa-ultimate/README.md');
         self::assertFileDoesNotExist($this->root . '/packages/semitexa-installer/scaffold/README.md', 'README.md has no policy row in the installer');
@@ -71,6 +73,16 @@ final class ScaffoldSyncDocsMirrorsIntoTheInstallerTest extends TestCase
         self::assertStringContainsString('SYNCED: packages/semitexa-installer/scaffold/CLAUDE.md', $display);
         self::assertStringContainsString('1 file(s) synced from root to packages/semitexa-installer/scaffold.', $display);
         self::assertStringNotContainsString('synced from root to packages/semitexa-ultimate', $display);
+    }
+
+    #[Test]
+    public function no_installer_scaffold_is_a_failure_not_a_clean_run(): void
+    {
+        exec('rm -rf ' . escapeshellarg($this->root . '/packages/semitexa-installer'));
+        $tester = new CommandTester(new ScaffoldSyncDocsCommand());
+
+        self::assertSame(1, $tester->execute(['--json' => true], ['interactive' => false]));
+        self::assertStringContainsString('packages/semitexa-installer/scaffold', $tester->getDisplay());
     }
 
     #[Test]
