@@ -107,6 +107,19 @@ final class AiCommandContracts
                     'ok' => 'Whether the action succeeded',
                 ],
             ],
+            'ai:invoke' => [
+                'use_when' => 'Running one payload handler from the CLI to see what it returns, skipping HTTP, auth and middleware (dev only): `--preview` names the handler, payload and resource a route or class resolves to without running it, and what the run would leave out. The outputs below are those of `--preview --json`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.ai-invoke/v1',
+                    'generated_at' => 'When the envelope was made',
+                    'target' => 'The handler, payload and resource classes the route or --handler resolves to',
+                    'omitted' => 'What a CLI run skips that a request would do (auth, middleware, validation)',
+                    'verdict' => 'preview, or the outcome of a real run',
+                    'note' => 'What happened, and how to run it for real',
+                    'payload_input' => 'The payload given, with secrets masked',
+                    'next_command' => 'The call that runs it for real',
+                ],
+            ],
             'ai:make-it' => [
                 'use_when' => 'Deciding what to work on next: it names the next task of the make it work / right / fast cycle, or why there is none, with the steps to take it to done.',
                 'outputs' => [
@@ -237,6 +250,15 @@ final class AiCommandContracts
                     'receipts' => 'Each commit sha with the id of the passing receipt that covers it, or null (the command then exits 1)',
                 ],
             ],
+            'ai:verify:receipt' => [
+                'use_when' => 'Checking what an ai:verify run proved: with a receipt id (or none, the latest) it says whether the receipt is intact, the tree unchanged since and the verdict pass, and marks it read; `--unread` lists the receipts nobody has checked yet, failed runs first. The outputs below are those of `--unread --json`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa-dev.verify-receipts-unread/v1',
+                    'hours' => 'How far back the list reaches',
+                    'failed' => 'How many of the unread runs failed',
+                    'unread' => 'Each unread receipt: id, when, verdict and who ran it (agent session, trace)',
+                ],
+            ],
             'ai:verify:rules' => [
                 'use_when' => 'Pruning or auditing ai:verify\'s rules: how often each fired over the recorded runs, and which never did.',
                 'outputs' => [
@@ -259,6 +281,28 @@ final class AiCommandContracts
                     'hidden_by_scope' => 'How many the scope left out',
                     'total_in_store' => 'How many tasks the backlog holds',
                 ],
+            ],
+            'ai:work:intake' => [
+                'use_when' => 'Turning the errors the running project logged into backlog ideas, one per signal: a dry run by default says what it would file; `--write` files them under ep-runtime-intake. With no log to read it says why in `note` and nothing else.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.ai-work.intake/v1',
+                    'mode' => 'dry-run, or write with --write',
+                    'source' => 'Where the log was read: the sink and the file',
+                    'note' => 'Why there was nothing to read (no log file, or the log goes to stderr)',
+                    'read' => 'How many lines and errors were read, and how many lines could not be',
+                    'signals' => 'How many distinct error signals the log holds',
+                    'epic' => 'The epic the ideas go under',
+                    'new' => 'The signals no idea holds yet: the idea each would become, its count and when it was last seen',
+                    'seen_again' => 'Signals already filed that came back',
+                    'kept' => 'Filed signals whose idea is kept as it is',
+                    'closed' => 'Filed signals whose idea is closed',
+                    'unchanged' => 'How many filed signals did not change',
+                    'over_limit' => 'How many new signals were left for a later run by --limit',
+                    'epic_created' => 'Whether this run made the epic',
+                    'skipped_environment' => 'Errors of the environment (Redis down, say), counted and not filed',
+                    'next_command' => 'The call that files them',
+                ],
+                'optional' => ['note', 'read', 'signals', 'epic', 'new', 'seen_again', 'kept', 'closed', 'unchanged', 'over_limit', 'epic_created', 'skipped_environment', 'next_command'],
             ],
         ];
     }
