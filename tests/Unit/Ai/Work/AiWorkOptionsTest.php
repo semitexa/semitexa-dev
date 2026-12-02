@@ -45,9 +45,10 @@ final class AiWorkOptionsTest extends TestCase
     {
         self::assertNull(AiWorkOptions::acceptEdit($this->input([])), 'omitted: left as they are');
         self::assertSame([], AiWorkOptions::acceptOnStart($this->input([])));
-        $given = AiWorkOptions::acceptEdit($this->input(['--accept' => ['when a -> then b']]));
-        self::assertNotNull($given);
-        self::assertCount(1, $given);
+        // The whole result, not its count: [''] would have passed (CodeRabbit, dev#344).
+        self::assertSame(['when a -> then b'], AiWorkOptions::acceptEdit($this->input(['--accept' => ['when a -> then b']])));
+        self::assertSame(['when a -> then b', 'when c -> then d'], AiWorkOptions::acceptOnStart($this->input(['--accept' => ['when a -> then b', 'when c -> then d']])));
+        self::assertSame([], AiWorkOptions::acceptEdit($this->input(['--accept' => ['']])), 'a lone blank one clears the list');
     }
 
     #[Test]
