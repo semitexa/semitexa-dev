@@ -30,7 +30,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     private const UNDECLARED = [
         'ai', 'ai:ask',
         'ai:observe',
-        'ai:report', 'ai:review-graph:capabilities', 'ai:review-graph:context',
+        'ai:review-graph:capabilities', 'ai:review-graph:context',
         'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
         'ai:review-graph:flow-trace', 'ai:review-graph:generate', 'ai:review-graph:impact',
         'ai:review-graph:intelligence', 'ai:review-graph:module', 'ai:review-graph:query',
@@ -61,6 +61,8 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:invoke' => [['--handler' => ContractProbeHandler::class, '--preview' => true, '--json' => true]],
         // Both shapes: a project with no log (the note alone), and one whose log holds an error.
         'ai:work:intake' => [['--json' => true, self::SCRATCH => true], ['--json' => true, self::SCRATCH => true, self::LOG => true]],
+        // --draft: written to the scratch root, never sent.
+        'ai:report' => [['--title' => 'Contract probe', '--summary' => 'A probe of the declared envelope, never filed anywhere.', '--evidence' => 'bin/semitexa ai:report --draft => drafted', '--workaround' => 'none, a probe', '--draft' => true, '--json' => true, self::SCRATCH => true]],
         'ai:charter' => [['action' => 'show', '--json' => true]],
         'ai:decision' => [['action' => 'list', '--json' => true]],
         'ai:agent' => [['action' => 'list', '--json' => true]],

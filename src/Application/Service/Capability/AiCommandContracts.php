@@ -169,6 +169,21 @@ final class AiCommandContracts
                     'records' => 'The NDJSON records: a summary with the risk, its reasons and the steps',
                 ],
             ],
+            'ai:report' => [
+                'use_when' => 'Filing a framework defect you hit and could prove, with the command and its output as evidence and the workaround you used: it scans every field for secrets, adds a sighting to an issue that already covers it, and never publishes under --json without --yes. `--draft` (or no gh) only writes the draft locally, with links to search the tracker and to file it by hand. The outputs below cover every form the envelope takes.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.ai-report/v1',
+                    'status' => 'drafted, sighting-added or published',
+                    'repo' => 'The tracker the report is for',
+                    'reason' => 'Why it was only drafted (drafted)',
+                    'path' => 'Where the draft was written (drafted)',
+                    'search_url' => 'A tracker search for the same defect, to check it is not filed already (drafted)',
+                    'new_issue_url' => 'A prefilled new-issue link, to file it in a browser (drafted)',
+                    'issue' => 'The existing issue the sighting went to (sighting-added)',
+                    'url' => 'The issue published or commented on (sighting-added, published)',
+                ],
+                'optional' => ['reason', 'path', 'search_url', 'new_issue_url', 'issue', 'url'],
+            ],
             'ai:quality' => [
                 'use_when' => 'Choosing what to make better next, or proving a change moved a metric: `next` reads the recorded quality ledger and names the targets, measuring nothing; `check` measures every metric against its baseline, `record` keeps an improvement and `accept` a regression with a reason. The outputs below are those of `next --json`.',
                 'outputs' => [
