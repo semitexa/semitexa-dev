@@ -45,6 +45,29 @@ final class AiCommandContracts
                     'charter' => 'The charter\'s fields as recorded',
                 ],
             ],
+            'ai:decision' => [
+                'use_when' => 'Checking what the owner has already decided before asking again (a release word, a standing rule, a one-time permission): `list` shows the active decisions, `--applies-to=<tag>` narrows them, `--all` adds spent and revoked ones; `record`, `consume` and `revoke` change them. The outputs below are those of `list`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.ai-decision/v1',
+                    'filter' => 'The applies_to tag and the status (active or all) the list was cut by',
+                    'count' => 'How many decisions are listed',
+                    'decisions' => 'Each decision: id, the owner\'s words, what they mean, applies_to, scope, by, when, expiry, consumption and status',
+                    'owner_decides' => 'What the charter keeps for the owner to decide, else null',
+                    'charter_error' => 'Why the charter could not be read (only then)',
+                ],
+                'optional' => ['charter_error'],
+            ],
+            'ai:epic' => [
+                'use_when' => 'Seeing the epics of the backlog and how each is doing: `list` gives every epic in scope with its quality and a suggested status; `start`, `show` and `update` work on one. The outputs below are those of `list --json`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.ai-work.epic-list/v1',
+                    'scope' => 'Which epics are listed (the default is active)',
+                    'epics' => 'Each epic with its quality, issues, suggested status and suggested action',
+                    'epic_count' => 'How many epics are listed',
+                    'hidden_by_scope' => 'How many the scope left out',
+                    'total_in_store' => 'How many epics the backlog holds',
+                ],
+            ],
             'ai:make-it' => [
                 'use_when' => 'Deciding what to work on next: it names the next task of the make it work / right / fast cycle, or why there is none, with the steps to take it to done.',
                 'outputs' => [
@@ -126,6 +149,19 @@ final class AiCommandContracts
                     'since' => 'When the first of them ran',
                     'rules' => 'Each rule with its fires and chances (--dormant=N: only never-fired ones with at least N chances)',
                     'retired' => 'Rules recorded as fired that the catalog no longer has',
+                ],
+            ],
+            'ai:work' => [
+                'use_when' => 'Finding tasks in the backlog: `list` filtered by --status, --epic or --scope; `show`, `start`, `update`, `resume` and `note` work on one task. The outputs below are those of `list --json`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.ai-work.task-list/v1',
+                    'epic' => 'The epic the list was filtered by, else null',
+                    'status' => 'The status the list was filtered by, else null',
+                    'scope' => 'Which tasks are listed (the default is active)',
+                    'tasks' => 'Each task: id, title, status, epic_id, phase, recipe, risk, spec, next_step, context_refs, approval and proof, with its quality, issues, suggested status and suggested action',
+                    'task_count' => 'How many tasks are listed',
+                    'hidden_by_scope' => 'How many the scope left out',
+                    'total_in_store' => 'How many tasks the backlog holds',
                 ],
             ],
         ];
