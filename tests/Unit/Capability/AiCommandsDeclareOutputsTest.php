@@ -26,21 +26,29 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
     private const UNDECLARED = [
         'ai', 'ai:agent', 'ai:ask', 'ai:audit', 'ai:backlog', 'ai:charter', 'ai:context', 'ai:decision',
-        'ai:epic', 'ai:evidence', 'ai:invoke', 'ai:observe', 'ai:orient', 'ai:plan',
+        'ai:epic', 'ai:evidence', 'ai:invoke', 'ai:observe', 'ai:plan',
         'ai:quality', 'ai:report', 'ai:review-graph:capabilities', 'ai:review-graph:context',
         'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
         'ai:review-graph:flow-trace', 'ai:review-graph:generate', 'ai:review-graph:impact',
         'ai:review-graph:intelligence', 'ai:review-graph:module', 'ai:review-graph:query',
-        'ai:review-graph:show', 'ai:review-graph:stats', 'ai:review-graph:ui-flow', 'ai:review-graph:watch',
-        'ai:skills', 'ai:task', 'ai:trace', 'ai:verify', 'ai:verify:covers', 'ai:verify:receipt', 'ai:work',
+        'ai:review-graph:show', 'ai:review-graph:ui-flow', 'ai:review-graph:watch',
+        'ai:task', 'ai:trace', 'ai:verify', 'ai:verify:covers', 'ai:verify:receipt', 'ai:work',
         'ai:work:approve', 'ai:work:intake',
     ];
 
-    /** How each declared command is run for the comparison: read-only, with --json. */
+    /**
+     * How each declared command is run for the comparison: read-only, with
+     * --json, once per envelope shape it has (ai:orient: the brief and --full).
+     *
+     * @var array<string, list<array<string, bool>>>
+     */
     private const RUNS = [
-        'ai:make-it' => ['--with-framework' => true, '--json' => true],
-        'ai:state' => ['--with-framework' => true, '--json' => true],
-        'ai:verify:rules' => ['--json' => true],
+        'ai:make-it' => [['--with-framework' => true, '--json' => true]],
+        'ai:state' => [['--with-framework' => true, '--json' => true]],
+        'ai:verify:rules' => [['--json' => true]],
+        'ai:orient' => [['--json' => true], ['--json' => true, '--full' => true]],
+        'ai:review-graph:stats' => [['--json' => true]],
+        'ai:skills' => [['--json' => true]],
     ];
 
     private static ?Application $application = null;
@@ -97,20 +105,23 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         self::assertSame([], array_values(array_diff(array_keys(AiCommandContracts::all()), array_keys(self::RUNS))), 'every declared command has a run here');
 
         foreach (AiCommandContracts::all() as $name => $contract) {
-            $input = new ArrayInput(self::RUNS[$name]);
-            $input->setInteractive(false);
-            $output = new BufferedOutput();
-            $exit = self::application()->find($name)->run($input, $output);
-            $text = $output->fetch();
-            self::assertSame(0, $exit, $name . " exited {$exit}: " . $text);
-            $envelope = json_decode($text, true);
-            self::assertIsArray($envelope, $name . ' printed no JSON envelope: ' . $text);
+            foreach (self::RUNS[$name] as $options) {
+                $run = $name . ' ' . implode(' ', array_keys($options));
+                $input = new ArrayInput($options);
+                $input->setInteractive(false);
+                $output = new BufferedOutput();
+                $exit = self::application()->find($name)->run($input, $output);
+                $text = $output->fetch();
+                self::assertSame(0, $exit, $run . " exited {$exit}: " . $text);
+                $envelope = json_decode($text, true);
+                self::assertIsArray($envelope, $run . ' printed no JSON envelope: ' . $text);
 
-            $printed = array_keys($envelope);
-            $declared = array_keys($contract['outputs']);
-            $optional = $contract['optional'] ?? [];
-            self::assertSame([], array_values(array_diff($printed, $declared)), $name . ': printed but not declared');
-            self::assertSame([], array_values(array_diff($declared, $printed, $optional)), $name . ': declared but not printed');
+                $printed = array_keys($envelope);
+                $declared = array_keys($contract['outputs']);
+                $optional = $contract['optional'] ?? [];
+                self::assertSame([], array_values(array_diff($printed, $declared)), $run . ': printed but not declared');
+                self::assertSame([], array_values(array_diff($declared, $printed, $optional)), $run . ': declared but not printed');
+            }
         }
     }
 }
