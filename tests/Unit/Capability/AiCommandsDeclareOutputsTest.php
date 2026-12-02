@@ -25,7 +25,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
 {
     /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
     private const UNDECLARED = [
-        'ai', 'ai:agent', 'ai:ask', 'ai:audit', 'ai:backlog', 'ai:charter', 'ai:context', 'ai:decision',
+        'ai', 'ai:agent', 'ai:ask', 'ai:backlog', 'ai:context', 'ai:decision',
         'ai:epic', 'ai:evidence', 'ai:invoke', 'ai:observe', 'ai:plan',
         'ai:quality', 'ai:report', 'ai:review-graph:capabilities', 'ai:review-graph:context',
         'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
@@ -38,11 +38,14 @@ final class AiCommandsDeclareOutputsTest extends TestCase
 
     /**
      * How each declared command is run for the comparison: read-only, with
-     * --json, once per envelope shape it has (ai:orient: the brief and --full).
+     * --json, once per envelope shape it has (ai:orient: the brief and --full);
+     * a command with actions runs the one its declaration names.
      *
-     * @var array<string, list<array<string, bool>>>
+     * @var array<string, list<array<string, bool|string>>>
      */
     private const RUNS = [
+        'ai:audit' => [['action' => 'list']],
+        'ai:charter' => [['action' => 'show', '--json' => true]],
         'ai:make-it' => [['--with-framework' => true, '--json' => true]],
         'ai:state' => [['--with-framework' => true, '--json' => true]],
         'ai:verify:rules' => [['--json' => true]],
@@ -100,13 +103,40 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     }
 
     #[Test]
+    public function ai_orient_says_how_to_get_more_only_in_the_brief(): void
+    {
+        // `brief` is optional because --full has none; the review of dev#334
+        // asked that both directions be held, not only allowed.
+        self::assertArrayHasKey('brief', $this->envelope('ai:orient', ['--json' => true]));
+        $full = $this->envelope('ai:orient', ['--json' => true, '--full' => true]);
+        self::assertSame('semitexa.ai-orient/v1', $full['artifact'] ?? null, 'the full envelope was printed');
+        self::assertArrayNotHasKey('brief', $full);
+    }
+
+    /**
+     * @param array<string, bool|string> $options
+     * @return array<string, mixed>
+     */
+    private function envelope(string $name, array $options): array
+    {
+        $input = new ArrayInput($options);
+        $input->setInteractive(false);
+        $output = new BufferedOutput();
+        self::assertSame(0, self::application()->find($name)->run($input, $output));
+        $envelope = json_decode($output->fetch(), true);
+        self::assertIsArray($envelope);
+
+        return $envelope;
+    }
+
+    #[Test]
     public function a_declared_envelope_has_the_keys_a_real_run_prints(): void
     {
         self::assertSame([], array_values(array_diff(array_keys(AiCommandContracts::all()), array_keys(self::RUNS))), 'every declared command has a run here');
 
         foreach (AiCommandContracts::all() as $name => $contract) {
             foreach (self::RUNS[$name] as $options) {
-                $run = $name . ' ' . implode(' ', array_keys($options));
+                $run = $name . ' ' . implode(' ', array_map(static fn (string $k, bool|string $v): string => is_string($v) ? $v : $k, array_keys($options), $options));
                 $input = new ArrayInput($options);
                 $input->setInteractive(false);
                 $output = new BufferedOutput();
