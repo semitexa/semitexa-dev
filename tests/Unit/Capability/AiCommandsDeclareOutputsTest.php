@@ -161,6 +161,27 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         self::assertSame(1, $envelope['signals'], 'the one error in the log is one signal');
     }
 
+    #[Test]
+    public function ai_report_prints_the_whole_drafted_form_and_the_error_form(): void
+    {
+        // CodeRabbit, dev#343: with every form's own keys optional, a draft that
+        // lost its path still satisfied the comparison; and the error form
+        // (no repo, an error) was not declared. Both are held whole here. The
+        // published and sighting forms need a live tracker; they are not run.
+        $draft = array_diff_key(self::RUNS['ai:report'][0], [self::SCRATCH => true]);
+        [$exit, $text] = self::runIn(true, 'ai:report', $draft);
+        self::assertSame(0, $exit, $text);
+        $envelope = (array) json_decode($text, true);
+        self::assertSame(['artifact', 'status', 'reason', 'path', 'repo', 'search_url', 'new_issue_url'], array_keys($envelope), $text);
+        self::assertSame('drafted', $envelope['status']);
+        self::assertNotSame('', $envelope['path']);
+
+        [$exit, $text] = self::runIn(true, 'ai:report', ['--evidence' => 'too short'] + $draft);
+        self::assertSame(1, $exit, $text);
+        self::assertSame(['artifact', 'status', 'error'], array_keys((array) json_decode($text, true)), $text);
+        self::assertSame([], array_values(array_diff(['artifact', 'status', 'error'], array_keys(AiCommandContracts::all()['ai:report']['outputs']))), 'the error form is declared');
+    }
+
     /**
      * @param array<string, bool|string> $options
      * @return array<string, mixed>
