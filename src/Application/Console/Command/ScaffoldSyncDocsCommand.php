@@ -12,15 +12,14 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
 /**
- * Mirrors the project root's AI-guidance .md files into the scaffold package
- * (packages/semitexa-ultimate/), and the agent docs among them into
- * packages/semitexa-installer/scaffold/ as well, which ships them to projects
- * from step 7b of one source for bin/semitexa. Run this before tagging a new release of
- * semitexa/ultimate so new projects (made by the installer from its archive)
- * get the current guidance.
+ * Mirrors the project root's agent docs into packages/semitexa-installer/scaffold/,
+ * which ships them to projects (step 7d of one source for bin/semitexa: the
+ * installer only, ultimate's copies went in 7e), and README.md into the scaffold
+ * package (packages/semitexa-ultimate/). scaffold:sync runs it and then rebuilds
+ * the installer's manifest.
  *
  * Source of truth: project root.
- * Target: packages/semitexa-ultimate/.
+ * Targets: packages/semitexa-installer/scaffold/ (agent docs), packages/semitexa-ultimate/ (README.md).
  *
  * Ignored (divergent by design):
  *   - AI_NOTES.md        — per-project personal notes, never overwritten by the
@@ -33,12 +32,12 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  */
 #[AsCommand(
     name: 'scaffold:sync-docs',
-    description: 'Mirror root AI-guidance .md files into packages/semitexa-ultimate/ (run before releasing semitexa/ultimate).',
+    description: 'Mirror the root agent docs into packages/semitexa-installer/scaffold/ and README.md into packages/semitexa-ultimate/.',
 )]
 final class ScaffoldSyncDocsCommand extends BaseCommand
 {
     /**
-     * AI-guidance files mirrored root → ultimate. Must match byte-for-byte.
+     * Files mirrored from the root: the agent docs to the installer, README.md to ultimate. Must match byte-for-byte.
      *
      * Public because it is a fact about the project rather than an
      * implementation detail: ai:verify schedules its scaffold-drift check when
@@ -117,6 +116,10 @@ final class ScaffoldSyncDocsCommand extends BaseCommand
         }
 
         $scaffold = $root . '/' . self::SCAFFOLD_DIR;
+        // The agent docs' only target: without it they would be skipped and the run read as clean.
+        if (!is_dir($root . '/' . self::INSTALLER_SCAFFOLD_DIR)) {
+            return $this->fail($input, $output, 'Could not find ' . self::INSTALLER_SCAFFOLD_DIR . ', where the agent docs are mirrored.', $asJson);
+        }
 
         $synced      = [];
         $drift       = [];
@@ -190,22 +193,21 @@ final class ScaffoldSyncDocsCommand extends BaseCommand
     }
 
     /**
-     * Where one mirrored file goes, copy => how the report names it: ultimate
-     * always; the installer's scaffold too for an agent doc, from step 7b of one
-     * source for bin/semitexa, which ships the docs to projects. README.md is
-     * ultimate's own page and has no policy row in the installer.
+     * Where one mirrored file goes, copy => how the report names it. An agent
+     * doc goes to the installer's scaffold only: from step 7d of one source for
+     * bin/semitexa the installer is what ships the docs to projects (its image
+     * writes them into a new one, bin/semitexa update keeps them current), and
+     * ultimate's copies go in 7e. README.md is ultimate's own page, with no
+     * policy row in the installer: it goes to ultimate only.
      *
      * @return array<string, string>
      */
     private function targets(string $root, string $scaffold, string $relative): array
     {
-        $targets = [$scaffold . '/' . $relative => $relative];
-        $installer = $root . '/' . self::INSTALLER_SCAFFOLD_DIR;
-        if (in_array($relative, self::INSTALLER_FILES, true) && is_dir($installer)) {
-            $targets[$installer . '/' . $relative] = self::INSTALLER_SCAFFOLD_DIR . '/' . $relative;
+        if (!in_array($relative, self::INSTALLER_FILES, true)) {
+            return [$scaffold . '/' . $relative => $relative];
         }
-
-        return $targets;
+        return [$root . '/' . self::INSTALLER_SCAFFOLD_DIR . '/' . $relative => self::INSTALLER_SCAFFOLD_DIR . '/' . $relative];
     }
 
     private function resolveRoot(): ?string
