@@ -598,7 +598,9 @@ final class StructuralOutlierBudgetTest extends TestCase
         // not support is refused (the try/catch around the write), and the gate
         // judges the task as the update would write it. No new method.
         // 712 -> 713: scenarios are not edited in the call that closes a task (Fable's review).
-        'semitexa-dev/src/Application/Console/Command/AiWorkCommand.php' => [20, 713],
+        // 713 -> 655, 20 -> 18 methods: the options and their reads moved to
+        // AiWorkOptions (tk-ai-work-command-options-split), no behaviour moved.
+        'semitexa-dev/src/Application/Console/Command/AiWorkCommand.php' => [18, 655],
         // 933 -> 936 on 2026-10-07: lint:components joined the plan — one row
         // for the new component kind and one entry in each of the cross-file
         // and all-lints lists (the template row only grew a name). Data, not

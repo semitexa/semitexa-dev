@@ -16,14 +16,13 @@ use Semitexa\Dev\Application\Service\Ai\Presence\TaskClaim;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceEvent;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceEventKind;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceStore;
-use Semitexa\Dev\Application\Service\Ai\Work\AcceptanceClaims;
+use Semitexa\Dev\Application\Service\Ai\Work\AiWorkOptions;
 use Semitexa\Dev\Application\Service\Ai\Work\BacklogHygiene;
 use Semitexa\Dev\Application\Service\Ai\Work\BacklogScope;
 use Semitexa\Dev\Application\Service\Ai\Work\EpicStore;
 use Semitexa\Dev\Application\Service\Ai\Work\ResumeService;
 use Semitexa\Dev\Application\Service\Ai\Work\ResumeSnapshot;
 use Semitexa\Dev\Application\Service\Ai\Work\Task;
-use Semitexa\Dev\Application\Service\Ai\Work\TaskAcceptance;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskFiling;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskNextCommands;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskProofs;
@@ -32,7 +31,6 @@ use Semitexa\Dev\Application\Service\Ai\Work\TaskStore;
 use Semitexa\Dev\Application\Service\Ai\Work\WorkId;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
@@ -58,8 +56,6 @@ final class AiWorkCommand extends BaseCommand
     private const ACTION_UPDATE = 'update';
     private const ACTION_NOTE   = 'note';
     private const ACTION_RESUME = 'resume';
-
-    private const ALLOWED_RISK = ['low', 'medium', 'high'];
 
     #[InjectAsReadonly]
     protected TaskStore $taskStore;
@@ -87,29 +83,8 @@ final class AiWorkCommand extends BaseCommand
     protected function configure(): void
     {
         $this
-            ->addArgument('action', InputArgument::REQUIRED, 'start | list | show | update | note | resume')
-            ->addOption('id', null, InputOption::VALUE_REQUIRED, 'Task id (a-z, 0-9, -, _)')
-            ->addOption('epic', null, InputOption::VALUE_REQUIRED, 'Epic id (required on start; on update, re-parents the task)')
-            ->addOption('title', null, InputOption::VALUE_REQUIRED, 'Task title')
-            ->addOption('recipe', null, InputOption::VALUE_REQUIRED, 'Recipe id (see ai:task)')
-            ->addOption('risk', null, InputOption::VALUE_REQUIRED, 'Risk: ' . implode('|', self::ALLOWED_RISK))
-            ->addOption('phase', null, InputOption::VALUE_REQUIRED, 'work | right | fast. Filed under right or fast, or under a bug recipe, it counts at once; other new work is an idea until ai:work:approve. In the stabilization mode (an active ai:decision ' . Stabilization::ID_PREFIX . '*) only a --blocker with --evidence counts at once')
-            ->addOption('blocker', null, InputOption::VALUE_REQUIRED, 'The failed release criterion a finding is (start): ' . implode('|', TaskFiling::BLOCKERS) . '; needs --evidence')
-            ->addOption('evidence', null, InputOption::VALUE_REQUIRED, 'The proof of a finding (start): "<command> => <its output>"; kept on the task\'s trace, and in its approval when it is a blocker')
-            ->addOption('status', null, InputOption::VALUE_REQUIRED, 'Status: ' . implode('|', TaskStatus::all()) . ' (list accepts a comma list)')
-            ->addOption('scope', null, InputOption::VALUE_REQUIRED, 'List filter: ' . implode('|', BacklogScope::all()) . ' (default: active)')
-            ->addOption('take-over', null, InputOption::VALUE_NONE, 'Take an in_progress task another live agent holds (update)')
-            ->addOption('context-ref', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Path or symbol the task is anchored to (repeatable)')
-            ->addOption('spec', null, InputOption::VALUE_REQUIRED, 'What done means, apart from the next step (start sets it, update replaces it, --spec="" takes it away; --next-step never touches it). The owner approves this text: once it changes, the task is flagged spec_changed_since_approval until ai:work:approve is run again')
-            ->addOption('accept', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'An acceptance scenario, "when <trigger> -> then <outcome>" (repeatable; numbered from 1 in the order given). The owner approves them with the spec. On update the ones given replace the list; a lone blank one clears it')
-            ->addOption('proves', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Closing a task that has scenarios: <n>=<test target that passed in its ai:verify run, e.g. phpunit:SomeTest>, for each scenario (repeatable)')
-            ->addOption('unproved', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Closing a task that has scenarios: <n>=<why no test can answer it, 20 characters or more>, for a scenario that has no --proves (repeatable)')
-            ->addOption('next-step', null, InputOption::VALUE_REQUIRED, 'One-line next step for the resuming agent')
-            ->addOption('note', null, InputOption::VALUE_REQUIRED, 'Free-form note (appended to the linked trace)')
-            ->addOption('no-proof-because', null, InputOption::VALUE_REQUIRED, 'Close a task no test can prove, with the reason: at least 20 characters, only with update --status=done, refused after a failing ai:verify run; kept on the task')
-            ->addOption('tail', null, InputOption::VALUE_REQUIRED, 'How many trailing trace events to surface on resume (default 5)')
-            ->addOption('trace', null, InputOption::VALUE_REQUIRED, 'Trace id for this task (defaults to the task id on start)')
-            ->addOption('json', null, InputOption::VALUE_NONE, 'Emit a single JSON envelope instead of NDJSON');
+            ->addArgument('action', InputArgument::REQUIRED, 'start | list | show | update | note | resume');
+        AiWorkOptions::define($this);
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -164,11 +139,11 @@ final class AiWorkCommand extends BaseCommand
         }
 
         $traceId = (string) ($input->getOption('trace') ?? $id);
-        $blocker = $this->optionalString($input, 'blocker');
-        $evidence = $this->optionalString($input, 'evidence');
+        $blocker = AiWorkOptions::optional($input, 'blocker');
+        $evidence = AiWorkOptions::optional($input, 'evidence');
         try {
             WorkId::assertValid($traceId, 'trace id');
-            $phase = TaskFiling::phaseOf(TaskFiling::parsePhase($this->optionalString($input, 'phase')), $recipe);
+            $phase = TaskFiling::phaseOf(TaskFiling::parsePhase(AiWorkOptions::optional($input, 'phase')), $recipe);
             // The mode is read only when the answer turns on it; decisions that do not read refuse the filing.
             $stabilization = TaskFiling::countsByRule($phase, $recipe) && Stabilization::isOn($this->decisionStore);
             ($refused = TaskFiling::refusal($recipe, $stabilization, $blocker, $evidence)) === null || throw new \InvalidArgumentException($refused);
@@ -178,7 +153,7 @@ final class AiWorkCommand extends BaseCommand
         $this->traceStore->openOrCreate($traceId, topic: $title, recipe: $recipe !== '' ? $recipe : null);
 
         $now = date('c');
-        $refs = $this->contextRefs($input);
+        $refs = AiWorkOptions::contextRefs($input);
         $task = new Task(
             id:           $id,
             epicId:       $epicId,
@@ -187,14 +162,14 @@ final class AiWorkCommand extends BaseCommand
             recipe:       $recipe,
             risk:         $risk,
             contextRefs:  $refs,
-            nextStep:     $this->optionalString($input, 'next-step'),
+            nextStep:     AiWorkOptions::optional($input, 'next-step'),
             traceId:      $traceId,
             createdAt:    $now,
             updatedAt:    $now,
             approval:     TaskFiling::approvalOnFiling($phase, $recipe, $now, $stabilization, $blocker, $evidence),
             phase:        $phase,
-            spec:         $this->optionalString($input, 'spec'),
-            accept:       TaskAcceptance::normalise(AcceptanceClaims::strings($input->getOption('accept'))),
+            spec:         AiWorkOptions::optional($input, 'spec'),
+            accept:       AiWorkOptions::acceptOnStart($input),
         );
         $this->taskStore->save($task);
 
@@ -322,9 +297,9 @@ final class AiWorkCommand extends BaseCommand
             }
         }
 
-        $title = $this->optionalString($input, 'title');
-        $recipe = $this->optionalString($input, 'recipe');
-        $riskRaw = $this->optionalString($input, 'risk');
+        $title = AiWorkOptions::optional($input, 'title');
+        $recipe = AiWorkOptions::optional($input, 'recipe');
+        $riskRaw = AiWorkOptions::optional($input, 'risk');
         $risk = null;
         if ($riskRaw !== null) {
             $risk = $this->normaliseRisk($riskRaw, $output, $jsonMode);
@@ -333,16 +308,16 @@ final class AiWorkCommand extends BaseCommand
             }
         }
         try {
-            $phase = TaskFiling::parsePhase($this->optionalString($input, 'phase'));
+            $phase = TaskFiling::parsePhase(AiWorkOptions::optional($input, 'phase'));
             $stabilization = ($recipe !== null || $phase !== null) && Stabilization::isOn($this->decisionStore);
             ($refused = TaskFiling::refusalOfEdit($task, $recipe, $stabilization)) === null || throw new \InvalidArgumentException($refused);
         } catch (\InvalidArgumentException|\RuntimeException $e) {
             return $this->error($output, $e->getMessage(), $jsonMode);
         }
-        $nextStep = $this->optionalString($input, 'next-step');
-        $spec = is_string($given = $input->getOption('spec')) ? (trim($given) === '' ? '' : $given) : null; // '' takes the spec away; null is an omitted option
-        $accept = ($given = AcceptanceClaims::strings($input->getOption('accept'))) === [] ? null : TaskAcceptance::normalise($given); // [] clears them; null is an omitted option
-        $refsOpt = ($refs = $this->contextRefs($input)) === [] ? null : $refs;
+        $nextStep = AiWorkOptions::optional($input, 'next-step');
+        $spec = AiWorkOptions::specEdit($input);
+        $accept = AiWorkOptions::acceptEdit($input);
+        $refsOpt = ($refs = AiWorkOptions::contextRefs($input)) === [] ? null : $refs;
 
         // Re-parenting. Epic membership is derived from the task, so a move is
         // one field — and without this it was one field edited in the JSON by
@@ -351,7 +326,7 @@ final class AiWorkCommand extends BaseCommand
         // BacklogHygiene already reports, and creating one here is worse than
         // refusing: the task disappears from every listing that starts at an
         // epic.
-        $epicId = $this->optionalString($input, 'epic');
+        $epicId = AiWorkOptions::optional($input, 'epic');
         if ($epicId !== null) {
             try {
                 WorkId::assertValid($epicId, 'epic id');
@@ -368,7 +343,7 @@ final class AiWorkCommand extends BaseCommand
         $movedFrom = $epicId === null ? null : $task->epicId;
 
         try {
-            $claims = AcceptanceClaims::parse(AcceptanceClaims::strings($input->getOption('proves')), AcceptanceClaims::strings($input->getOption('unproved')));
+            $claims = AiWorkOptions::claims($input);
             $claims->isEmpty() || $status === TaskStatus::DONE || throw new \InvalidArgumentException('--proves and --unproved answer the scenarios when a task is closed: use them with --status=done');
             $accept === null || $status !== TaskStatus::DONE || throw new \InvalidArgumentException('scenarios are not edited in the call that closes a task: change them first with --accept (the owner approves them), then close');
         } catch (\InvalidArgumentException $e) {
@@ -380,14 +355,14 @@ final class AiWorkCommand extends BaseCommand
         // so closing a task WITH its reasoning changed the status, printed the
         // task as updated, exited 0 and threw the reasoning away. Eighteen
         // closures in one session were recorded that way and kept none of it.
-        $note = $this->optionalString($input, 'note');
+        $note = AiWorkOptions::optional($input, 'note');
 
         if ($title === null && $recipe === null && $risk === null && $status === null
             && $nextStep === null && $spec === null && $accept === null && $refsOpt === null && $note === null && $epicId === null && $phase === null) {
             return $this->error($output, 'update requires at least one of --title, --recipe, --risk, --status, --phase, --spec, --accept, --next-step, --context-ref, --note, --epic', $jsonMode);
         }
 
-        $because = TaskProofs::because($reasonGiven = $this->optionalString($input, 'no-proof-because'));
+        $because = TaskProofs::because($reasonGiven = AiWorkOptions::optional($input, 'no-proof-because'));
         // The gate judges the task as this update would write it: a spec or scenarios edited in the same call are what is asked about.
         if (($refused = TaskProofs::refusalOfReason($reasonGiven, $status) ?? (new TaskProofs(ProjectRoot::get()))->refusalToClose($task->with(spec: $spec, accept: $accept), $status, $because, $recipe, $claims) ?? TaskClaim::claim(ProjectRoot::get(), $id, $status, (bool) $input->getOption('take-over'))) !== null) {
             return $this->error($output, $refused, $jsonMode, TaskNextCommands::afterRefusal($task, $refused));
@@ -466,8 +441,8 @@ final class AiWorkCommand extends BaseCommand
             return $this->error($output, $e->getMessage(), $jsonMode);
         }
 
-        $note = $this->optionalString($input, 'note');
-        $nextStep = $this->optionalString($input, 'next-step');
+        $note = AiWorkOptions::optional($input, 'note');
+        $nextStep = AiWorkOptions::optional($input, 'next-step');
         if ($note === null && $nextStep === null) {
             return $this->error($output, 'note requires --note and/or --next-step', $jsonMode);
         }
@@ -636,51 +611,18 @@ final class AiWorkCommand extends BaseCommand
         }
         return $id;
     }
-
     private function normaliseRisk(string $value, OutputInterface $output, bool $jsonMode): ?string
     {
         $lower = strtolower(trim($value));
-        if (!in_array($lower, self::ALLOWED_RISK, true)) {
+        if (!in_array($lower, AiWorkOptions::ALLOWED_RISK, true)) {
             $this->error(
                 $output,
-                "invalid risk '{$value}': expected one of " . implode(', ', self::ALLOWED_RISK),
+                "invalid risk '{$value}': expected one of " . implode(', ', AiWorkOptions::ALLOWED_RISK),
                 $jsonMode,
             );
             return null;
         }
         return $lower;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function contextRefs(InputInterface $input): array
-    {
-        $raw = $input->getOption('context-ref');
-        if (!is_array($raw)) {
-            return [];
-        }
-        $out = [];
-        foreach ($raw as $ref) {
-            $trimmed = trim((string) $ref);
-            if ($trimmed !== '') {
-                $out[] = $trimmed;
-            }
-        }
-        return $out;
-    }
-
-    private function optionalString(InputInterface $input, string $name): ?string
-    {
-        if (!$input->hasOption($name)) {
-            return null;
-        }
-        $value = $input->getOption($name);
-        if ($value === null) {
-            return null;
-        }
-        $value = (string) $value;
-        return $value === '' ? null : $value;
     }
 
     private function truncate(string $value, int $max): string
