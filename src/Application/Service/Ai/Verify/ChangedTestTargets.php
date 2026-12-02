@@ -40,7 +40,16 @@ final class ChangedTestTargets
     {
         $planned = $phpunitTargets[$className] ?? null;
         if ($planned !== null && $planned->filePath !== null && $planned->filePath !== $file->path) {
-            $phpunitTargets[$file->path] ??= self::target("phpunit:{$file->path}", self::REASON, [$file->path], $file->path, $className);
+            // found() may have planned this path already, for the class beside
+            // it: the changed test joins its triggers, so it counts as read.
+            $existing = $phpunitTargets[$file->path] ?? null;
+            $phpunitTargets[$file->path] = self::target(
+                $existing !== null ? $existing->id : "phpunit:{$file->path}",
+                $existing !== null ? $existing->reason : self::REASON,
+                array_values(array_unique([...($existing !== null ? $existing->triggeredBy : []), $file->path])),
+                $file->path,
+                $className,
+            );
 
             return $phpunitTargets;
         }

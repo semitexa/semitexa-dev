@@ -117,6 +117,26 @@ final class ReferencingTestsTest extends TestCase
         }
     }
 
+    public function test_a_changed_same_named_test_joins_the_path_target_its_class_already_planned(): void
+    {
+        $this->command();
+        $this->write('packages/semitexa-foo/tests/Integration/FindingsCommandTest.php', "<?php\n\nfinal class FindingsCommandTest\n{\n}\n");
+        $unit = 'packages/semitexa-foo/tests/Unit/FindingsCommandTest.php';
+        $this->write($unit, "<?php\n\nfinal class FindingsCommandTest\n{\n}\n");
+
+        // Sorted, the class comes first: found() plans the Unit file by its path, then the changed Unit test arrives.
+        $plan = (new VerificationPlanner($this->root))->plan([new ChangedFile(self::COMMAND, ChangedFile::KIND_COMMAND), new ChangedFile($unit, ChangedFile::KIND_TEST)], VerificationPlan::SCOPE_STANDARD);
+        $byId = [];
+        foreach ($plan->targets as $target) {
+            if ($target->type === VerificationTarget::TYPE_PHPUNIT) {
+                $byId[$target->id] = $target->triggeredBy;
+            }
+        }
+
+        self::assertSame([self::COMMAND, $unit], $byId['phpunit:' . $unit] ?? null, 'the changed test is named by the target that runs it');
+        self::assertSame([self::COMMAND], $byId['phpunit:FindingsCommandTest'] ?? null);
+    }
+
     public function test_a_short_name_alone_a_longer_name_and_another_package_do_not_select_a_test(): void
     {
         $this->command();
