@@ -30,7 +30,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     private const UNDECLARED = [
         'ai', 'ai:ask',
         'ai:observe',
-        'ai:report', 'ai:review-graph:capabilities', 'ai:review-graph:context',
+        'ai:review-graph:capabilities', 'ai:review-graph:context',
         'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
         'ai:review-graph:flow-trace', 'ai:review-graph:generate', 'ai:review-graph:impact',
         'ai:review-graph:intelligence', 'ai:review-graph:module', 'ai:review-graph:query',
@@ -61,6 +61,8 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:invoke' => [['--handler' => ContractProbeHandler::class, '--preview' => true, '--json' => true]],
         // Both shapes: a project with no log (the note alone), and one whose log holds an error.
         'ai:work:intake' => [['--json' => true, self::SCRATCH => true], ['--json' => true, self::SCRATCH => true, self::LOG => true]],
+        // --draft: written to the scratch root, never sent.
+        'ai:report' => [['--title' => 'Contract probe', '--summary' => 'A probe of the declared envelope, never filed anywhere.', '--evidence' => 'bin/semitexa ai:report --draft => drafted', '--workaround' => 'none, a probe', '--draft' => true, '--json' => true, self::SCRATCH => true]],
         'ai:charter' => [['action' => 'show', '--json' => true]],
         'ai:decision' => [['action' => 'list', '--json' => true]],
         'ai:agent' => [['action' => 'list', '--json' => true]],
@@ -157,6 +159,27 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         $envelope = (array) json_decode($text, true);
         self::assertSame(array_values(array_diff($declared, ['note'])), array_keys($envelope), $text);
         self::assertSame(1, $envelope['signals'], 'the one error in the log is one signal');
+    }
+
+    #[Test]
+    public function ai_report_prints_the_whole_drafted_form_and_the_error_form(): void
+    {
+        // CodeRabbit, dev#343: with every form's own keys optional, a draft that
+        // lost its path still satisfied the comparison; and the error form
+        // (no repo, an error) was not declared. Both are held whole here. The
+        // published and sighting forms need a live tracker; they are not run.
+        $draft = array_diff_key(self::RUNS['ai:report'][0], [self::SCRATCH => true]);
+        [$exit, $text] = self::runIn(true, 'ai:report', $draft);
+        self::assertSame(0, $exit, $text);
+        $envelope = (array) json_decode($text, true);
+        self::assertSame(['artifact', 'status', 'reason', 'path', 'repo', 'search_url', 'new_issue_url'], array_keys($envelope), $text);
+        self::assertSame('drafted', $envelope['status']);
+        self::assertNotSame('', $envelope['path']);
+
+        [$exit, $text] = self::runIn(true, 'ai:report', ['--evidence' => 'too short'] + $draft);
+        self::assertSame(1, $exit, $text);
+        self::assertSame(['artifact', 'status', 'error'], array_keys((array) json_decode($text, true)), $text);
+        self::assertSame([], array_values(array_diff(['artifact', 'status', 'error'], array_keys(AiCommandContracts::all()['ai:report']['outputs']))), 'the error form is declared');
     }
 
     /**
