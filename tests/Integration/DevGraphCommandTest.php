@@ -140,6 +140,19 @@ class DevGraphCommandTest extends TestCase
         $this->assertStringContainsString('--name=<command>', $data['detail']);
     }
 
+    public function test_the_text_list_points_to_name_for_a_commands_inputs(): void
+    {
+        // CodeRabbit, dev#339: the footer still said --json adds the inputs.
+        $app = new Application();
+        $app->add(new DevGraphCapabilitiesCommand());
+        $tester = new CommandTester($app->find('dev:graph:capabilities'));
+
+        $this->assertSame(0, $tester->execute([]));
+        $text = preg_replace('/\s+/', ' ', $tester->getDisplay());
+        $this->assertStringContainsString('`--name=<command> --json` gives its inputs, outputs', $text);
+        $this->assertStringNotContainsString('`--json` adds inputs', $text);
+    }
+
     public function test_name_gives_one_command_in_full(): void
     {
         $data = $this->capabilities(['--json' => true, '--name' => 'dev:graph:capabilities']);

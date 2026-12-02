@@ -100,8 +100,8 @@ final class DevGraphCapabilitiesCommand extends BaseCommand
         // Grouped and compact. The list used to be eighteen hand-written
         // entries and printing each in full was reasonable; it is a hundred and
         // seventy-three derived ones now, and a wall of sections with empty
-        // «Use when:» lines is less readable than no list at all. Inputs and
-        // guidance are in --json, which is what an agent reads anyway.
+        // «Use when:» lines is less readable than no list at all. When to use
+        // each is in --json, one command's inputs in --name=<command> --json.
         $byKind = [];
         foreach ($capabilities as $cap) {
             $byKind[$cap->kind][] = $cap;
@@ -120,7 +120,7 @@ final class DevGraphCapabilitiesCommand extends BaseCommand
         }
 
         $io->text(sprintf(
-            '%d command(s); %d carry written guidance. `--json` adds inputs, outputs and when NOT to use each.',
+            '%d command(s); %d carry written guidance. `--json` lists when to use each; `--name=<command> --json` gives its inputs, outputs and when NOT to use it.',
             count($capabilities),
             $guided,
         ));
