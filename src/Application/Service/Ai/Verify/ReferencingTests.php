@@ -49,17 +49,35 @@ final class ReferencingTests
         [$fullName, $shortName] = $class;
         // An optional leading backslash makes it a fully qualified reference; a match inside a longer namespace or name does not count.
         $pattern = '~(?<![\w\\\\])\\\\?' . preg_quote($fullName, '~') . '(?![\w\\\\])~';
-        // `use Ns\{A, B};`: the namespace, then the class among the names of the group.
-        $namespace = substr($fullName, 0, -strlen($shortName));
-        $grouped = $namespace === '' ? null : '~\buse\s+\\\\?' . preg_quote($namespace, '~') . '\{[^}]*(?<![\w\\\\])' . preg_quote($shortName, '~') . '(?![\w\\\\])[^}]*\}~';
         $found = [];
         foreach ($this->sourcesIn(self::testRootOf($changedRelPath)) as $relPath => $source) {
-            if (str_contains($source, $shortName) && (preg_match($pattern, $source) === 1 || ($grouped !== null && preg_match($grouped, $source) === 1))) {
+            if (str_contains($source, $shortName) && (preg_match($pattern, $source) === 1 || self::inGroupedImport($source, $fullName))) {
                 $found[basename($relPath, '.php')] = $relPath;
             }
         }
 
         return $found;
+    }
+
+    /**
+     * `use Ns\{A, Sub\B as C};`: the prefix before the braces joined to a member is the full name. The prefix need not be the
+     * whole namespace of the class, so `use Acme\Foo\{Console\FindingsCommand}` names `Acme\Foo\Console\FindingsCommand`.
+     */
+    private static function inGroupedImport(string $source, string $fullName): bool
+    {
+        if (preg_match_all('/\buse\s+\\\\?([\w\\\\]+)\\\\\{([^}]*)\}/', $source, $groups, PREG_SET_ORDER) < 1) {
+            return false;
+        }
+        foreach ($groups as $group) {
+            foreach (explode(',', $group[2]) as $member) {
+                $name = trim((string) preg_replace('/\s+as\s+\w+\s*\z/i', '', trim($member)));
+                if ($name !== '' && $group[1] . '\\' . $name === $fullName) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /** `packages/<name>/tests` for a file of a package, `tests` for any other. */

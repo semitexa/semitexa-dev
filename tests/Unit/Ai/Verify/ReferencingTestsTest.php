@@ -151,11 +151,17 @@ final class ReferencingTestsTest extends TestCase
         $this->write('packages/semitexa-foo/tests/Unit/OtherGroupTest.php', $grouped('OtherGroupTest', 'Other, Another'));
         $this->write('packages/semitexa-foo/tests/Unit/LongerGroupTest.php', $grouped('LongerGroupTest', 'Other, FindingsCommandHelper'));
         $this->write('packages/semitexa-foo/tests/Unit/OtherNamespaceTest.php', "<?php\n\nuse Acme\\Bar\\{FindingsCommand};\n\nfinal class OtherNamespaceTest\n{\n}\n");
+        // Round two of the review: the group prefix need not be the whole namespace, and a member may be aliased.
+        $this->write('packages/semitexa-foo/tests/Unit/QualifiedGroupTest.php', "<?php\n\nuse Acme\\Foo\\{Console\\FindingsCommand, Other};\n\nfinal class QualifiedGroupTest\n{\n}\n");
+        $this->write('packages/semitexa-foo/tests/Unit/AliasedGroupTest.php', "<?php\n\nuse Acme\\Foo\\{Other, Console\\FindingsCommand as Cmd};\n\nfinal class AliasedGroupTest\n{\n}\n");
+        $this->write('packages/semitexa-foo/tests/Unit/QualifiedLongerTest.php', "<?php\n\nuse Acme\\Foo\\{Console\\FindingsCommandHelper};\n\nfinal class QualifiedLongerTest\n{\n}\n");
+        $this->write('packages/semitexa-foo/tests/Unit/QualifiedElsewhereTest.php', "<?php\n\nuse Acme\\Bar\\{Console\\FindingsCommand};\n\nfinal class QualifiedElsewhereTest\n{\n}\n");
+        $this->write('packages/semitexa-foo/tests/Unit/FunctionGroupTest.php', "<?php\n\nuse function Acme\\Foo\\Console\\{FindingsCommand};\n\nfinal class FunctionGroupTest\n{\n}\n");
 
         $found = array_keys((new ReferencingTests($this->root))->of(self::COMMAND));
         sort($found);
 
-        self::assertSame(['GroupedTest', 'OnlyThisTest'], $found);
+        self::assertSame(['AliasedGroupTest', 'GroupedTest', 'OnlyThisTest', 'QualifiedGroupTest'], $found);
     }
 
     /** Review of semitexa-dev#330: a file may declare its namespace with braces. */
