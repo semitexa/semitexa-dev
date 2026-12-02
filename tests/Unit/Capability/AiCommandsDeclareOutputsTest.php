@@ -7,6 +7,7 @@ namespace Semitexa\Dev\Tests\Unit\Capability;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Core\Console\Application;
+use Semitexa\Core\Support\ProjectRoot;
 use Semitexa\Dev\Application\Service\Capability\AiCommandContracts;
 use Semitexa\Dev\Application\Service\Capability\RuntimeCommandCatalog;
 use Symfony\Component\Console\Input\ArrayInput;
@@ -25,25 +26,31 @@ final class AiCommandsDeclareOutputsTest extends TestCase
 {
     /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
     private const UNDECLARED = [
-        'ai', 'ai:ask', 'ai:backlog', 'ai:context',
-        'ai:evidence', 'ai:invoke', 'ai:observe', 'ai:plan',
+        'ai', 'ai:ask', 'ai:backlog',
+        'ai:invoke', 'ai:observe',
         'ai:report', 'ai:review-graph:capabilities', 'ai:review-graph:context',
         'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
         'ai:review-graph:flow-trace', 'ai:review-graph:generate', 'ai:review-graph:impact',
         'ai:review-graph:intelligence', 'ai:review-graph:module', 'ai:review-graph:query',
         'ai:review-graph:show', 'ai:review-graph:ui-flow', 'ai:review-graph:watch',
-        'ai:task', 'ai:trace', 'ai:verify', 'ai:verify:covers', 'ai:verify:receipt',
+        'ai:trace', 'ai:verify', 'ai:verify:covers', 'ai:verify:receipt',
         'ai:work:approve', 'ai:work:intake',
     ];
 
     /**
      * How each declared command is run for the comparison: read-only, with
      * --json, once per envelope shape it has (ai:orient: the brief and --full);
-     * a command with actions runs the one its declaration names.
+     * a command with actions runs the one its declaration names. A run marked
+     * self::SCRATCH goes in an empty project root of its own: the command
+     * writes as it reads (the evidence inbox, the active trace).
      *
      * @var array<string, list<array<string, bool|string>>>
      */
     private const RUNS = [
+        'ai:evidence' => [['action' => 'list', '--json' => true, self::SCRATCH => true]],
+        'ai:task' => [['description' => 'add a page that lists orders', '--json' => true, self::SCRATCH => true]],
+        'ai:context' => [['recipe' => 'add_html_page', '--json' => true, self::SCRATCH => true]],
+        'ai:plan' => [['recipe' => 'add_html_page', '--json' => true, self::SCRATCH => true]],
         'ai:audit' => [['action' => 'list']],
         'ai:charter' => [['action' => 'show', '--json' => true]],
         'ai:decision' => [['action' => 'list', '--json' => true]],
@@ -58,6 +65,8 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:review-graph:stats' => [['--json' => true]],
         'ai:skills' => [['--json' => true]],
     ];
+
+    private const SCRATCH = '@scratch-root';
 
     private static ?Application $application = null;
 
@@ -142,11 +151,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         foreach (AiCommandContracts::all() as $name => $contract) {
             foreach (self::RUNS[$name] as $options) {
                 $run = $name . ' ' . implode(' ', array_map(static fn (string $k, bool|string $v): string => is_string($v) ? $v : $k, array_keys($options), $options));
-                $input = new ArrayInput($options);
-                $input->setInteractive(false);
-                $output = new BufferedOutput();
-                $exit = self::application()->find($name)->run($input, $output);
-                $text = $output->fetch();
+                [$exit, $text] = self::runIn(isset($options[self::SCRATCH]), $name, array_diff_key($options, [self::SCRATCH => true]));
                 self::assertSame(0, $exit, $run . " exited {$exit}: " . $text);
                 $envelope = json_decode($text, true);
                 self::assertIsArray($envelope, $run . ' printed no JSON envelope: ' . $text);
@@ -158,5 +163,49 @@ final class AiCommandsDeclareOutputsTest extends TestCase
                 self::assertSame([], array_values(array_diff($declared, $printed, $optional)), $run . ': declared but not printed');
             }
         }
+    }
+
+    /**
+     * @param array<string, bool|string> $options
+     * @return array{int, string}
+     */
+    private static function runIn(bool $scratch, string $name, array $options): array
+    {
+        $cwd = (string) getcwd();
+        $root = null;
+        if ($scratch) {
+            $root = sys_get_temp_dir() . '/semitexa-ai-contract-' . bin2hex(random_bytes(4));
+            mkdir($root . '/src/modules', 0755, true);
+            file_put_contents($root . '/composer.json', '{}');
+            chdir($root);
+            ProjectRoot::reset();
+        }
+        try {
+            $input = new ArrayInput($options);
+            $input->setInteractive(false);
+            $output = new BufferedOutput();
+            $exit = self::application()->find($name)->run($input, $output);
+
+            return [$exit, $output->fetch()];
+        } finally {
+            if ($root !== null) {
+                chdir($cwd);
+                ProjectRoot::reset();
+                self::remove($root);
+            }
+        }
+    }
+
+    private static function remove(string $path): void
+    {
+        if (is_dir($path) && !is_link($path)) {
+            foreach (array_diff((array) scandir($path), ['.', '..']) as $entry) {
+                self::remove($path . '/' . $entry);
+            }
+            rmdir($path);
+
+            return;
+        }
+        @unlink($path);
     }
 }
