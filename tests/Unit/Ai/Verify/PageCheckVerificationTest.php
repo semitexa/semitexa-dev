@@ -6,6 +6,7 @@ namespace Semitexa\Dev\Tests\Unit\Ai\Verify;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Semitexa\Core\Attribute\TransportType;
 use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFile;
 use Semitexa\Dev\Application\Service\Ai\Verify\PageCheckResult;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerifyReportSerializer;
@@ -81,6 +82,12 @@ final class PageCheckVerificationTest extends TestCase
         }
         self::assertFalse(PageRoutes::isPage(['accessType' => 'protected'] + $page));
         self::assertFalse(PageRoutes::isPage(['methods' => ['POST']] + $page));
+        self::assertTrue(PageRoutes::isPage($page + ['transport' => 'http']), 'plain HTTP is a page');
+        self::assertTrue(PageRoutes::isPage($page + ['transport' => TransportType::Http]), 'plain HTTP, as the enum');
+        foreach (['sse', 'stream', TransportType::Sse, TransportType::Stream] as $transport) {
+            self::assertFalse(PageRoutes::isPage($page + ['transport' => $transport]), 'a route that streams is no page: ' . (is_string($transport) ? $transport : $transport->value));
+            self::assertFalse(PageRoutes::isPage($page + ['transport' => $transport, 'produces' => ['text/html']]), 'even when it says it produces html');
+        }
     }
 
     /**
