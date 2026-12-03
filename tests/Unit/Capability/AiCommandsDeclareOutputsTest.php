@@ -29,7 +29,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
     private const UNDECLARED = [
         'ai', 'ai:ask',
-        'ai:review-graph:capabilities', 'ai:review-graph:context',
+        'ai:review-graph:context',
         'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
         'ai:review-graph:flow-trace', 'ai:review-graph:generate', 'ai:review-graph:impact',
         'ai:review-graph:intelligence', 'ai:review-graph:module', 'ai:review-graph:query',
@@ -52,6 +52,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:context' => [['recipe' => 'add_html_page', '--json' => true, self::SCRATCH => true]],
         'ai:plan' => [['recipe' => 'add_html_page', '--json' => true, self::SCRATCH => true]],
         'ai:audit' => [['action' => 'list']],
+        'ai:review-graph:capabilities' => [['--json' => true]],
         'ai:backlog' => [['action' => 'stats', '--json' => true]],
         'ai:trace' => [['action' => 'list', '--json' => true]],
         'ai:verify:covers' => [['--json' => true]],
