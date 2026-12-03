@@ -8,13 +8,13 @@ use Semitexa\Dev\Application\Service\Ai\Verify\Structure\DetectedModule;
 use Semitexa\Dev\Application\Service\Ai\Verify\Structure\ModuleStructureSpec;
 use Semitexa\Dev\Application\Service\Ai\Verify\Structure\ModuleStructureValidator;
 use Semitexa\Dev\Application\Service\Ai\Verify\Structure\ModuleStructureViolation;
-use Semitexa\Dev\Application\Service\Ai\Verify\Structure\ScheduledJobPlacement;
+use Semitexa\Dev\Application\Service\Ai\Verify\Structure\DeclarationPlacement;
 
 /**
  * One module against the structure spec, as a `module_structure` result.
  *
- * The allowlist walk ({@see ModuleStructureValidator}) and the scheduled-job
- * placement ({@see ScheduledJobPlacement}), which is told what the verified
+ * The allowlist walk ({@see ModuleStructureValidator}) and the placement of
+ * each discovered role ({@see DeclarationPlacement}: jobs, forms), told what the verified
  * change adds: a rule that only warns about files that already exist fails on
  * a new one. An error fails the run and rides in the diagnostics; a warning
  * never does and rides in the result's warnings, beside them and not among
@@ -31,11 +31,21 @@ final class ModuleStructureCheck
         $added = $target->commandInput[VerificationTarget::INPUT_ADDED_FILES] ?? [];
         $violations = [
             ...(new ModuleStructureValidator($this->projectRoot, $spec))->validate($module),
-            ...(new ScheduledJobPlacement($this->projectRoot))->violations(
-                $module,
-                is_array($added) ? array_values(array_filter($added, 'is_string')) : [],
-            ),
         ];
+        $addedFiles = is_array($added) ? array_values(array_filter($added, 'is_string')) : [];
+        $unreadable = [];
+        foreach (DeclarationPlacement::all($this->projectRoot) as $placement) {
+            foreach ($placement->violations($module, $addedFiles) as $violation) {
+                // A file no role could read is reported once, by the first role.
+                if ($violation->expected === DeclarationPlacement::READABLE) {
+                    if (isset($unreadable[$violation->path])) {
+                        continue;
+                    }
+                    $unreadable[$violation->path] = true;
+                }
+                $violations[] = $violation;
+            }
+        }
 
         $errors   = array_values(array_filter($violations, static fn (ModuleStructureViolation $v): bool => $v->isError()));
         $warnings = array_values(array_filter($violations, static fn (ModuleStructureViolation $v): bool => !$v->isError()));

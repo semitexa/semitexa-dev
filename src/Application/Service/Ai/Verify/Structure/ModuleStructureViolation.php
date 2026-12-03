@@ -26,6 +26,8 @@ final readonly class ModuleStructureViolation
     public const CODE_COMMAND_WRONG_LOCATION       = 'module_structure.command_wrong_location';
     /** A scheduled job (#[AsScheduledJob] / ScheduledJobInterface) outside Application/Job/. A warning for a job that already exists, an error for a file the change adds. */
     public const CODE_JOB_WRONG_LOCATION           = 'module_structure.job_wrong_location';
+    /** A form (#[AsFormSubmitAction]) outside Application/Ui/Form/. A warning for a form that already exists, an error for a file the change adds. */
+    public const CODE_FORM_WRONG_LOCATION          = 'module_structure.form_wrong_location';
     public const CODE_INVALID_ROOT_FILE            = 'module_structure.invalid_root_file';
     public const CODE_MISSING_REQUIRED_PATH        = 'module_structure.missing_required_path';
     /** Demo / sandbox / playground / example / fake / experimental folder appears inside a production package. */
@@ -55,6 +57,7 @@ final readonly class ModuleStructureViolation
         self::CODE_UNDECLARED_PATH => 'Why: a path with no rule would be skipped, and a skipped path is validated by nothing while looking validated. Policy since 2026-04-30 (no implicit allow); no incident on record.',
         self::CODE_COMMAND_WRONG_LOCATION => 'Why: #[AsCommand] classes are application orchestration and live under Application/Console/Command/ in packages and modules alike. Learned 2026-04-30: an attempt to move them to bare src/Console/Command/ was rejected by the operator; one location, one mental model.',
         self::CODE_JOB_WRONG_LOCATION => 'Why: a scheduled job is an entry point the scheduler worker calls, not a service other code calls, so it lives under Application/Job/<Feature>/ where a reader looks for what runs on a schedule. Learned 2026-11-16: every framework job sat under Application/Service/ and agents kept copying that; the operator approved one home, a warning for existing jobs first, an error for new files at once.',
+        self::CODE_FORM_WRONG_LOCATION => 'Why: a form is a declaration platform-ui finds by its #[AsFormSubmitAction] and calls on submit, not a service other code injects, so it lives with the other UI declarations under Application/Ui/Form/<Feature>/. Learned 2026-12-03: the operator saw make:form output under Application/Service/Submit in our videos, as with jobs before; decision d-20261203-application-ui-layout, a warning for existing forms first, an error for new files at once.',
         self::CODE_INVALID_ROOT_FILE => 'Why: the package and code roots hold only the files the envelope declares; anything else at the root is a file with no layer and no owner. Policy since 2026-04-30; no incident on record.',
         self::CODE_MISSING_REQUIRED_PATH => 'Why: composer.json and src/ are what makes a directory a package; without them the installer and the autoloader do not see it. Policy since 2026-04-30; no incident on record.',
         self::CODE_PRODUCTION_PACKAGE_POLLUTION => 'Why: a production package ships to every consumer, so Demo, Sandbox, Fake or Experimental code inside it is installed and discovered in their applications too. Local demos belong under src/modules/. Policy since 2026-04-30; no incident on record.',
