@@ -120,6 +120,10 @@ final class FormPlacementTest extends TestCase
     {
         $this->assertTrue(ClassDeclaration::declares("<?php\n#[AsService, \\Semitexa\\PlatformUi\\Attribute\\AsFormSubmitAction('a')]\nfinal class A {}\n", 'AsFormSubmitAction'));
         $this->assertTrue(ClassDeclaration::declares("<?php\nuse Semitexa\\PlatformUi\\Attribute\\AsFormSubmitAction as Form;\n#[Form('a')]\nfinal class A {}\n", 'AsFormSubmitAction'));
+        // Class names are case-insensitive, aliases and qualified names included (review dev#348).
+        $this->assertTrue(ClassDeclaration::declares("<?php\nuse Semitexa\\PlatformUi\\Attribute\\AsFormSubmitAction as Form;\n#[form('a')]\nfinal class A {}\n", 'AsFormSubmitAction'));
+        $this->assertTrue(ClassDeclaration::declares("<?php\nuse Semitexa\\PlatformUi\\Attribute\\asformsubmitaction as Form;\n#[Form('a')]\nfinal class A {}\n", 'AsFormSubmitAction'));
+        $this->assertTrue(ClassDeclaration::declares("<?php\n#[\\Semitexa\\PlatformUi\\Attribute\\ASFORMSUBMITACTION('a')]\nfinal class A {}\n", 'AsFormSubmitAction'));
         // The registry that reads the attribute, and a class that implements the form contracts without it, are no forms.
         $this->assertFalse(ClassDeclaration::declares("<?php\nuse Semitexa\\PlatformUi\\Attribute\\AsFormSubmitAction;\nfinal class Discovery { public function of(): string { return AsFormSubmitAction::class; } }\n", 'AsFormSubmitAction'));
         $this->assertFalse(ClassDeclaration::declares("<?php\nfinal class A implements UiFormSubmitActionInterface {}\n", 'AsFormSubmitAction'));

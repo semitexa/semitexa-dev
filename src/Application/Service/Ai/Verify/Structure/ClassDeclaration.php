@@ -24,7 +24,8 @@ final class ClassDeclaration
     public static function declares(string $source, string $attribute, ?string $contract = null): bool
     {
         // Most files name neither: they are never tokenised.
-        if (!str_contains($source, $attribute) && ($contract === null || !str_contains($source, $contract))) {
+        // Class names are case-insensitive in PHP: #[asformsubmitaction] is the attribute (review dev#348).
+        if (stripos($source, $attribute) === false && ($contract === null || stripos($source, $contract) === false)) {
             return false;
         }
 
@@ -113,7 +114,7 @@ final class ClassDeclaration
     private static function names(\PhpToken $token, array $shortNames): bool
     {
         if ($token->id === \T_STRING) {
-            return in_array($token->text, $shortNames, true);
+            return in_array(strtolower($token->text), array_map('strtolower', $shortNames), true);
         }
         if (!$token->is([\T_NAME_QUALIFIED, \T_NAME_FULLY_QUALIFIED])) {
             return false;
@@ -121,6 +122,6 @@ final class ClassDeclaration
 
         // An import never applies to a qualified name: `\Vendor\Queue\Job` is not
         // the alias `Job`. Only the short name itself is matched by its last segment.
-        return substr($token->text, (int) strrpos($token->text, '\\') + 1) === ($shortNames[0] ?? null);
+        return strcasecmp(substr($token->text, (int) strrpos($token->text, '\\') + 1), $shortNames[0] ?? '') === 0;
     }
 }
