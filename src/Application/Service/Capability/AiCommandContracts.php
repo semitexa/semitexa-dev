@@ -146,7 +146,7 @@ final class AiCommandContracts
                     'generatedAt' => 'When the snapshot was read',
                     'live' => 'Each process begun and not ended: id, kind, name, worker, startedTs, ageS and stale',
                     'recent' => 'The latest processes that ended: id, kind, name, worker, endedTs, durationMs, trace, and failed with its exception or HTTP status',
-                    'counts' => 'How many processes are live and recent',
+                    'counts' => 'live, stale and workers (how many open processes, how many of them stale, on how many workers), byKind (open processes per kind) and recentFailures (how many of the recent ones failed)',
                     'truncated' => 'Whether a journal was longer than the window read, so older rows were not seen',
                     'next_command' => 'What to run next: the newest failure first, then show and tail',
                 ],
