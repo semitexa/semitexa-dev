@@ -32,6 +32,7 @@ final class MakeCiCommand extends BaseCommand
     {
         $this
             ->addOption('host', null, InputOption::VALUE_REQUIRED, 'Where the project lives: ' . implode(', ', array_keys(CiPlanBuilder::HOSTS)))
+            ->addOption('runner', null, InputOption::VALUE_REQUIRED, 'GitLab only: dind (default; the docker executor with a docker:dind service) or shell (a shell executor on a host with Docker)')
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Show the planned file without writing (explicit)')
             ->addOption('write', null, InputOption::VALUE_NONE, 'Actually create the file (dry-run is the default)')
             ->addOption('force', null, InputOption::VALUE_NONE, 'Overwrite an existing pipeline file')
@@ -57,13 +58,30 @@ final class MakeCiCommand extends BaseCommand
             );
         }
 
+        $runner = $input->getOption('runner');
+        $runner = is_string($runner) ? $runner : null;
+        if ($runner !== null && !isset(CiPlanBuilder::RUNNERS[$host][$runner])) {
+            $runners = CiPlanBuilder::RUNNERS[$host] ?? [];
+
+            return GenerationPreflight::reject(
+                $input,
+                $output,
+                'make:ci',
+                GenerationPreflight::REASON_INVALID_OPTION,
+                $runners === []
+                    ? sprintf('--runner is for gitlab; the %s pipeline runs on the host\'s own runners.', $host)
+                    : sprintf('--runner %s is not one make:ci writes for %s (one of: %s).', json_encode($runner), $host, implode(', ', array_keys($runners))),
+            );
+        }
+
         $plan = (new CiPlanBuilder(new TemplateResolver(), new TemplateRenderer()))->build([
             'host' => $host,
+            'runner' => $runner,
             'dryRun' => $input->getOption('dry-run') || !$input->getOption('write'),
         ]);
         // A conflict suggests the same command with --force; without --write that
         // replay would be a dry run and change nothing (review, dev#322).
-        $replayArgs = ReplayArgBuilder::fromInput($input, ['host'], $plan->dryRun ? [] : ['write']);
+        $replayArgs = ReplayArgBuilder::fromInput($input, ['host', 'runner'], $plan->dryRun ? [] : ['write']);
         $steps = [
             'Commit ' . $plan->files[0]->path . ' and push: the pipeline runs bin/semitexa install, then bin/semitexa test:run',
         ];

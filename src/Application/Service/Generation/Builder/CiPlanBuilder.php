@@ -22,7 +22,17 @@ final class CiPlanBuilder
     /** Host => where its pipeline lives and the template that writes it. */
     public const HOSTS = [
         'github' => ['path' => '.github/workflows/semitexa.yml', 'template' => 'ci-github.yml.tpl'],
-        'gitlab' => ['path' => '.gitlab-ci.yml', 'template' => 'ci-gitlab.yml.tpl'],
+        'gitlab' => ['path' => '.gitlab-ci.yml', 'template' => 'ci-gitlab-dind.yml.tpl'],
+    ];
+
+    /**
+     * Host => the runners it has a pipeline for, the default first. GitLab's
+     * docker executor has no daemon, so its job gets a docker:dind service
+     * (proven on every release); a shell executor on a host with Docker runs
+     * the commands as they are.
+     */
+    public const RUNNERS = [
+        'gitlab' => ['dind' => 'ci-gitlab-dind.yml.tpl', 'shell' => 'ci-gitlab.yml.tpl'],
     ];
 
     public function __construct(
@@ -30,7 +40,7 @@ final class CiPlanBuilder
         private readonly TemplateRenderer $renderer,
     ) {}
 
-    /** @param array{host: string, dryRun?: bool} $params */
+    /** @param array{host: string, runner?: string|null, dryRun?: bool} $params */
     public function build(array $params): GenerationPlan
     {
         $host = self::HOSTS[$params['host']] ?? throw new \InvalidArgumentException(sprintf(
@@ -39,11 +49,21 @@ final class CiPlanBuilder
             implode(', ', array_keys(self::HOSTS)),
         ));
 
+        $runner = $params['runner'] ?? null;
+        $template = $host['template'];
+        if ($runner !== null) {
+            $template = self::RUNNERS[$params['host']][$runner] ?? throw new \InvalidArgumentException(sprintf(
+                'No runner %s for %s.',
+                json_encode($runner),
+                $params['host'],
+            ));
+        }
+
         return new GenerationPlan(
             command: 'make:ci',
             files: [new PlannedFile(
                 $host['path'],
-                $this->renderer->render($this->templateResolver->resolve($host['template']), []),
+                $this->renderer->render($this->templateResolver->resolve($template), []),
                 FileType::YamlFile,
             )],
             dryRun: $params['dryRun'] ?? false,

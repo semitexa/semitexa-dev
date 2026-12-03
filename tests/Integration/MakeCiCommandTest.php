@@ -77,6 +77,66 @@ final class MakeCiCommandTest extends TestCase
         $this->assertSame([$path], self::filesUnder($this->tmpRoot, ['composer.json']), 'nothing for any other host');
     }
 
+    /**
+     * GitLab's docker executor has no daemon: the default pipeline gives the
+     * job a docker:dind service, the shape every release proves
+     * (idea-projects-get-ci-for-their-own-host).
+     */
+    public function test_gitlab_by_default_gets_a_docker_dind_service_the_job_reaches_over_tcp(): void
+    {
+        $tester = new CommandTester(new MakeCiCommand());
+        $this->assertSame(0, $tester->execute(['--host' => 'gitlab', '--write' => true, '--json' => true]), $tester->getDisplay());
+        $pipeline = (string) file_get_contents($this->tmpRoot . '/.gitlab-ci.yml');
+
+        $this->assertMatchesRegularExpression('/^  image: docker:\d+-cli$/m', $pipeline);
+        $this->assertMatchesRegularExpression('/^    - name: docker:\d+-dind\n      alias: docker$/m', $pipeline, 'GitLab names the service docker');
+        $this->assertStringContainsString('    DOCKER_HOST: tcp://docker:2375', $pipeline);
+        $this->assertStringContainsString('    DOCKER_TLS_CERTDIR: ""', $pipeline);
+        $this->assertStringContainsString('    SWOOLE_BIND: 0.0.0.0', $pipeline, 'the app\'s port faces the job, not only the daemon\'s loopback');
+
+        // In the workspace: the images are the ones the release proof runs.
+        $proof = dirname(__DIR__, 3) . '/semitexa-ultimate/tools/published-install-dind.sh';
+        if (is_file($proof)) {
+            $gate = (string) file_get_contents($proof);
+            $this->assertSame(1, preg_match('/^DIND_IMAGE=(\S+)$/m', $gate, $dind));
+            $this->assertSame(1, preg_match('/^JOB_IMAGE=(\S+)$/m', $gate, $job));
+            $this->assertStringContainsString('  image: ' . $job[1] . "\n", $pipeline, 'the job image the release proves');
+            $this->assertStringContainsString('    - name: ' . $dind[1] . "\n", $pipeline, 'the dind image the release proves');
+        }
+    }
+
+    public function test_gitlab_with_a_shell_runner_runs_the_commands_on_the_runner_s_docker(): void
+    {
+        $tester = new CommandTester(new MakeCiCommand());
+        $this->assertSame(0, $tester->execute(['--host' => 'gitlab', '--runner' => 'shell', '--write' => true, '--json' => true]), $tester->getDisplay());
+        $pipeline = (string) file_get_contents($this->tmpRoot . '/.gitlab-ci.yml');
+
+        $this->assertSame(['bin/semitexa install', 'bin/semitexa test:run'], self::commandsOf('gitlab', $pipeline));
+        $this->assertStringNotContainsString('services:', $pipeline);
+        $this->assertStringNotContainsString('DOCKER_HOST', $pipeline);
+        $this->assertContains('--runner=shell', json_decode(trim($tester->getDisplay()), true)['result']['replay_args']);
+    }
+
+    /** @return iterable<string, array{string, string, string}> */
+    public static function refusedRunners(): iterable
+    {
+        yield 'a runner gitlab has no pipeline for' => ['gitlab', 'kubernetes', 'dind, shell'];
+        yield 'a runner for github' => ['github', 'dind', 'is for gitlab'];
+    }
+
+    #[DataProvider('refusedRunners')]
+    public function test_a_runner_it_does_not_write_for_is_refused_and_nothing_is_written(string $host, string $runner, string $said): void
+    {
+        $tester = new CommandTester(new MakeCiCommand());
+        $exit = $tester->execute(['--host' => $host, '--runner' => $runner, '--write' => true, '--json' => true]);
+
+        $this->assertSame(1, $exit);
+        $error = json_decode(trim($tester->getDisplay()), true)['result']['errors'][0];
+        $this->assertSame('invalid_option', $error['reason']);
+        $this->assertStringContainsString($said, $error['detail']);
+        $this->assertSame([], self::filesUnder($this->tmpRoot, ['composer.json']));
+    }
+
     public function test_a_dry_run_is_the_default_and_writes_nothing(): void
     {
         $tester = new CommandTester(new MakeCiCommand());
@@ -132,8 +192,14 @@ final class MakeCiCommandTest extends TestCase
      */
     private static function commandsOf(string $host, string $pipeline): array
     {
-        $pattern = $host === 'gitlab' ? '/^    - (\S.*)$/m' : '/^        run: (\S.*)$/m';
-        preg_match_all($pattern, $pipeline, $matches);
+        if ($host === 'gitlab') {
+            // The job's script: block only; services and before_script are lists too.
+            preg_match('/^  script:\n((?:    - .*\n?)+)/m', $pipeline, $script);
+            preg_match_all('/^    - (\S.*)$/m', $script[1] ?? '', $matches);
+
+            return $matches[1];
+        }
+        preg_match_all('/^        run: (\S.*)$/m', $pipeline, $matches);
 
         return $matches[1];
     }
