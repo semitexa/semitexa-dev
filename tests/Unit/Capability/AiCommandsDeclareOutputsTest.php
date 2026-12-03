@@ -29,7 +29,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
     private const UNDECLARED = [
         'ai', 'ai:ask',
-        'ai:review-graph:capabilities', 'ai:review-graph:context',
+        'ai:review-graph:context',
         'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
         'ai:review-graph:flow-trace', 'ai:review-graph:generate', 'ai:review-graph:impact',
         'ai:review-graph:intelligence', 'ai:review-graph:module', 'ai:review-graph:query',
@@ -52,6 +52,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:context' => [['recipe' => 'add_html_page', '--json' => true, self::SCRATCH => true]],
         'ai:plan' => [['recipe' => 'add_html_page', '--json' => true, self::SCRATCH => true]],
         'ai:audit' => [['action' => 'list']],
+        'ai:review-graph:capabilities' => [['--json' => true]],
         'ai:backlog' => [['action' => 'stats', '--json' => true]],
         'ai:trace' => [['action' => 'list', '--json' => true]],
         'ai:verify:covers' => [['--json' => true]],
@@ -101,6 +102,15 @@ final class AiCommandsDeclareOutputsTest extends TestCase
             ['ai:work', ['action' => 'start', '--id' => 'tk-contract-probe', '--epic' => 'ep-contract-probe', '--title' => 'Contract probe', '--json' => true]],
         ],
     ];
+
+    /**
+     * Commands that answer only once ai:review-graph:generate has built the
+     * project's graph. Where it is not built (a clone, a fresh checkout) their
+     * run cannot be compared, and the test says so as incomplete instead of
+     * passing (CodeRabbit, dev#350). A scratch root's own graph is no way out:
+     * its first generate stops in the SQLite schema sync, in-process.
+     */
+    private const NEEDS_THE_GRAPH = ['ai:review-graph:capabilities'];
 
     private const SCRATCH = '@scratch-root';
 
@@ -207,6 +217,24 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         self::assertSame([], array_values(array_diff(['artifact', 'status', 'error'], array_keys(AiCommandContracts::all()['ai:report']['outputs']))), 'the error form is declared');
     }
 
+    /**
+     * The refusal capabilities' use_when names: {"error"} alone and exit 1,
+     * apart from the success envelope. --category is checked before the graph
+     * is read, so this holds where the graph is not built (CodeRabbit, dev#350).
+     */
+    #[Test]
+    public function review_graph_capabilities_refuses_an_unknown_category_with_the_error_alone(): void
+    {
+        [$exit, $text] = self::runIn(false, 'ai:review-graph:capabilities', ['--json' => true, '--category' => 'bogus']);
+
+        self::assertSame(1, $exit, $text);
+        $envelope = json_decode($text, true);
+        self::assertIsArray($envelope, 'one JSON object: ' . $text);
+        self::assertSame(['error'], array_keys($envelope));
+        self::assertIsString($envelope['error']);
+        self::assertStringContainsString('bogus', $envelope['error']);
+    }
+
     #[Test]
     public function ai_work_approve_prints_the_whole_approved_form_and_the_error_form(): void
     {
@@ -245,10 +273,16 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     {
         self::assertSame([], array_values(array_diff(array_keys(AiCommandContracts::all()), array_keys(self::RUNS))), 'every declared command has a run here');
 
+        $notCompared = [];
         foreach (AiCommandContracts::all() as $name => $contract) {
             foreach (self::RUNS[$name] as $options) {
                 $run = $name . ' ' . implode(' ', array_map(static fn (string $k, bool|string $v): string => is_string($v) ? $v : $k, array_keys($options), $options));
                 [$exit, $text] = self::runIn(isset($options[self::SCRATCH]), $name, array_diff_key($options, [self::SCRATCH => true, self::LOG => true]), isset($options[self::LOG]), self::SETUP[$name] ?? []);
+                // verify:accept-test-change a run that needs the project graph is listed and the test marked incomplete where the graph is not built; every other run is checked as before (CodeRabbit, dev#350)
+                if ($exit !== 0 && in_array($name, self::NEEDS_THE_GRAPH, true) && str_contains($text, 'Graph is empty')) {
+                    $notCompared[] = $run;
+                    continue;
+                }
                 self::assertSame(0, $exit, $run . " exited {$exit}: " . $text);
                 $envelope = json_decode($text, true);
                 self::assertIsArray($envelope, $run . ' printed no JSON envelope: ' . $text);
@@ -259,6 +293,9 @@ final class AiCommandsDeclareOutputsTest extends TestCase
                 self::assertSame([], array_values(array_diff($printed, $declared)), $run . ': printed but not declared');
                 self::assertSame([], array_values(array_diff($declared, $printed, $optional)), $run . ': declared but not printed');
             }
+        }
+        if ($notCompared !== []) {
+            self::markTestIncomplete('Not compared, the project graph is not built (ai:review-graph:generate): ' . implode('; ', $notCompared));
         }
     }
 

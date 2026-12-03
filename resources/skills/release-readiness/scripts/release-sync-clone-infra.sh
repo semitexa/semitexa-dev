@@ -50,6 +50,9 @@ INFRA_FILES=(
     # EDGE_DOMAINS, so it is never loaded there; synced so the clone's file
     # set is the scaffold's, like every other overlay.
     docker-compose.edge.yml
+    # The local router's labels on the app (ep-local-router-on-caddy): the
+    # clone's bin/semitexa loads it on every compose call.
+    docker-compose.router.yml
     # Every Dockerfile a compose file above builds. docker-compose.test.yml
     # names the runner image semitexa/e2e-runner:<playwright>-axe<version>, and
     # the rebuild below builds it from this file: with the compose file synced
