@@ -122,6 +122,7 @@ $codeRoot = [
             'Enum',
             'Prompt',
             'Job',
+            'Ui',
         ],
         rationale: 'Application orchestration layer; canonical sub-trees. `Db/` hosts the persistence implementation (resource models, mappers, concrete repositories) — Domain/ stays clean of infrastructure. `Application/DataProvider` is the canonical home for **SSR DataProvider implementations** — classes that implement `Semitexa\\Ssr\\Domain\\Contract\\DataProviderInterface` and resolve display-ready data for deferred slots or `#[WithDataProvider]` components. `Application/Enum` is the canonical home for **application/runtime enums** — types that describe orchestration modes, runtime execution states, framework adapter modes, or pipeline phases. Domain enums live at `Domain/Enum/`. Top-level `src/Enum/` is intentionally NOT allowed.',
     ),
@@ -171,6 +172,26 @@ $codeRoot = [
         allowFeatureGrouping: true,
         allowAnyFile: true,
         rationale: 'Scheduled jobs (#[AsScheduledJob] / ScheduledJobInterface): entry points run by the scheduler worker, at Application/Job/<Feature>/<Name>Job.php. A job anywhere else is module_structure.job_wrong_location: a warning for an existing job for one release, an error for a new file.',
+    ),
+
+    // Application/Ui — platform-ui declarations (d-20261203-application-ui-layout):
+    // a class platform-ui discovers by its attribute and calls, which nothing
+    // injects and app developers write routinely, under Ui/<Role>/<Feature>/.
+    // Roles are listed as they ship, one per release: Form first. SSR
+    // components stay in Application/Component, injected services in
+    // Application/Service. DeclarationPlacement reports a form anywhere else
+    // as module_structure.form_wrong_location (a warning for an existing form
+    // for one release, an error for a new file).
+    $rule(
+        path: 'Application/Ui',
+        allowedDirectories: ['Form'],
+        rationale: 'platform-ui declarations by role: Ui/Form holds #[AsFormSubmitAction] forms. SSR components stay in Application/Component, injected services in Application/Service.',
+    ),
+    $rule(
+        path: 'Application/Ui/Form',
+        allowFeatureGrouping: true,
+        allowAnyFile: true,
+        rationale: 'Forms (#[AsFormSubmitAction]): the fields and the submit of one form, found by the name in the attribute, at Application/Ui/Form/<Feature>/<Name>Form.php (a form with no fields may stay <Name>Action).',
     ),
 
     // Application/DataProvider — SSR DataProvider implementations.

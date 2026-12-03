@@ -73,10 +73,11 @@ final class FormPlanBuilder
         $moduleNs = ModuleNamespace::of($module);
         $name = GenerationInput::valid(GenerationInput::IDENTIFIER, $this->inflector->toStudly($params['name']), 'The form name');
         $kebab = $this->inflector->toKebab($name);
-        $className = $name . 'FormAction';
+        // A form lives under Application/Ui/Form (d-20261203-application-ui-layout).
+        $className = $name . 'Form';
         $actionName = $this->inflector->toKebab($module) . '.' . $kebab;
         $title = ucfirst(strtolower(trim((string) preg_replace('/(?<!^)[A-Z]/', ' $0', $name))));
-        $namespace = "{$moduleNs}\\Application\\Service\\Submit";
+        $namespace = "{$moduleNs}\\Application\\Ui\\Form";
 
         $writer = new FieldDeclarationWriter();
         $declarations = [];
@@ -106,7 +107,7 @@ final class FormPlanBuilder
         ];
 
         $files = [
-            new PlannedFile("src/modules/{$module}/src/Application/Service/Submit/{$className}.php",
+            new PlannedFile("src/modules/{$module}/src/Application/Ui/Form/{$className}.php",
                 $this->renderer->render($this->templateResolver->resolve('form-action.php.tpl'), $vars, 'make:form'), FileType::PhpClass),
             new PlannedFile("src/modules/{$module}/src/Application/View/templates/partials/{$kebab}-form.html.twig",
                 $this->renderer->render($this->templateResolver->resolve('form-partial.html.twig.tpl'), $vars), FileType::TwigTemplate),

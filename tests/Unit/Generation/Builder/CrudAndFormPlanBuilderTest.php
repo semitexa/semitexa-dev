@@ -154,9 +154,9 @@ final class CrudAndFormPlanBuilderTest extends TestCase
 
         $plan = (new FormPlanBuilder(new NameInflector(), new TemplateResolver(), new TemplateRenderer()))->build(['module' => 'Shop', 'name' => 'ContactUs', 'fields' => $fields, 'dryRun' => true]);
         self::assertSame([
-            'src/modules/Shop/src/Application/Service/Submit/ContactUsFormAction.php',
+            'src/modules/Shop/src/Application/Ui/Form/ContactUsForm.php',
             'src/modules/Shop/src/Application/View/templates/partials/contact-us-form.html.twig',
-            'src/modules/Shop/tests/Unit/ContactUsFormActionTest.php',
+            'src/modules/Shop/tests/Unit/ContactUsFormTest.php',
         ], array_map(static fn ($f): string => $f->path, $plan->files));
         self::assertStringContainsString("public const NAME = 'shop.contact-us';", $plan->files[0]->content);
         self::assertStringContainsString("Field::email('email')->required(),", $plan->files[0]->content);
