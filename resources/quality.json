@@ -2,13 +2,19 @@
     "_": "This package's share of the Semitexa quality ledger: lower is better. Written only by `bin/semitexa ai:quality`; do not edit by hand.",
     "metrics": {
         "tests.skip-calls": {
-            "count": 28,
+            "count": 29,
             "accepted": [
                 {
                     "at": "2026-11-20",
                     "from": 27,
                     "to": 28,
                     "reason": "BcGateTest (semitexa-dev): the real-roave test skips where var/tools/roave is not installed, a checkout in CI; it says nothing is proven there. The workspace and the release clone have roave, where it runs (tk-bc-gate-incomplete-on-project-graph-edits)"
+                },
+                {
+                    "at": "2026-12-03",
+                    "from": 28,
+                    "to": 29,
+                    "reason": "AiCommandsDeclareOutputsTest marks incomplete when the project graph is not built: ai:review-graph:capabilities cannot be compared there, and saying so beats passing (CodeRabbit, dev#350)"
                 }
             ]
         }

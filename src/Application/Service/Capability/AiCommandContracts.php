@@ -311,7 +311,7 @@ final class AiCommandContracts
                 ],
             ],
             'ai:review-graph:capabilities' => [
-                'use_when' => 'Choosing a semitexa command for a job from what the review graph knows of this project: each command with when to use it and when not, its inputs, outputs and follow-ups, plus a summary of the project\'s modules, routes and edges. --category and --module narrow it; ai:ask capabilities is the same list without the project.',
+                'use_when' => 'Choosing a semitexa command for a job from what the review graph knows of this project: each command with when to use it and when not, its inputs, outputs and follow-ups, plus a summary of the project\'s modules, routes and edges. --category and --module narrow it; ai:ask capabilities is the same list without the project. A refused --category or --module prints only {"error": ...} and exits 1; before ai:review-graph:generate it exits 1 with a warning.',
                 'outputs' => [
                     'artifact' => 'Envelope id, semitexa.review-graph-capabilities/v3',
                     'generated_at' => 'When this answer was made (ISO 8601)',
@@ -320,9 +320,7 @@ final class AiCommandContracts
                     'commands' => 'The commands that fit: name, kind, summary, use_when, avoid_when, required_inputs, optional_inputs, outputs, supports, follow_up, module',
                     'project_context' => 'What the graph read: modules, route_summary, and the counts of services, contracts, events, listeners, entities, relations and cross-module edges',
                     'next_commands' => 'What to run next: ai:task to classify the request, ai:ask for the curated list or the project overview',
-                    'error' => 'Why nothing was listed: an unknown --category, or a --module the graph does not have (exit 1)',
                 ],
-                'optional' => ['generated_at', 'graph_version', 'graph_last_updated', 'commands', 'project_context', 'next_commands', 'error'],
             ],
             'ai:work:approve' => [
                 'use_when' => 'Recording the owner\'s yes to a task (--id, with --spec-hash of the spec they were shown) or to a whole epic (--epic), in their own --words; --revoke returns tasks to ideas. Approved tasks and bugs count towards progress; an idea does not.',

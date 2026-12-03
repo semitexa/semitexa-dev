@@ -103,6 +103,15 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         ],
     ];
 
+    /**
+     * Commands that answer only once ai:review-graph:generate has built the
+     * project's graph. Where it is not built (a clone, a fresh checkout) their
+     * run cannot be compared, and the test says so as incomplete instead of
+     * passing (CodeRabbit, dev#350). A scratch root's own graph is no way out:
+     * its first generate stops in the SQLite schema sync, in-process.
+     */
+    private const NEEDS_THE_GRAPH = ['ai:review-graph:capabilities'];
+
     private const SCRATCH = '@scratch-root';
 
     /** With SCRATCH: the root's application log holds one error. */
@@ -246,10 +255,16 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     {
         self::assertSame([], array_values(array_diff(array_keys(AiCommandContracts::all()), array_keys(self::RUNS))), 'every declared command has a run here');
 
+        $notCompared = [];
         foreach (AiCommandContracts::all() as $name => $contract) {
             foreach (self::RUNS[$name] as $options) {
                 $run = $name . ' ' . implode(' ', array_map(static fn (string $k, bool|string $v): string => is_string($v) ? $v : $k, array_keys($options), $options));
                 [$exit, $text] = self::runIn(isset($options[self::SCRATCH]), $name, array_diff_key($options, [self::SCRATCH => true, self::LOG => true]), isset($options[self::LOG]), self::SETUP[$name] ?? []);
+                // verify:accept-test-change a run that needs the project graph is listed and the test marked incomplete where the graph is not built; every other run is checked as before (CodeRabbit, dev#350)
+                if ($exit !== 0 && in_array($name, self::NEEDS_THE_GRAPH, true) && str_contains($text, 'Graph is empty')) {
+                    $notCompared[] = $run;
+                    continue;
+                }
                 self::assertSame(0, $exit, $run . " exited {$exit}: " . $text);
                 $envelope = json_decode($text, true);
                 self::assertIsArray($envelope, $run . ' printed no JSON envelope: ' . $text);
@@ -260,6 +275,9 @@ final class AiCommandsDeclareOutputsTest extends TestCase
                 self::assertSame([], array_values(array_diff($printed, $declared)), $run . ': printed but not declared');
                 self::assertSame([], array_values(array_diff($declared, $printed, $optional)), $run . ': declared but not printed');
             }
+        }
+        if ($notCompared !== []) {
+            self::markTestIncomplete('Not compared, the project graph is not built (ai:review-graph:generate): ' . implode('; ', $notCompared));
         }
     }
 
