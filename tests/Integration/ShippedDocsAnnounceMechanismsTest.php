@@ -12,7 +12,8 @@ use PHPUnit\Framework\TestCase;
  *
  * A catalog nobody is told to run changes nothing, and this is the one link in
  * the chain that lives in prose rather than in code — so it is the one that
- * silently rots. The docs are mirrored root → `semitexa-ultimate` and from there
+ * silently rots. The docs are mirrored root → `semitexa-installer/scaffold` (step 7
+ * of one source for bin/semitexa; ultimate carried them before) and from there
  * into consumer projects, so a pointer dropped from either copy quietly returns
  * every new project to the state this work exists to fix.
  *
@@ -24,7 +25,7 @@ use PHPUnit\Framework\TestCase;
 final class ShippedDocsAnnounceMechanismsTest extends TestCase
 {
     private const ROOT = __DIR__ . '/../../../..';
-    private const SCAFFOLD = self::ROOT . '/packages/semitexa-ultimate';
+    private const SCAFFOLD = self::ROOT . '/packages/semitexa-installer/scaffold';
 
     /** @return array<string, array{string, string}> The key names the case in the test report. */
     public static function shippedDocs(): array
