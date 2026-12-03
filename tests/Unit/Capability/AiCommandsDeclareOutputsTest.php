@@ -29,14 +29,12 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
     private const UNDECLARED = [
         'ai', 'ai:ask',
-        'ai:observe',
         'ai:review-graph:capabilities', 'ai:review-graph:context',
         'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
         'ai:review-graph:flow-trace', 'ai:review-graph:generate', 'ai:review-graph:impact',
         'ai:review-graph:intelligence', 'ai:review-graph:module', 'ai:review-graph:query',
         'ai:review-graph:show', 'ai:review-graph:ui-flow', 'ai:review-graph:watch',
         'ai:verify',
-        'ai:work:approve',
     ];
 
     /**
@@ -75,6 +73,33 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:orient' => [['--json' => true], ['--json' => true, '--full' => true]],
         'ai:review-graph:stats' => [['--json' => true]],
         'ai:skills' => [['--json' => true]],
+        // No journal in the scratch root: an empty snapshot, every key still
+        // printed. The journal is off outside dev; ENV turns on the monitor tier.
+        'ai:observe' => [['action' => 'ps', self::SCRATCH => true]],
+        // Approves the task SETUP files in the scratch root.
+        'ai:work:approve' => [['--id' => 'tk-contract-probe', '--words' => 'A probe of the declared envelope', '--json' => true, self::SCRATCH => true]],
+    ];
+
+    /**
+     * The environment a command's runs need, restored after each.
+     *
+     * @var array<string, array<string, string>>
+     */
+    private const ENV = [
+        'ai:observe' => ['SEMITEXA_OBSERVATORY_MODE' => 'monitor'],
+    ];
+
+    /**
+     * What runs first, in the same scratch root, for a command that needs
+     * something to act on; each must exit 0.
+     *
+     * @var array<string, list<array{string, array<string, bool|string>}>>
+     */
+    private const SETUP = [
+        'ai:work:approve' => [
+            ['ai:epic', ['action' => 'start', '--id' => 'ep-contract-probe', '--title' => 'Contract probe', '--json' => true]],
+            ['ai:work', ['action' => 'start', '--id' => 'tk-contract-probe', '--epic' => 'ep-contract-probe', '--title' => 'Contract probe', '--json' => true]],
+        ],
     ];
 
     private const SCRATCH = '@scratch-root';
@@ -182,6 +207,23 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         self::assertSame([], array_values(array_diff(['artifact', 'status', 'error'], array_keys(AiCommandContracts::all()['ai:report']['outputs']))), 'the error form is declared');
     }
 
+    #[Test]
+    public function ai_work_approve_prints_the_whole_approved_form_and_the_error_form(): void
+    {
+        // With every form's own keys optional, a run that lost one would still
+        // pass the comparison; both forms are held whole here.
+        $run = array_diff_key(self::RUNS['ai:work:approve'][0], [self::SCRATCH => true]);
+        [$exit, $text] = self::runIn(true, 'ai:work:approve', $run, false, self::SETUP['ai:work:approve']);
+        self::assertSame(0, $exit, $text);
+        $envelope = (array) json_decode($text, true);
+        self::assertSame(['artifact', 'status', 'action', 'changed', 'unchanged', 'spec_changed', 'failed'], array_keys($envelope), $text);
+        self::assertSame(['tk-contract-probe'], $envelope['changed']);
+
+        [$exit, $text] = self::runIn(true, 'ai:work:approve', ['--id' => 'tk-contract-probe', '--json' => true]);
+        self::assertSame(1, $exit, $text);
+        self::assertSame(['artifact', 'status', 'error'], array_keys((array) json_decode($text, true)), $text);
+    }
+
     /**
      * @param array<string, bool|string> $options
      * @return array<string, mixed>
@@ -206,7 +248,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         foreach (AiCommandContracts::all() as $name => $contract) {
             foreach (self::RUNS[$name] as $options) {
                 $run = $name . ' ' . implode(' ', array_map(static fn (string $k, bool|string $v): string => is_string($v) ? $v : $k, array_keys($options), $options));
-                [$exit, $text] = self::runIn(isset($options[self::SCRATCH]), $name, array_diff_key($options, [self::SCRATCH => true, self::LOG => true]), isset($options[self::LOG]));
+                [$exit, $text] = self::runIn(isset($options[self::SCRATCH]), $name, array_diff_key($options, [self::SCRATCH => true, self::LOG => true]), isset($options[self::LOG]), self::SETUP[$name] ?? []);
                 self::assertSame(0, $exit, $run . " exited {$exit}: " . $text);
                 $envelope = json_decode($text, true);
                 self::assertIsArray($envelope, $run . ' printed no JSON envelope: ' . $text);
@@ -222,9 +264,10 @@ final class AiCommandsDeclareOutputsTest extends TestCase
 
     /**
      * @param array<string, bool|string> $options
+     * @param list<array{string, array<string, bool|string>}> $setup run first, in the same root
      * @return array{int, string}
      */
-    private static function runIn(bool $scratch, string $name, array $options, bool $log = false): array
+    private static function runIn(bool $scratch, string $name, array $options, bool $log = false, array $setup = []): array
     {
         $cwd = (string) getcwd();
         $root = null;
@@ -246,7 +289,21 @@ final class AiCommandsDeclareOutputsTest extends TestCase
             chdir($root);
             ProjectRoot::reset();
         }
+        $restore = [];
+        foreach (self::ENV[$name] ?? [] as $key => $value) {
+            $restore[$key] = getenv($key);
+            putenv($key . '=' . $value);
+        }
         try {
+            foreach ($setup as [$before, $beforeOptions]) {
+                $input = new ArrayInput($beforeOptions);
+                $input->setInteractive(false);
+                $output = new BufferedOutput();
+                $exit = self::application()->find($before)->run($input, $output);
+                if ($exit !== 0) {
+                    return [$exit, "setup {$before} failed: " . $output->fetch()];
+                }
+            }
             $input = new ArrayInput($options);
             $input->setInteractive(false);
             $output = new BufferedOutput();
@@ -254,6 +311,9 @@ final class AiCommandsDeclareOutputsTest extends TestCase
 
             return [$exit, $output->fetch()];
         } finally {
+            foreach ($restore as $key => $value) {
+                putenv($value === false ? $key : $key . '=' . $value);
+            }
             if ($root !== null) {
                 putenv($sink === false ? 'LOG_SINK' : 'LOG_SINK=' . $sink);
                 chdir($cwd);

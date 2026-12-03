@@ -139,6 +139,18 @@ final class AiCommandContracts
                     'warning' => 'An audit that could not be read, else null',
                 ],
             ],
+            'ai:observe' => [
+                'use_when' => 'Seeing what the running server is doing, from its process journal: `ps` lists the processes still open and the latest that ended, the newest failure first in next_command; `tail` prints journal rows (--follow streams them), `show --id` one process with its trace, `timeline` a page\'s UI events, `replay` and `sandbox` run a request again. The outputs below are those of `ps`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa-dev.ai-observe.ps/v1',
+                    'generatedAt' => 'When the snapshot was read',
+                    'live' => 'Each process begun and not ended: id, kind, name, worker, startedTs, ageS and stale',
+                    'recent' => 'The latest processes that ended: id, kind, name, worker, endedTs, durationMs, trace, and failed with its exception or HTTP status',
+                    'counts' => 'live, stale and workers (how many open processes, how many of them stale, on how many workers), byKind (open processes per kind) and recentFailures (how many of the recent ones failed)',
+                    'truncated' => 'Whether a journal was longer than the window read, so older rows were not seen',
+                    'next_command' => 'What to run next: the newest failure first, then show and tail',
+                ],
+            ],
             'ai:orient' => [
                 'use_when' => 'A cold start: what this session is in (git, the active epic, tasks in progress and who holds them, recent traces, the last verify) and the next command to run. The default is a brief; --full gives every field.',
                 'outputs' => [
@@ -297,6 +309,20 @@ final class AiCommandContracts
                     'hidden_by_scope' => 'How many the scope left out',
                     'total_in_store' => 'How many tasks the backlog holds',
                 ],
+            ],
+            'ai:work:approve' => [
+                'use_when' => 'Recording the owner\'s yes to a task (--id, with --spec-hash of the spec they were shown) or to a whole epic (--epic), in their own --words; --revoke returns tasks to ideas. Approved tasks and bugs count towards progress; an idea does not.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.ai-work.approval/v1',
+                    'status' => 'ok, partial when some task could not be changed (exit 1), or error (exit 1)',
+                    'action' => 'approved, or revoked with --revoke',
+                    'changed' => 'The ids whose approval changed',
+                    'unchanged' => 'The ids already as asked',
+                    'spec_changed' => 'Of those unchanged, the ids held back because their spec changed after the owner approved it: show it again and approve with its spec hash',
+                    'failed' => 'Each id that could not be changed, with why (a spec hash that is not the one now, an unreadable task file)',
+                    'error' => 'Why nothing was done: no --words, no such task or epic, a discarded task, a bug to revoke',
+                ],
+                'optional' => ['action', 'changed', 'unchanged', 'spec_changed', 'failed', 'error'],
             ],
             'ai:work:intake' => [
                 'use_when' => 'Turning the errors the running project logged into backlog ideas, one per signal: a dry run by default says what it would file; `--write` files them under ep-runtime-intake. With no log to read it says why in `note` and nothing else.',
