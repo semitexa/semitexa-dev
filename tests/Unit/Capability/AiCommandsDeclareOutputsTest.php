@@ -217,6 +217,24 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         self::assertSame([], array_values(array_diff(['artifact', 'status', 'error'], array_keys(AiCommandContracts::all()['ai:report']['outputs']))), 'the error form is declared');
     }
 
+    /**
+     * The refusal capabilities' use_when names: {"error"} alone and exit 1,
+     * apart from the success envelope. --category is checked before the graph
+     * is read, so this holds where the graph is not built (CodeRabbit, dev#350).
+     */
+    #[Test]
+    public function review_graph_capabilities_refuses_an_unknown_category_with_the_error_alone(): void
+    {
+        [$exit, $text] = self::runIn(false, 'ai:review-graph:capabilities', ['--json' => true, '--category' => 'bogus']);
+
+        self::assertSame(1, $exit, $text);
+        $envelope = json_decode($text, true);
+        self::assertIsArray($envelope, 'one JSON object: ' . $text);
+        self::assertSame(['error'], array_keys($envelope));
+        self::assertIsString($envelope['error']);
+        self::assertStringContainsString('bogus', $envelope['error']);
+    }
+
     #[Test]
     public function ai_work_approve_prints_the_whole_approved_form_and_the_error_form(): void
     {
