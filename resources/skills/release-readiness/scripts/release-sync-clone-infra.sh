@@ -46,6 +46,10 @@ INFRA_FILES=(
     # Points the runner at the E2E phase's own app; bin/semitexa adds it to
     # the file set for that run only (tk-e2e-own-database).
     docker-compose.e2e.yml
+    # The edge (Caddy) for a project on the internet. The clone sets no
+    # EDGE_DOMAINS, so it is never loaded there; synced so the clone's file
+    # set is the scaffold's, like every other overlay.
+    docker-compose.edge.yml
     # Every Dockerfile a compose file above builds. docker-compose.test.yml
     # names the runner image semitexa/e2e-runner:<playwright>-axe<version>, and
     # the rebuild below builds it from this file: with the compose file synced
