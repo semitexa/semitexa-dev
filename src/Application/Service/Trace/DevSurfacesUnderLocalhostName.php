@@ -23,9 +23,10 @@ use Semitexa\Core\Request;
  * ThisMachine::localhostUrl() answers only for a request that would be let in
  * under the new name: a visitor through nginx's default upstream (HTTP/1.0),
  * another machine, or a forwarded visitor get no redirect and keep the 404.
- * Dev mode only. Only top-level page loads (GET or HEAD that navigate, or a
- * client that sends no Sec-Fetch-Mode, such as curl), so a script or a fetch
- * from a localhost page is never redirected across origins.
+ * Dev mode only. Only top-level page loads: GET or HEAD whose Sec-Fetch-Mode
+ * is navigate and whose Sec-Fetch-Dest is document, or a client that sends
+ * neither (curl). A script, a fetch or a frame inside a localhost page is
+ * never redirected across origins (review, dev#353: a frame navigates too).
  *
  * Before the route's own access listeners (authorization is 0).
  */
@@ -54,6 +55,10 @@ final class DevSurfacesUnderLocalhostName implements PipelineListenerInterface
         }
         $mode = $request->getHeader('Sec-Fetch-Mode');
         if (is_string($mode) && $mode !== '' && strtolower($mode) !== 'navigate') {
+            return null;
+        }
+        $dest = $request->getHeader('Sec-Fetch-Dest');
+        if (is_string($dest) && $dest !== '' && strtolower($dest) !== 'document') {
             return null;
         }
 

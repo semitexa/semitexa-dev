@@ -28,6 +28,9 @@ final class DevSurfacesUnderLocalhostNameTest extends TestCase
 
     private string $routeFile = '';
 
+    /** @var array<string, string> ThisMachine's overrides as they came in, put back after (review, dev#353) */
+    private array $machine = [];
+
     protected function setUp(): void
     {
         foreach (self::ENV as $key) {
@@ -35,6 +38,9 @@ final class DevSurfacesUnderLocalhostNameTest extends TestCase
             putenv($key . '=');
         }
         putenv('APP_ENV=dev');
+        foreach (['routeFile', 'containerMarker', 'sysNet'] as $property) {
+            $this->machine[$property] = (string) (new \ReflectionProperty(ThisMachine::class, $property))->getValue();
+        }
         $this->routeFile = (string) tempnam(sys_get_temp_dir(), 'route');
         file_put_contents($this->routeFile, "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n"
             . "eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\n");
@@ -56,9 +62,9 @@ final class DevSurfacesUnderLocalhostNameTest extends TestCase
         @rmdir($this->routeFile . '.net/eth0');
         @rmdir($this->routeFile . '.net');
         @unlink($this->routeFile);
-        ThisMachine::useRouteFile('/proc/net/route');
-        ThisMachine::useContainerMarker('/.dockerenv');
-        ThisMachine::useSysNet('/sys/class/net');
+        ThisMachine::useRouteFile($this->machine['routeFile']);
+        ThisMachine::useContainerMarker($this->machine['containerMarker']);
+        ThisMachine::useSysNet($this->machine['sysNet']);
     }
 
     /** @return iterable<string, array{string, string, array<string, string>, ?string, 4?: string}> */
@@ -68,6 +74,8 @@ final class DevSurfacesUnderLocalhostNameTest extends TestCase
         yield 'curl from the host (no Sec-Fetch-Mode)' => ['GET', '/__ui/workbench', ['Host' => '127.0.0.1:9507'], 'http://app.localhost:9507/__ui/workbench'];
         yield 'HEAD is a page load too' => ['HEAD', '/__observatory', ['Host' => 'localhost:9507'], 'http://app.localhost:9507/__observatory'];
         yield 'a script a localhost page loads' => ['GET', '/__toolbar/toolbar.js', ['Host' => 'localhost:9507', 'Sec-Fetch-Mode' => 'no-cors'], null];
+        yield 'a frame inside a localhost page' => ['GET', '/__observatory', ['Host' => 'localhost:9507', 'Sec-Fetch-Mode' => 'navigate', 'Sec-Fetch-Dest' => 'iframe'], null];
+        yield 'a top-level document' => ['GET', '/__observatory', ['Host' => 'localhost:9507', 'Sec-Fetch-Mode' => 'navigate', 'Sec-Fetch-Dest' => 'document'], 'http://app.localhost:9507/__observatory'];
         yield 'a fetch' => ['GET', '/__observatory/feed', ['Host' => 'localhost:9507', 'Sec-Fetch-Mode' => 'cors'], null];
         yield 'a POST' => ['POST', '/__observatory/stage', ['Host' => 'localhost:9507'], null];
         yield 'not a dev surface' => ['GET', '/about', ['Host' => 'localhost:9507'], null];
