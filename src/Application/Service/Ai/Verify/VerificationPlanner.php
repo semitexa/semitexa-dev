@@ -99,6 +99,8 @@ final class VerificationPlanner
         'lint:ui-contracts',
         // A deleted stylesheet may have held the only declaration an unchanged template uses; a deleted pack leaves its siblings to read; a deleted or renamed project-graph test may be the one an accept names, a deleted helper one an extractor still imports.
         'lint:css-tokens', 'lint:locales', 'lint:graph-extractors',
+        // A deleted or renamed file may be a baselined one: the baseline entry is then stale (review, dev#355).
+        'lint:dependencies',
     ];
 
     private const ALL_LINTS = [
@@ -116,6 +118,7 @@ final class VerificationPlanner
         'lint:transport-doors',
         'lint:access',
         'lint:css-tokens', 'lint:locales', 'lint:shell-fallbacks', 'lint:graph-extractors',
+        'lint:dependencies',
     ];
 
     private readonly ModuleStructureTargetResolver $targetResolver;
@@ -649,7 +652,13 @@ final class VerificationPlanner
         array &$lintsByCommand,
         bool $onlyCrossFile = false,
     ): void {
-        $lints = [...(self::KIND_LINT_MAP[$file->kind] ?? []), ...(GraphExtractor\GraphExtractorScan::covers($file->path) ? ['lint:graph-extractors'] : [])]; // by path, not kind: PHP of the package (an extractor, a helper it reaches, a test an accept names) keeps its kind's lints
+        $lints = [
+            ...(self::KIND_LINT_MAP[$file->kind] ?? []),
+            // By path, not kind: PHP of the package (an extractor, a helper it reaches, a test an accept names) keeps its kind's lints.
+            ...(GraphExtractor\GraphExtractorScan::covers($file->path) ? ['lint:graph-extractors'] : []),
+            // A package's code or manifest: whether it loads a package it does not require (tk-lint-dependencies-gate).
+            ...(Dependencies\DependencyLint::covers($file->path) ? ['lint:dependencies'] : []),
+        ];
         foreach ($lints as $lint) {
             if ($onlyCrossFile && !in_array($lint, self::CROSS_FILE_LINTS, true)) {
                 continue;
@@ -675,7 +684,11 @@ final class VerificationPlanner
             if (!isset($lintsByCommand[$lint])) {
                 $lintsByCommand[$lint] = [
                     'triggeredBy' => [],
-                    'reason'      => $lint === 'lint:graph-extractors' ? 'project-graph change requires lint:graph-extractors' : "{$file->kind} change requires {$lint}",
+                    'reason'      => match ($lint) {
+                        'lint:graph-extractors' => 'project-graph change requires lint:graph-extractors',
+                        'lint:dependencies' => 'package code or manifest change requires lint:dependencies',
+                        default => "{$file->kind} change requires {$lint}",
+                    },
                 ];
             }
             $lintsByCommand[$lint]['triggeredBy'][] = $file->path;

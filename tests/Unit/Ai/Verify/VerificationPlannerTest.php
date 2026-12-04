@@ -117,6 +117,8 @@ class VerificationPlannerTest extends TestCase
             'lint:css-tokens',
             'lint:deferred-slots',
             'lint:deferred-twig',
+            // A package's code loading a package it does not require.
+            'lint:dependencies',
             'lint:di',
             // Project-graph extractors: a read beyond the file a refresh re-reads.
             'lint:graph-extractors',
@@ -224,6 +226,28 @@ class VerificationPlannerTest extends TestCase
         // vanished path is a template nobody can read any more, so a lint
         // that would open it is scheduled against a file that is not there.
         $this->assertSame(['lint:css-tokens', 'lint:deferred-slots', 'lint:components', 'lint:ui-contracts'], $this->lintCommandNames($plan));
+    }
+
+    public function test_a_deleted_package_file_or_a_manifest_runs_the_dependency_lint(): void
+    {
+        // Review, dev#355: a deleted file may be a baselined one, and the
+        // baseline entry is then stale; nothing reported it.
+        $deleted = $this->planner()->plan([
+            new ChangedFile('packages/semitexa-a/src/Old.php', ChangedFile::KIND_PHP_OTHER, ChangedFile::STATUS_DELETED),
+        ], VerificationPlan::SCOPE_STANDARD);
+        $lint = array_values(array_filter($this->targetsOfType($deleted, VerificationTarget::TYPE_LINT), static fn (VerificationTarget $t): bool => $t->commandName === 'lint:dependencies'));
+        $this->assertCount(1, $lint, 'scheduled for the vanished path');
+        $this->assertSame(['--file' => ['packages/semitexa-a/src/Old.php']], $lint[0]->commandInput);
+
+        // A manifest reads every package: a new, longer namespace prefix moves
+        // an unchanged file's edge to the package that declared it.
+        $manifest = $this->planner()->plan([
+            new ChangedFile('packages/semitexa-c/composer.json', ChangedFile::KIND_NON_PHP),
+            new ChangedFile('packages/semitexa-c/src/New.php', ChangedFile::KIND_PHP_OTHER),
+        ], VerificationPlan::SCOPE_STANDARD);
+        $lint = array_values(array_filter($this->targetsOfType($manifest, VerificationTarget::TYPE_LINT), static fn (VerificationTarget $t): bool => $t->commandName === 'lint:dependencies'));
+        $this->assertCount(1, $lint);
+        $this->assertSame([], $lint[0]->commandInput, 'every package, not packages/semitexa-c alone');
     }
 
     public function test_deleted_files_are_kept_in_plan_but_skip_execution(): void

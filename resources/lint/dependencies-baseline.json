@@ -1,0 +1,47 @@
+{
+    "_": "Files that load another Semitexa package's class without requiring it (or, in core, at all), as they stood when lint:dependencies began. Only shrinks: bin/semitexa lint:dependencies --shrink-baseline removes what is fixed; nothing adds to it.",
+    "edges": {
+        "semitexa/core -> semitexa/locale": [
+            "src/Lifecycle/LifecycleComponentRegistry.php",
+            "src/Lifecycle/LocalePhase.php"
+        ],
+        "semitexa/core -> semitexa/orm": [
+            "src/Container/ContainerFactory.php"
+        ],
+        "semitexa/core -> semitexa/ssr": [
+            "src/Server/SwooleBootstrap.php"
+        ],
+        "semitexa/dev -> semitexa/crud": [
+            "src/Application/Service/Generation/Builder/CrudPlanBuilder.php"
+        ],
+        "semitexa/graphql -> semitexa/ssr": [
+            "src/Application/Service/Runtime/GraphqlSseSubscriptionStreamer.php"
+        ],
+        "semitexa/project-graph -> semitexa/auth": [
+            "src/Application/Service/Extractor/Attribute/AuthExtractor.php"
+        ],
+        "semitexa/project-graph -> semitexa/authorization": [
+            "src/Application/Service/Extractor/Attribute/AuthExtractor.php",
+            "src/Application/Service/Extractor/Attribute/ExecutionFlowExtractor.php",
+            "src/Application/Service/Extractor/Attribute/PayloadExtractor.php"
+        ],
+        "semitexa/project-graph -> semitexa/ledger": [
+            "src/Application/Service/Extractor/Attribute/NatsSubjectExtractor.php"
+        ],
+        "semitexa/project-graph -> semitexa/scheduler": [
+            "src/Application/Service/Extractor/Attribute/SchedulerExtractor.php"
+        ],
+        "semitexa/project-graph -> semitexa/ssr": [
+            "src/Application/Service/Extractor/Attribute/SsrExtractor.php"
+        ],
+        "semitexa/project-graph -> semitexa/tenancy": [
+            "src/Application/Service/Extractor/Attribute/TenancyExtractor.php"
+        ],
+        "semitexa/testing -> semitexa/platform-user": [
+            "src/Application/Service/E2e/Fixture/SignInOwnerFixture.php"
+        ],
+        "semitexa/webhooks -> semitexa/auth": [
+            "src/Auth/WebhookAuthHandler.php"
+        ]
+    }
+}

@@ -11,6 +11,7 @@ use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFile;
 use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFileClassifier;
 use Semitexa\Dev\Application\Service\Ai\Verify\ContractMoveResolver;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationPlan;
+use Semitexa\Dev\Application\Service\Ai\Verify\Dependencies\DependencyLint;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationPlanner;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationTarget;
 
@@ -146,6 +147,7 @@ final class VerifyTargetSelectionEndToEndTest extends TestCase
                     'lint:css-tokens',
                     'lint:deferred-slots',
                     'lint:deferred-twig',
+                    'lint:dependencies',
                     'lint:di',
                     'lint:graph-extractors',
                     'lint:handlers',
@@ -180,6 +182,15 @@ final class VerifyTargetSelectionEndToEndTest extends TestCase
                 $lints,
                 static fn (string $lint): bool => $lint !== 'lint:mechanisms',
             ));
+            // A package's own code is also read for what it loads from packages it does not require
+            // (tk-lint-dependencies-gate); a module's code is no package's. Every
+            // row names PHP under a package's src/, so it is expected outright,
+            // not by asking the covers() the planner asks too (review, dev#355).
+            if (!$isBroad) {
+                self::assertStringEndsWith('.php', $suffix);
+                $packageLints[] = 'lint:dependencies';
+                sort($packageLints);
+            }
 
             $out[$name . ' (package)'] = ['packages/semitexa-ssr/src/' . $suffix, $kind, $packageLints];
             $out[$name . ' (module)'] = ['src/modules/Foo/src/' . $suffix, $kind, $lints];
@@ -304,15 +315,15 @@ final class VerifyTargetSelectionEndToEndTest extends TestCase
             self::assertSame(ChangedFile::KIND_SERVICE, $classified->kind, $path);
             $names = $this->lintCommandNames($this->planner()->plan([$classified], VerificationPlan::SCOPE_STANDARD));
             sort($names);
-            self::assertSame(['lint:di', 'lint:graph-extractors', 'lint:scoping'], $names, $path);
+            self::assertSame(['lint:dependencies', 'lint:di', 'lint:graph-extractors', 'lint:scoping'], $names, $path);
         }
         foreach ([
-            'packages/semitexa-project-graph/src/Application/Service/Parser/ClassDeclarationReader.php' => ['lint:di', 'lint:graph-extractors', 'lint:scoping'],
-            'packages/semitexa-project-graph/src/Application/Service/Index/IncrementalEngine.php' => ['lint:di', 'lint:graph-extractors', 'lint:scoping'],
+            'packages/semitexa-project-graph/src/Application/Service/Parser/ClassDeclarationReader.php' => ['lint:dependencies', 'lint:di', 'lint:graph-extractors', 'lint:scoping'],
+            'packages/semitexa-project-graph/src/Application/Service/Index/IncrementalEngine.php' => ['lint:dependencies', 'lint:di', 'lint:graph-extractors', 'lint:scoping'],
             'packages/semitexa-project-graph/tests/Integration/UiFlowRefreshConvergenceTest.php' => ['lint:graph-extractors', 'lint:test-integrity'],
             // A document in the directory, a same-named directory elsewhere: each keeps what its kind selects.
             'packages/semitexa-project-graph/src/Application/Service/Extractor/NOTES.md' => [],
-            'packages/semitexa-dev/src/Application/Service/Extractor/Thing.php' => ['lint:di', 'lint:scoping'],
+            'packages/semitexa-dev/src/Application/Service/Extractor/Thing.php' => ['lint:dependencies', 'lint:di', 'lint:scoping'],
             'src/modules/Shop/src/Application/Service/Extractor/Thing.php' => ['lint:di', 'lint:mechanisms', 'lint:scoping'],
         ] as $path => $expected) {
             $names = $this->lintCommandNames($this->planner()->plan([$classifier->classify($path)], VerificationPlan::SCOPE_STANDARD));
@@ -351,7 +362,8 @@ final class VerifyTargetSelectionEndToEndTest extends TestCase
         $test = 'packages/semitexa-project-graph/tests/Integration/UiFlowRefreshConvergenceTest.php';
         $extractor = 'packages/semitexa-project-graph/src/Application/Service/Extractor/TemplateRenderExtractor.php';
         // A deleted test selected lint:test-integrity before this; a deleted service selected nothing.
-        foreach ([$test => [ChangedFile::KIND_TEST, ['lint:graph-extractors', 'lint:test-integrity'], ['lint:test-integrity']], $extractor => [ChangedFile::KIND_SERVICE, ['lint:graph-extractors'], []]] as $path => [$kind, $expected, $minimal]) {
+        // A deleted package source may be a baselined one, so lint:dependencies too (review, dev#355).
+        foreach ([$test => [ChangedFile::KIND_TEST, ['lint:graph-extractors', 'lint:test-integrity'], ['lint:test-integrity']], $extractor => [ChangedFile::KIND_SERVICE, ['lint:dependencies', 'lint:graph-extractors'], []]] as $path => [$kind, $expected, $minimal]) {
             $deleted = new ChangedFile($path, $kind, ChangedFile::STATUS_DELETED);
             $names = $this->lintCommandNames($this->planner()->plan([$deleted], VerificationPlan::SCOPE_STANDARD));
             sort($names);
