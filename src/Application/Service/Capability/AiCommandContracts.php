@@ -229,18 +229,6 @@ final class AiCommandContracts
                     'hotspots' => 'Matched nodes the graph marks as hotspots',
                 ],
             ],
-            'ai:review-graph:diff' => [
-                'use_when' => 'Seeing what the last scan changed in the graph: nodes and edges added or removed, by type, and modules that appeared or went. `--base=<ref>` compares the working tree with a git ref edge by edge instead. Needs the project graph (ai:review-graph:generate). The outputs below are those of `--format=json` with no --base.',
-                'outputs' => [
-                    'by_type' => 'Node and edge changes counted per type',
-                    'previous_scan' => 'When the scan compared with ran, else null',
-                    'current_scan' => 'When the latest scan ran',
-                    'nodes' => 'Node counts: previous, current and delta',
-                    'edges' => 'Edge counts: previous, current and delta',
-                    'new_modules' => 'Modules the latest scan found and the previous did not',
-                    'removed_modules' => 'Modules the previous scan had and the latest did not',
-                ],
-            ],
             'ai:review-graph:findings' => [
                 'use_when' => 'Looking for dead code and dependency loops: unused classes graded by confidence and class cycles. `--kind=flows` and `--kind=ui` report where a business flow or a UI link stops instead. Needs the project graph (ai:review-graph:generate). The outputs below are those of `--format=json` with the default kind (all).',
                 'outputs' => [

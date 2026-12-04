@@ -29,6 +29,9 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
     private const UNDECLARED = [
         'ai',
+        // diff saves the scan it compared with as the next run's baseline:
+        // a run here would move the developer's own (CodeRabbit, dev#358).
+        'ai:review-graph:diff',
         'ai:review-graph:event-trace', 'ai:review-graph:flow-trace', 'ai:review-graph:generate',
         'ai:review-graph:intelligence', 'ai:review-graph:query', 'ai:review-graph:watch',
     ];
@@ -77,7 +80,6 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:review-graph:ui-flow' => [['--json' => true]],
         // These take --format=json where the others take --json.
         'ai:review-graph:context' => [['task' => 'Semitexa\\Core\\Request', '--format' => 'json']],
-        'ai:review-graph:diff' => [['--format' => 'json']],
         'ai:review-graph:findings' => [['--format' => 'json', '--no-refresh' => true]],
         'ai:review-graph:module' => [['module' => 'Core', '--format' => 'json']],
         'ai:review-graph:show' => [['focus' => 'Semitexa\\Core\\Request', '--format' => 'json']],
@@ -119,7 +121,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
      * its first generate stops in the SQLite schema sync, in-process.
      */
     private const NEEDS_THE_GRAPH = [
-        'ai:review-graph:capabilities', 'ai:review-graph:context', 'ai:review-graph:diff', 'ai:review-graph:findings',
+        'ai:review-graph:capabilities', 'ai:review-graph:context', 'ai:review-graph:findings',
         'ai:review-graph:impact', 'ai:review-graph:module', 'ai:review-graph:show', 'ai:review-graph:ui-flow',
     ];
 
@@ -294,9 +296,17 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         self::assertSame([], array_values(array_diff(array_keys(AiCommandContracts::all()), array_keys(self::RUNS))), 'every declared command has a run here');
 
         $notCompared = [];
+        // Asked once, before any run: without a built graph module refuses a
+        // module it cannot see and context answers with nothing, neither with
+        // "Graph is empty" (CodeRabbit, dev#358).
+        $graphBuilt = self::graphBuilt();
         foreach (AiCommandContracts::all() as $name => $contract) {
             foreach (self::RUNS[$name] as $options) {
                 $run = $name . ' ' . implode(' ', array_map(static fn (string $k, bool|string $v): string => is_string($v) ? $v : $k, array_keys($options), $options));
+                if (!$graphBuilt && in_array($name, self::NEEDS_THE_GRAPH, true)) {
+                    $notCompared[] = $run;
+                    continue;
+                }
                 [$exit, $text] = self::runIn(isset($options[self::SCRATCH]), $name, array_diff_key($options, [self::SCRATCH => true, self::LOG => true]), isset($options[self::LOG]), self::SETUP[$name] ?? []);
                 // verify:accept-test-change a run that needs the project graph is listed and the test marked incomplete where the graph is not built; every other run is checked as before (CodeRabbit, dev#350)
                 if ($exit !== 0 && in_array($name, self::NEEDS_THE_GRAPH, true) && str_contains($text, 'Graph is empty')) {
@@ -317,6 +327,15 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         if ($notCompared !== []) {
             self::markTestIncomplete('Not compared, the project graph is not built (ai:review-graph:generate): ' . implode('; ', $notCompared));
         }
+    }
+
+    /** Whether the project's graph holds nodes of the current code. */
+    private static function graphBuilt(): bool
+    {
+        [$exit, $text] = self::runIn(false, 'ai:review-graph:stats', ['--json' => true]);
+        $stats = json_decode($text, true);
+
+        return $exit === 0 && is_array($stats) && is_int($stats['live_nodes'] ?? null) && $stats['live_nodes'] > 0;
     }
 
     /**
