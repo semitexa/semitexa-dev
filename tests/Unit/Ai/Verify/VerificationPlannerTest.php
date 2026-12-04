@@ -117,6 +117,8 @@ class VerificationPlannerTest extends TestCase
             'lint:css-tokens',
             'lint:deferred-slots',
             'lint:deferred-twig',
+            // A package's code loading a package it does not require.
+            'lint:dependencies',
             'lint:di',
             // Project-graph extractors: a read beyond the file a refresh re-reads.
             'lint:graph-extractors',

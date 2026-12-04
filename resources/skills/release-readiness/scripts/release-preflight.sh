@@ -182,6 +182,9 @@ run_soft_stage "capability-index-freshness" "$SCRIPT_DIR/release-capability-inde
 # step 2 of one source for bin/semitexa: it describes scaffold/ in a form every
 # released update reads, and keeps every hash of the installer's last tag.
 run_soft_stage "installer-manifest-fresh" "$SCRIPT_DIR/release-installer-manifest-check.sh"
+# Every package requires what it loads (tk-lint-dependencies-gate): an edge
+# nobody declared works only while ultimate installs everything together.
+run_soft_stage "dependencies-declared" "$SCRIPT_DIR/release-dependencies-check.sh"
 # The sites that run on the framework boot on what we are about to ship. The
 # private semitexa.com packages were outside every gate until 2026-10-08, when a
 # feed the new core refused kept the host's auto-deploy rolling back for three days.

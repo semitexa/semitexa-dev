@@ -33,6 +33,9 @@ final class VerifyLintSetIsDeclaredTest extends TestCase
         'lint:css-tokens',
         'lint:deferred-slots',
         'lint:deferred-twig',
+        // A package that loads another package's class without requiring it; scheduled by path for a package's code or manifest.
+        // Its own lint on purpose: it reads composer.json beside the code and keeps a baseline, which no existing lint does (dependency audit, Fable 04.12, plan item 1).
+        'lint:dependencies',
         'lint:di',
         // Reads tokens of project-graph extractors and looks an accepted test up; scheduled by path, not kind (design 2026-11-19, class 5).
         'lint:graph-extractors',

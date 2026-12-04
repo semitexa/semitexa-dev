@@ -29,6 +29,8 @@ final class LintTargetInput
             'lint:shell-fallbacks' => ['--file' => $triggeredBy] + ($broad ? ['--all' => true] : []),
             // The changed files of the package; the lint reads every extractor when one of them is a test or a class no extractor runs, and on a broad run.
             'lint:graph-extractors' => ['--file' => $triggeredBy] + ($broad ? ['--all' => true] : []),
+            // The packages the changed files belong to; a broad run reads every package.
+            'lint:dependencies' => $broad ? [] : ['--file' => $triggeredBy],
             default => [],
         };
     }

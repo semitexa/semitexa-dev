@@ -75,6 +75,11 @@ Default assumptions:
   A gate: it fails when a newly named setting is not in that package's `CHANGELOG.md`, or when
   something could not be read (`required-settings-notes` writes the sections again after
   `upgrade-notes-removed`, which rewrites the file)
+- **the `dependencies-declared` stage runs `lint:dependencies` over every package** in the monorepo:
+  a package that loads another package's class without requiring it, or semitexa/core loading any
+  other package's class, fails the cut. Today's cases are a baseline in semitexa/dev
+  (`packages/semitexa-dev/resources/lint/dependencies-baseline.json`) that only shrinks; ai:verify runs the same lint on
+  the packages a change touches (tk-lint-dependencies-gate)
 - **the `bc-gate` stage holds the stability contract** (docs: get-started/stability). Per package
   it runs roave/backward-compatibility-check against the package's previous tag, inside the
   clone's app container (roave needs bcmath and intl, which the image carries since 2026-10-30;
