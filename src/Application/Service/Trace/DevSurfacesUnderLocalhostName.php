@@ -28,6 +28,11 @@ use Semitexa\Core\Request;
  * neither (curl). A script, a fetch or a frame inside a localhost page is
  * never redirected across origins (review, dev#353: a frame navigates too).
  *
+ * Only the developer tools: this package's own /__ routes and platform-ui's
+ * Workbench. The other /__ paths are the application's (ssr's SSE endpoints
+ * /__semitexa_kiss and /__semitexa_hug, its error pages) and are left alone
+ * (tk-dev-localhost-redirect-only-dev-surfaces).
+ *
  * Before the route's own access listeners (authorization is 0).
  */
 #[AsPipelineListener(phase: AuthCheck::class, priority: -10)]
@@ -35,13 +40,24 @@ final class DevSurfacesUnderLocalhostName implements PipelineListenerInterface
 {
     public function handle(RequestPipelineContext $context): void
     {
-        if ($context->reRun) {
+        if ($context->reRun || !self::isDevSurface($context->requestDto::class, $context->request->getServedPath())) {
             return;
         }
         $location = self::target($context->request);
         if ($location !== null) {
             throw new DevSurfaceMovedException($location);
         }
+    }
+
+    /** Whether the route is one of the developer tools, by its payload class and path. */
+    public static function isDevSurface(string $payloadClass, string $path): bool
+    {
+        if (!str_starts_with($path, '/__')) {
+            return false;
+        }
+
+        return str_starts_with($payloadClass, 'Semitexa\\Dev\\')
+            || $path === '/__ui/workbench' || str_starts_with($path, '/__ui/workbench/');
     }
 
     /** The URL to send this request to, or null to leave it alone. */
