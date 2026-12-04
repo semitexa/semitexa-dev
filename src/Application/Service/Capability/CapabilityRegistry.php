@@ -16,7 +16,8 @@ final class CapabilityRegistry
                 name: 'ai:ask',
                 kind: 'introspection',
                 summary: 'Agent-facing introspection facade. One entry point, one subject argument (capabilities, mechanisms, components, project, module, route, event, path, api, logs).',
-                use_when: 'Any agent read-only question: start here instead of the underlying dev:graph:* / logs:app commands.',
+                // When to use it and what it prints are declared in AiCommandContracts, which wins.
+                use_when: '',
                 avoid_when: 'You are writing code or performing non-introspection work.',
                 required_inputs: [
                     'subject' => ['type' => 'string', 'description' => 'One of: capabilities, mechanisms, components, project, module, route, event, path, api, logs'],
@@ -36,9 +37,7 @@ final class CapabilityRegistry
                     'with-demo' => ['type' => 'flag', 'description' => 'Also search the demo and showcase packages (for subject=api)', 'default' => false],
                     'json' => ['type' => 'flag', 'description' => 'Emit JSON envelope (target-dependent shape)', 'default' => false],
                 ],
-                outputs: [
-                    'envelope' => 'Forwarded output from the resolved target command (dev:graph:* or logs:app)',
-                ],
+                outputs: [],
                 supports: ['--json'],
                 follow_up: [],
             ),
