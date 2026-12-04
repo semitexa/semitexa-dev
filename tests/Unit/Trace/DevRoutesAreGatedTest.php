@@ -42,8 +42,15 @@ final class DevRoutesAreGatedTest extends TestCase
             $lines = file((string) $method->getFileName()) ?: [];
             self::assertNotSame([], $lines, "{$handler} is readable");
             $body = implode('', array_slice($lines, $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1));
-            if (preg_match('/\$this->gate->allows(DevTools)?\(\)/', $body) !== 1) {
-                $ungated[] = "{$path} ({$payload}): {$handler}::handle() does not ask \$this->gate";
+            // Asked in a shape that refuses (review, dev#352): a refusal that
+            // returns, or a ternary whose protected work is the yes branch.
+            // A bare call whose answer is dropped does not count.
+            // The negated call anywhere in one if's condition, and the block
+            // under that condition opens with its return.
+            $refuses = preg_match('/if \(((?!\)\s*\{).)*!\$this->gate->allows(?:DevTools)?\(\)((?!\)\s*\{).)*\)\s*\{\s*return\b/s', $body) === 1;
+            $guards = preg_match('/=\s*(?:[^;=]*&&\s*)?\$this->gate->allows(?:DevTools)?\(\)\s*\?/s', $body) === 1;
+            if (!$refuses && !$guards) {
+                $ungated[] = "{$path} ({$payload}): {$handler}::handle() does not refuse on \$this->gate";
             }
         }
 
@@ -81,7 +88,7 @@ final class DevRoutesAreGatedTest extends TestCase
         foreach ($this->classesIn('Handler/PayloadHandler', 'Semitexa\\Dev\\Application\\Handler\\PayloadHandler\\') as $class) {
             foreach ((new \ReflectionClass($class))->getAttributes(AsPayloadHandler::class) as $attribute) {
                 $payload = $attribute->getArguments()['payload'] ?? null;
-                if (is_string($payload)) {
+                if (is_string($payload) && class_exists($payload)) {
                     $handlers[$payload] = $class;
                 }
             }
@@ -97,6 +104,10 @@ final class DevRoutesAreGatedTest extends TestCase
         self::assertNotSame([], $files, "{$dir} has classes");
         $classes = [];
         foreach ($files as $file) {
+            // Read here, whatever the autoloader already holds: a class loaded
+            // by an earlier test would hide a file that can no longer be read
+            // (review, dev#352).
+            self::assertIsString(@file_get_contents($file), "{$file} is readable");
             $class = $namespace . basename($file, '.php');
             self::assertTrue(class_exists($class) || interface_exists($class) || trait_exists($class) || enum_exists($class), "{$file} declares {$class}");
             if (class_exists($class)) {
