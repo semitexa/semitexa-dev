@@ -88,9 +88,10 @@ final class DevRoutesAreGatedTest extends TestCase
         foreach ($this->classesIn('Handler/PayloadHandler', 'Semitexa\\Dev\\Application\\Handler\\PayloadHandler\\') as $class) {
             foreach ((new \ReflectionClass($class))->getAttributes(AsPayloadHandler::class) as $attribute) {
                 $payload = $attribute->getArguments()['payload'] ?? null;
-                if (is_string($payload) && class_exists($payload)) {
-                    $handlers[$payload] = $class;
-                }
+                // Failed, not skipped: discovery registers whatever string it is
+                // given, and only lint:handlers would say (review, dev#352).
+                self::assertTrue(is_string($payload) && class_exists($payload), "{$class} names a payload class that loads");
+                $handlers[$payload] = $class;
             }
         }
 
