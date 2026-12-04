@@ -29,11 +29,8 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
     private const UNDECLARED = [
         'ai',
-        'ai:review-graph:context',
-        'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
-        'ai:review-graph:flow-trace', 'ai:review-graph:generate',
-        'ai:review-graph:intelligence', 'ai:review-graph:module', 'ai:review-graph:query',
-        'ai:review-graph:show', 'ai:review-graph:watch',
+        'ai:review-graph:event-trace', 'ai:review-graph:flow-trace', 'ai:review-graph:generate',
+        'ai:review-graph:intelligence', 'ai:review-graph:query', 'ai:review-graph:watch',
     ];
 
     /**
@@ -78,6 +75,12 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         // A core class every project's graph holds; depth 1 keeps the run short.
         'ai:review-graph:impact' => [['target' => 'Semitexa\\Core\\Request', '--depth' => '1', '--json' => true]],
         'ai:review-graph:ui-flow' => [['--json' => true]],
+        // These take --format=json where the others take --json.
+        'ai:review-graph:context' => [['task' => 'Semitexa\\Core\\Request', '--format' => 'json']],
+        'ai:review-graph:diff' => [['--format' => 'json']],
+        'ai:review-graph:findings' => [['--format' => 'json', '--no-refresh' => true]],
+        'ai:review-graph:module' => [['module' => 'Core', '--format' => 'json']],
+        'ai:review-graph:show' => [['focus' => 'Semitexa\\Core\\Request', '--format' => 'json']],
         'ai:skills' => [['--json' => true]],
         // No journal in the scratch root: an empty snapshot, every key still
         // printed. The journal is off outside dev; ENV turns on the monitor tier.
@@ -115,7 +118,10 @@ final class AiCommandsDeclareOutputsTest extends TestCase
      * passing (CodeRabbit, dev#350). A scratch root's own graph is no way out:
      * its first generate stops in the SQLite schema sync, in-process.
      */
-    private const NEEDS_THE_GRAPH = ['ai:review-graph:capabilities', 'ai:review-graph:impact', 'ai:review-graph:ui-flow'];
+    private const NEEDS_THE_GRAPH = [
+        'ai:review-graph:capabilities', 'ai:review-graph:context', 'ai:review-graph:diff', 'ai:review-graph:findings',
+        'ai:review-graph:impact', 'ai:review-graph:module', 'ai:review-graph:show', 'ai:review-graph:ui-flow',
+    ];
 
     /**
      * A run whose full envelope comes with another exit code. ai:verify in a

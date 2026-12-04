@@ -217,6 +217,38 @@ final class AiCommandContracts
                     'next_command' => 'The commands that prove and record a change, empty without targets',
                 ],
             ],
+            'ai:review-graph:context' => [
+                'use_when' => 'Starting a task with the graph\'s view of it: the nodes whose names match the words given, and what those depend on and what depends on them, with related flows, events and hotspots. Needs the project graph (ai:review-graph:generate). The outputs below are those of `<task> --format=json`.',
+                'outputs' => [
+                    'task' => 'The words the context was built for',
+                    'matched_nodes' => 'Nodes whose names match them: id, fqcn, type, file and line',
+                    'related_flows' => 'Business flows that pass through those nodes',
+                    'related_events' => 'Events those nodes raise or listen to',
+                    'dependencies' => 'What the matched nodes depend on: target and edge type',
+                    'dependents' => 'What depends on the matched nodes: source and edge type',
+                    'hotspots' => 'Matched nodes the graph marks as hotspots',
+                ],
+            ],
+            'ai:review-graph:diff' => [
+                'use_when' => 'Seeing what the last scan changed in the graph: nodes and edges added or removed, by type, and modules that appeared or went. `--base=<ref>` compares the working tree with a git ref edge by edge instead. Needs the project graph (ai:review-graph:generate). The outputs below are those of `--format=json` with no --base.',
+                'outputs' => [
+                    'by_type' => 'Node and edge changes counted per type',
+                    'previous_scan' => 'When the scan compared with ran, else null',
+                    'current_scan' => 'When the latest scan ran',
+                    'nodes' => 'Node counts: previous, current and delta',
+                    'edges' => 'Edge counts: previous, current and delta',
+                    'new_modules' => 'Modules the latest scan found and the previous did not',
+                    'removed_modules' => 'Modules the previous scan had and the latest did not',
+                ],
+            ],
+            'ai:review-graph:findings' => [
+                'use_when' => 'Looking for dead code and dependency loops: unused classes graded by confidence and class cycles. `--kind=flows` and `--kind=ui` report where a business flow or a UI link stops instead. Needs the project graph (ai:review-graph:generate). The outputs below are those of `--format=json` with the default kind (all).',
+                'outputs' => [
+                    'unused' => 'Classes nothing reaches: id, node, fqcn, module and confidence',
+                    'cycles' => 'Dependency loops: id and the member nodes',
+                    'coverage' => 'What the graph could not see: whether it is complete, gaps by kind, unresolved references and exclusions',
+                ],
+            ],
             'ai:review-graph:impact' => [
                 'use_when' => 'Before changing a class, file or graph node: what depends on it, how far away, and in which modules, so the change is made knowing what it reaches. `--depth` bounds the walk (default 5). Needs the project graph (ai:review-graph:generate). The outputs below are those of `<target> --json`.',
                 'outputs' => [
@@ -226,6 +258,31 @@ final class AiCommandContracts
                     'max_depth' => 'The depth the walk went to',
                     'modules' => 'Impacted nodes counted per module',
                     'coverage' => 'What the graph could not see: whether it is complete, gaps by kind, unresolved references and exclusions',
+                ],
+            ],
+            'ai:review-graph:module' => [
+                'use_when' => 'Learning one module before changing it: its counts of classes, handlers, services, routes and events, its domain context, flows, events, hotspots and the edges that leave it. Needs the project graph (ai:review-graph:generate). The outputs below are those of `<module> --format=json`.',
+                'outputs' => [
+                    'module' => 'The module named',
+                    'summary' => 'Counts: classes, events, handlers, services, routes and external dependencies',
+                    'domain_context' => 'Name, description and criticality of the module\'s domain',
+                    'flows' => 'Business flows in the module',
+                    'events' => 'Events the module raises or handles (details with --include-events)',
+                    'hotspots' => 'Nodes of the module the graph marks as hotspots',
+                    'cross_module_deps' => 'Edges from the module to other modules: source, target and type',
+                ],
+            ],
+            'ai:review-graph:show' => [
+                'use_when' => 'Looking at the graph around one class, file or module: its nodes and edges with their types and modules. Other formats (dot, markdown, html) export the same slice. Needs the project graph (ai:review-graph:generate). The outputs below are those of `<focus> --format=json`.',
+                'outputs' => [
+                    'nodes' => 'The nodes of the slice: id, type, fqcn, file, line and more',
+                    'edges' => 'The edges between them: sourceId, targetId, type and metadata',
+                    'node_types' => 'Nodes counted per type',
+                    'edge_types' => 'Edges counted per type',
+                    'total_nodes' => 'How many nodes the slice holds',
+                    'total_edges' => 'How many edges it holds',
+                    'modules' => 'Nodes counted per module',
+                    'truncated' => 'Whether the slice was cut short',
                 ],
             ],
             'ai:review-graph:stats' => [
