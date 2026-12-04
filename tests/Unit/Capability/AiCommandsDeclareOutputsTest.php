@@ -32,7 +32,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         // diff saves the scan it compared with as the next run's baseline:
         // a run here would move the developer's own (CodeRabbit, dev#358).
         'ai:review-graph:diff',
-        'ai:review-graph:event-trace', 'ai:review-graph:flow-trace', 'ai:review-graph:generate',
+        'ai:review-graph:generate',
         'ai:review-graph:intelligence', 'ai:review-graph:query', 'ai:review-graph:watch',
     ];
 
@@ -83,6 +83,9 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:review-graph:findings' => [['--format' => 'json', '--no-refresh' => true]],
         'ai:review-graph:module' => [['module' => 'Core', '--format' => 'json']],
         'ai:review-graph:show' => [['focus' => 'Semitexa\\Core\\Request', '--format' => 'json']],
+        // A core event and a payload of this package: every project's graph holds both.
+        'ai:review-graph:event-trace' => [['event' => 'HandlerCompleted', '--format' => 'json']],
+        'ai:review-graph:flow-trace' => [['flow' => 'Semitexa\\Dev\\Application\\Payload\\Request\\ExplorerCatalogPayload', '--format' => 'json']],
         'ai:skills' => [['--json' => true]],
         // No journal in the scratch root: an empty snapshot, every key still
         // printed. The journal is off outside dev; ENV turns on the monitor tier.
@@ -121,7 +124,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
      * its first generate stops in the SQLite schema sync, in-process.
      */
     private const NEEDS_THE_GRAPH = [
-        'ai:review-graph:capabilities', 'ai:review-graph:context', 'ai:review-graph:findings',
+        'ai:review-graph:capabilities', 'ai:review-graph:context', 'ai:review-graph:event-trace', 'ai:review-graph:findings', 'ai:review-graph:flow-trace',
         'ai:review-graph:impact', 'ai:review-graph:module', 'ai:review-graph:show', 'ai:review-graph:ui-flow',
     ];
 
