@@ -50,7 +50,11 @@ final class DependencyScan
         $require = [];
         foreach (glob(rtrim($root, '/') . '/packages/*/composer.json') ?: [] as $file) {
             $manifest = json_decode(self::read($file), true);
-            if (!is_array($manifest) || !is_string($manifest['name'] ?? null) || !str_starts_with($manifest['name'], 'semitexa/')) {
+            // Unreadable JSON fails: skipped, the package's classes would have no owner and its source no scan (review, dev#355).
+            if (!is_array($manifest)) {
+                throw new \RuntimeException("{$file} is not a JSON object: the dependency lint cannot tell which package it is.");
+            }
+            if (!is_string($manifest['name'] ?? null) || !str_starts_with($manifest['name'], 'semitexa/')) {
                 continue;
             }
             $name = $manifest['name'];

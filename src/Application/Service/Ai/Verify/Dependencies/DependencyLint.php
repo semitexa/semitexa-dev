@@ -135,7 +135,10 @@ final class DependencyLint
         ];
         $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
         // Said, not counted as removed: a baseline that was not written still holds the entries (review, dev#355).
-        if (@file_put_contents($file, $json) !== strlen($json)) {
+        // Written beside it and renamed over it, so a short write never leaves half a baseline.
+        $temporary = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (@file_put_contents($temporary, $json) !== strlen($json) || !@rename($temporary, $file)) {
+            @unlink($temporary);
             throw new \RuntimeException("{$file} could not be written: the baseline is as it was.");
         }
     }

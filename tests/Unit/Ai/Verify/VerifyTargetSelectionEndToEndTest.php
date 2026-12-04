@@ -183,8 +183,11 @@ final class VerifyTargetSelectionEndToEndTest extends TestCase
                 static fn (string $lint): bool => $lint !== 'lint:mechanisms',
             ));
             // A package's own code is also read for what it loads from packages it does not require
-            // (tk-lint-dependencies-gate); a module's code is no package's.
-            if (!$isBroad && DependencyLint::covers('packages/semitexa-ssr/src/' . $suffix)) {
+            // (tk-lint-dependencies-gate); a module's code is no package's. Every
+            // row names PHP under a package's src/, so it is expected outright,
+            // not by asking the covers() the planner asks too (review, dev#355).
+            if (!$isBroad) {
+                self::assertStringEndsWith('.php', $suffix);
                 $packageLints[] = 'lint:dependencies';
                 sort($packageLints);
             }

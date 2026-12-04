@@ -7,6 +7,7 @@ namespace Semitexa\Dev\Tests\Unit\Ai\Verify\Dependencies;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Dev\Application\Service\Ai\Verify\Dependencies\DependencyLint;
+use Semitexa\Dev\Application\Service\Ai\Verify\Dependencies\DependencyScan;
 
 /**
  * tk-lint-dependencies-gate: the two rules over a workspace of three
@@ -38,7 +39,12 @@ final class DependencyLintTest extends TestCase
     {
         $this->php('a', 'src/Uses.php', 'namespace Semitexa\\A; final class Uses { public function f() { return new \\Semitexa\\B\\Thing(); } }');
 
-        self::assertSame([], DependencyLint::check($this->root, [], $this->baseline)['problems']);
+        $result = DependencyLint::check($this->root, [], $this->baseline);
+        // Read, not skipped: every package scanned, and the load is seen as an edge it may have (review, dev#355).
+        self::assertSame(4, $result['scanned']);
+        self::assertSame(['src/Uses.php'], DependencyScan::edgesOf('semitexa/a', $this->root . '/packages/semitexa-a', DependencyScan::workspace($this->root)['namespaces'])['semitexa/b']['hard'] ?? null);
+        self::assertSame([], $result['breaches']);
+        self::assertSame([], $result['problems']);
     }
 
     #[Test]
@@ -57,7 +63,24 @@ final class DependencyLintTest extends TestCase
     {
         $this->php('a', 'src/Guarded.php', 'namespace Semitexa\\A; final class Guarded { public function f(?\\Semitexa\\C\\Typed $t) { if (class_exists(\\Semitexa\\C\\Thing::class)) { return new \\Semitexa\\C\\Thing(); } } }');
 
-        self::assertSame([], DependencyLint::check($this->root, [], $this->baseline)['problems']);
+        $result = DependencyLint::check($this->root, [], $this->baseline);
+        self::assertSame(4, $result['scanned']);
+        // Seen, and seen as soft: the edge is there with no hard load.
+        $edges = DependencyScan::edgesOf('semitexa/a', $this->root . '/packages/semitexa-a', DependencyScan::workspace($this->root)['namespaces']);
+        self::assertArrayHasKey('semitexa/c', $edges);
+        self::assertSame([], $edges['semitexa/c']['hard'] ?? []);
+        self::assertSame([], $result['problems']);
+    }
+
+    /** Review, dev#355: a manifest that reads but is not JSON would drop its package from the scan. */
+    #[Test]
+    public function a_manifest_that_is_not_json_fails_the_lint(): void
+    {
+        file_put_contents($this->root . '/packages/semitexa-b/composer.json', '{"name": "semitexa/b",');
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('packages/semitexa-b/composer.json is not a JSON object');
+        DependencyLint::check($this->root, [], $this->baseline);
     }
 
     #[Test]
@@ -143,6 +166,19 @@ final class DependencyLintTest extends TestCase
         } catch (\RuntimeException $e) {
             self::assertStringContainsString('could not be written', $e->getMessage());
         }
+        self::assertSame([], glob($this->root . '/baseline.json.*.tmp') ?: [], 'no temporary file is left');
+    }
+
+    /** Review, dev#355: written beside the baseline and renamed, never half a file. */
+    #[Test]
+    public function a_baseline_is_replaced_whole(): void
+    {
+        file_put_contents($this->baseline, '{"edges": {"semitexa/a -> semitexa/c": ["src/Old.php"]}}');
+
+        DependencyLint::writeBaseline($this->baseline, ['semitexa/a -> semitexa/c' => ['src/New.php']]);
+
+        self::assertSame(['semitexa/a -> semitexa/c' => ['src/New.php']], DependencyLint::readBaseline($this->baseline));
+        self::assertSame([], glob($this->root . '/baseline.json.*.tmp') ?: []);
     }
 
     #[Test]
