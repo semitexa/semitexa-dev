@@ -94,6 +94,26 @@ final class DevSurfacesUnderLocalhostNameTest extends TestCase
         self::assertSame($expected, DevSurfacesUnderLocalhostName::target($request));
     }
 
+    /** @return iterable<string, array{string, string, bool}> */
+    public static function surfaces(): iterable
+    {
+        yield 'the Observatory' => ['Semitexa\\Dev\\Application\\Payload\\Request\\ObservatoryPayload', '/__observatory', true];
+        yield 'the Workbench' => ['Semitexa\\PlatformUi\\Application\\Payload\\Request\\WorkbenchPayload', '/__ui/workbench', true];
+        yield 'under the Workbench' => ['Semitexa\\PlatformUi\\Application\\Payload\\Request\\WorkbenchPayload', '/__ui/workbench/forms', true];
+        yield "ssr's SSE stream" => ['Semitexa\\Ssr\\Application\\Payload\\Request\\SseKissPayload', '/__semitexa_kiss', false];
+        yield "ssr's hug endpoint" => ['Semitexa\\Ssr\\Application\\Payload\\Request\\HugEventPayload', '/__semitexa_hug', false];
+        yield "ssr's error page" => ['Semitexa\\Ssr\\Application\\Payload\\Request\\DefaultNotFoundPagePayload', '/__semitexa/error/404', false];
+        yield 'a name that only starts like the Workbench' => ['App\\Payload\\Workbenches', '/__ui/workbenches', false];
+        yield "the dev package's page outside /__" => ['Semitexa\\Dev\\Application\\Payload\\Request\\SomePayload', '/about', false];
+    }
+
+    #[Test]
+    #[DataProvider('surfaces')]
+    public function only_the_developer_tools_are_redirected(string $payloadClass, string $path, bool $expected): void
+    {
+        self::assertSame($expected, DevSurfacesUnderLocalhostName::isDevSurface($payloadClass, $path));
+    }
+
     #[Test]
     public function outside_dev_mode_nothing_is_sent_anywhere(): void
     {
