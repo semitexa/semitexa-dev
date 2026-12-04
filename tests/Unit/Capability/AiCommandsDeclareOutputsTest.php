@@ -31,9 +31,9 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai',
         'ai:review-graph:context',
         'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
-        'ai:review-graph:flow-trace', 'ai:review-graph:generate', 'ai:review-graph:impact',
+        'ai:review-graph:flow-trace', 'ai:review-graph:generate',
         'ai:review-graph:intelligence', 'ai:review-graph:module', 'ai:review-graph:query',
-        'ai:review-graph:show', 'ai:review-graph:ui-flow', 'ai:review-graph:watch',
+        'ai:review-graph:show', 'ai:review-graph:watch',
     ];
 
     /**
@@ -75,6 +75,9 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:verify:rules' => [['--json' => true]],
         'ai:orient' => [['--json' => true], ['--json' => true, '--full' => true]],
         'ai:review-graph:stats' => [['--json' => true]],
+        // A core class every project's graph holds; depth 1 keeps the run short.
+        'ai:review-graph:impact' => [['target' => 'Semitexa\\Core\\Request', '--depth' => '1', '--json' => true]],
+        'ai:review-graph:ui-flow' => [['--json' => true]],
         'ai:skills' => [['--json' => true]],
         // No journal in the scratch root: an empty snapshot, every key still
         // printed. The journal is off outside dev; ENV turns on the monitor tier.
@@ -112,7 +115,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
      * passing (CodeRabbit, dev#350). A scratch root's own graph is no way out:
      * its first generate stops in the SQLite schema sync, in-process.
      */
-    private const NEEDS_THE_GRAPH = ['ai:review-graph:capabilities'];
+    private const NEEDS_THE_GRAPH = ['ai:review-graph:capabilities', 'ai:review-graph:impact', 'ai:review-graph:ui-flow'];
 
     /**
      * A run whose full envelope comes with another exit code. ai:verify in a

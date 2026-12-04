@@ -217,6 +217,17 @@ final class AiCommandContracts
                     'next_command' => 'The commands that prove and record a change, empty without targets',
                 ],
             ],
+            'ai:review-graph:impact' => [
+                'use_when' => 'Before changing a class, file or graph node: what depends on it, how far away, and in which modules, so the change is made knowing what it reaches. `--depth` bounds the walk (default 5). Needs the project graph (ai:review-graph:generate). The outputs below are those of `<target> --json`.',
+                'outputs' => [
+                    'changed' => 'The graph node ids the target resolved to',
+                    'impacted' => 'Each node that depends on them: id, fqcn, type, module and distance',
+                    'total' => 'How many nodes are impacted',
+                    'max_depth' => 'The depth the walk went to',
+                    'modules' => 'Impacted nodes counted per module',
+                    'coverage' => 'What the graph could not see: whether it is complete, gaps by kind, unresolved references and exclusions',
+                ],
+            ],
             'ai:review-graph:stats' => [
                 'use_when' => 'Checking the project graph is built and current before asking it a question: how many files, nodes and edges it holds and when it was last generated.',
                 'outputs' => [
@@ -227,6 +238,20 @@ final class AiCommandContracts
                     'total_edges' => 'Edges recorded, current or not',
                     'live_edges' => 'Edges of the current code',
                     'node_counts' => 'Nodes by kind',
+                ],
+            ],
+            'ai:review-graph:ui-flow' => [
+                'use_when' => 'Seeing how a user moves through the app: the screens (GET routes that render a template) of each module and the links and forms between them. `--module` shows one module and its wires, `--screen` one screen with its links and forms. Needs the project graph (ai:review-graph:generate). The outputs below are those of the overview (no option).',
+                'outputs' => [
+                    'kind' => 'ui_flow',
+                    'view' => 'Which view this is: overview, module or screen',
+                    'status' => 'ok, or why the flow is partial',
+                    'message' => 'What a partial status means, else null',
+                    'project_root' => 'The project the graph was built from',
+                    'layers' => 'Each layer (navigation, action, data, access): whether the graph has it and whether it is shown',
+                    'modules' => 'Each module with screens: how many screens, ways between them and unresolved ways',
+                    'totals' => 'Screens, ways, unresolved ways and unresolved templates over the project',
+                    'next_command' => 'The command that opens one module, with why',
                 ],
             ],
             'ai:skills' => [
