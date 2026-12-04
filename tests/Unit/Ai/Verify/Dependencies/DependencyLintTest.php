@@ -74,9 +74,12 @@ final class DependencyLintTest extends TestCase
 
     /** Review, dev#355: a manifest that reads but is not JSON would drop its package from the scan. */
     #[Test]
-    public function a_manifest_that_is_not_json_fails_the_lint(): void
+    #[\PHPUnit\Framework\Attributes\TestWith(['{"name": "semitexa/b",'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['[]'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['"semitexa/b"'])]
+    public function a_manifest_that_is_not_a_json_object_fails_the_lint(string $manifest): void
     {
-        file_put_contents($this->root . '/packages/semitexa-b/composer.json', '{"name": "semitexa/b",');
+        file_put_contents($this->root . '/packages/semitexa-b/composer.json', $manifest);
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('packages/semitexa-b/composer.json is not a JSON object');
