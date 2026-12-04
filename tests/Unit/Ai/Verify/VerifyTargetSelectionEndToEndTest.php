@@ -359,7 +359,8 @@ final class VerifyTargetSelectionEndToEndTest extends TestCase
         $test = 'packages/semitexa-project-graph/tests/Integration/UiFlowRefreshConvergenceTest.php';
         $extractor = 'packages/semitexa-project-graph/src/Application/Service/Extractor/TemplateRenderExtractor.php';
         // A deleted test selected lint:test-integrity before this; a deleted service selected nothing.
-        foreach ([$test => [ChangedFile::KIND_TEST, ['lint:graph-extractors', 'lint:test-integrity'], ['lint:test-integrity']], $extractor => [ChangedFile::KIND_SERVICE, ['lint:graph-extractors'], []]] as $path => [$kind, $expected, $minimal]) {
+        // A deleted package source may be a baselined one, so lint:dependencies too (review, dev#355).
+        foreach ([$test => [ChangedFile::KIND_TEST, ['lint:graph-extractors', 'lint:test-integrity'], ['lint:test-integrity']], $extractor => [ChangedFile::KIND_SERVICE, ['lint:dependencies', 'lint:graph-extractors'], []]] as $path => [$kind, $expected, $minimal]) {
             $deleted = new ChangedFile($path, $kind, ChangedFile::STATUS_DELETED);
             $names = $this->lintCommandNames($this->planner()->plan([$deleted], VerificationPlan::SCOPE_STANDARD));
             sort($names);

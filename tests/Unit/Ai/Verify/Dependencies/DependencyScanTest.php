@@ -37,6 +37,11 @@ final class DependencyScanTest extends TestCase
         yield 'a string' => ["const X = 'Semitexa\\\\C\\\\Named';", ['Semitexa\\C\\Named' => 'string']];
         yield 'a method or argument named like the alias' => ['function f($o) { $o->Thing(); return $o->x(Thing: 1); }', []];
         yield 'a comment' => ['/** @var \\Semitexa\\C\\Doc */ // new \\Semitexa\\C\\Doc()', []];
+        // Review, dev#355.
+        yield 'a closure capture is no import' => ['$f = function () use ($c) { return new \\Semitexa\\C\\Far($c); };', ['Semitexa\\C\\Far' => 'hard']];
+        yield 'a trait adaptation, then another trait' => ['final class X { use Thing { f as g; } use Alias; }', ['Semitexa\\B\\Other' => 'hard', 'Semitexa\\B\\Thing' => 'hard']];
+        yield 'a namespace-relative name' => ['function f() { return new namespace\\Sub\\Near(); }', ['Semitexa\\A\\Sub\\Near' => 'hard']];
+        yield 'an alias in another case' => ['function f() { thing::make(); return new alias(); }', ['Semitexa\\B\\Other' => 'hard', 'Semitexa\\B\\Thing' => 'hard']];
     }
 
     /** @param array<string, string> $expected */
@@ -45,6 +50,15 @@ final class DependencyScanTest extends TestCase
     public function a_name_is_read_as_a_load_only_where_it_loads_the_class(string $body, array $expected): void
     {
         self::assertSame($expected, DependencyScan::referencesInPhp(self::HEAD . $body));
+    }
+
+    /** Review, dev#355: `namespace X { use ...; }` reads its imports, and so does the global `namespace { }`. */
+    #[Test]
+    public function the_imports_of_a_bracketed_namespace_are_read(): void
+    {
+        $found = DependencyScan::referencesInPhp("<?php\nnamespace Semitexa\\A {\nuse Semitexa\\B\\Thing;\nfunction f() { return new Thing(); }\n}\nnamespace {\nuse Semitexa\\C\\Far;\nFar::x();\n}\n");
+
+        self::assertSame(['Semitexa\\B\\Thing' => 'hard', 'Semitexa\\C\\Far' => 'hard'], $found);
     }
 
     #[Test]

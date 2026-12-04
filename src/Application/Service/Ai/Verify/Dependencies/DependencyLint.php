@@ -106,7 +106,11 @@ final class DependencyLint
         if (!is_file($file)) {
             return [];
         }
-        $data = json_decode((string) file_get_contents($file), true);
+        $contents = @file_get_contents($file);
+        if ($contents === false) {
+            throw new \RuntimeException("{$file} cannot be read: the dependency baseline is needed to tell a known edge from a new one.");
+        }
+        $data = json_decode($contents, true);
         if (!is_array($data) || !is_array($data['edges'] ?? null)) {
             throw new \RuntimeException("{$file} is not a dependency baseline: it needs an \"edges\" object.");
         }
@@ -129,7 +133,11 @@ final class DependencyLint
             '_' => 'Files that load another Semitexa package\'s class without requiring it (or, in core, at all), as they stood when lint:dependencies began. Only shrinks: bin/semitexa lint:dependencies --shrink-baseline removes what is fixed; nothing adds to it.',
             'edges' => $edges,
         ];
-        file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+        $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        // Said, not counted as removed: a baseline that was not written still holds the entries (review, dev#355).
+        if (@file_put_contents($file, $json) !== strlen($json)) {
+            throw new \RuntimeException("{$file} could not be written: the baseline is as it was.");
+        }
     }
 
     /**

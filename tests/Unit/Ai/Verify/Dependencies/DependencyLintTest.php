@@ -100,6 +100,51 @@ final class DependencyLintTest extends TestCase
         self::assertSame(['semitexa/a -> semitexa/c' => ['src/Still.php']], DependencyLint::readBaseline($this->baseline));
     }
 
+    /** Review, dev#355: a file it cannot read fails the lint; it added no edge and passed before. */
+    #[Test]
+    public function a_file_it_cannot_read_fails_the_lint(): void
+    {
+        $this->php('a', 'src/Hidden.php', 'namespace Semitexa\\A; final class Hidden { public function f() { return new \\Semitexa\\C\\Thing(); } }');
+        // A dangling link a directory listing still returns as a file name: whoever
+        // runs the test (root reads a file of any mode) cannot open it.
+        symlink($this->root . '/nowhere.php', $this->root . '/packages/semitexa-a/src/Gone.php');
+        $e = null;
+        try {
+            DependencyLint::check($this->root, [], $this->baseline);
+        } catch (\RuntimeException $e) {
+        }
+
+        self::assertNotNull($e, 'an unreadable file passed the lint');
+        self::assertStringContainsString('packages/semitexa-a/src/Gone.php cannot be read', $e->getMessage());
+    }
+
+    /** Review, dev#355: a manifest it cannot read is no reason to drop the package from the map. */
+    #[Test]
+    public function a_manifest_it_cannot_read_fails_the_lint(): void
+    {
+        mkdir($this->root . '/packages/gone', 0o777, true);
+        symlink($this->root . '/nowhere.json', $this->root . '/packages/gone/composer.json');
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('packages/gone/composer.json cannot be read');
+        DependencyLint::check($this->root, [], $this->baseline);
+    }
+
+    /** Review, dev#355: a baseline that was not written is said, not counted as shrunk. */
+    #[Test]
+    public function a_baseline_it_cannot_write_fails_the_shrink(): void
+    {
+        // A directory where the file goes: the write fails, whoever runs it.
+        mkdir($this->baseline);
+
+        try {
+            DependencyLint::writeBaseline($this->baseline, []);
+            self::fail('a baseline that could not be written was taken as written');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('could not be written', $e->getMessage());
+        }
+    }
+
     #[Test]
     public function only_the_packages_of_the_given_files_are_read(): void
     {

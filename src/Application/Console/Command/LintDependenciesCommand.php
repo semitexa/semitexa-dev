@@ -44,15 +44,24 @@ final class LintDependenciesCommand extends BaseCommand
     {
         $root = $this->getProjectRoot();
         $files = array_values(array_filter((array) $input->getOption('file'), is_string(...)));
-        $packages = $files === [] ? [] : DependencyLint::packagesOf($root, $files);
-        $outside = $files !== [] && $packages === [];
-        $result = $outside
-            ? ['problems' => [], 'stale' => [], 'breaches' => [], 'scanned' => 0]
-            : DependencyLint::check($root, $packages);
-        $shrunk = 0;
-        if ((bool) $input->getOption('shrink-baseline')) {
-            // Over every package: a scan of some would read the rest's entries as fixed.
-            $shrunk = DependencyLint::shrink(DependencyLint::check($root, [])['breaches']);
+        try {
+            $packages = $files === [] ? [] : DependencyLint::packagesOf($root, $files);
+            $outside = $files !== [] && $packages === [];
+            $result = $outside
+                ? ['problems' => [], 'stale' => [], 'breaches' => [], 'scanned' => 0]
+                : DependencyLint::check($root, $packages);
+            $shrunk = 0;
+            if ((bool) $input->getOption('shrink-baseline')) {
+                // Over every package: a scan of some would read the rest's entries as fixed.
+                $shrunk = DependencyLint::shrink(DependencyLint::check($root, [])['breaches']);
+            }
+        } catch (\RuntimeException $e) {
+            // A file it could not read, or a baseline it could not write: a failure, never a pass (review, dev#355).
+            $output->writeln((bool) $input->getOption('json')
+                ? (string) json_encode(['ok' => false, 'error' => $e->getMessage()], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
+                : 'lint:dependencies → ' . $e->getMessage(), OutputInterface::OUTPUT_RAW);
+
+            return self::FAILURE;
         }
         $ok = $result['problems'] === [];
         $nothing = $result['scanned'] === 0 ? ($outside ? 'none of the files is in a package under packages/' : self::NOTHING) : null;

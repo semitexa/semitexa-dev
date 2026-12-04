@@ -99,6 +99,8 @@ final class VerificationPlanner
         'lint:ui-contracts',
         // A deleted stylesheet may have held the only declaration an unchanged template uses; a deleted pack leaves its siblings to read; a deleted or renamed project-graph test may be the one an accept names, a deleted helper one an extractor still imports.
         'lint:css-tokens', 'lint:locales', 'lint:graph-extractors',
+        // A deleted or renamed file may be a baselined one: the baseline entry is then stale (review, dev#355).
+        'lint:dependencies',
     ];
 
     private const ALL_LINTS = [

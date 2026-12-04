@@ -49,7 +49,7 @@ final class DependencyScan
         $namespaces = [];
         $require = [];
         foreach (glob(rtrim($root, '/') . '/packages/*/composer.json') ?: [] as $file) {
-            $manifest = json_decode((string) file_get_contents($file), true);
+            $manifest = json_decode(self::read($file), true);
             if (!is_array($manifest) || !is_string($manifest['name'] ?? null) || !str_starts_with($manifest['name'], 'semitexa/')) {
                 continue;
             }
@@ -110,16 +110,17 @@ final class DependencyScan
             }
             $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir . '/' . $sub, \FilesystemIterator::SKIP_DOTS));
             foreach ($files as $file) {
-                if (!$file instanceof \SplFileInfo || !$file->isFile()) {
+                // Not isFile(): a link to nothing is a file the package names and nobody can read, which fails below.
+                if (!$file instanceof \SplFileInfo || $file->isDir()) {
                     continue;
                 }
                 $path = $file->getPathname();
                 $relative = substr($path, strlen($dir) + 1);
                 $extension = $file->getExtension();
                 if ($extension === 'php') {
-                    $found = self::referencesInPhp((string) file_get_contents($path));
+                    $found = self::referencesInPhp(self::read($path));
                 } elseif ($extension === 'twig') {
-                    $found = array_fill_keys(self::namesInText((string) file_get_contents($path)), 'string');
+                    $found = array_fill_keys(self::namesInText(self::read($path)), 'string');
                 } else {
                     continue;
                 }
@@ -168,6 +169,8 @@ final class DependencyScan
         $found = [];
         $guarded = [];
         $braces = 0;
+        // The depth imports are read at: 1 inside a bracketed `namespace X { }`.
+        $importDepth = 0;
         $classBraces = null;
         $heritage = false;
         $attribute = 0;
@@ -176,12 +179,16 @@ final class DependencyScan
         for ($i = 0; $i < $count; $i++) {
             $t = $tokens[$i];
             if ($t->is(T_NAMESPACE) && $braces === 0) {
-                $namespace = isset($tokens[$i + 1]) && $tokens[$i + 1]->is([T_NAME_QUALIFIED, T_STRING]) ? $tokens[$i + 1]->text : '';
+                $named = isset($tokens[$i + 1]) && $tokens[$i + 1]->is([T_NAME_QUALIFIED, T_STRING]);
+                $namespace = $named ? $tokens[$i + 1]->text : '';
                 $imports = [];
-                $i++;
+                $i += $named ? 1 : 0;
+                // `namespace X { ... }` or `namespace { ... }`: its brace is counted below.
+                $importDepth = ($tokens[$i + 1] ?? null)?->text === '{' ? 1 : 0;
                 continue;
             }
-            if ($t->is(T_USE) && $braces === 0 && $classBraces === null) {
+            // A namespace-level `use`; `function () use ($x)` captures variables (review, dev#355).
+            if ($t->is(T_USE) && $braces === $importDepth && $classBraces === null && ($tokens[$i + 1] ?? null)?->text !== '(') {
                 $i = self::readImports($tokens, $i, $imports);
                 continue;
             }
@@ -223,7 +230,9 @@ final class DependencyScan
                         self::note($found, $class, 'hard');
                     }
                 }
-                $i = $j;
+                // An adaptation block's `{` is counted like any other, or its `}`
+                // closed the class (review, dev#355).
+                $i = ($tokens[$j] ?? null)?->text === '{' ? $j - 1 : $j;
                 continue;
             }
             if ($t->is(T_CONSTANT_ENCAPSED_STRING)) {
@@ -293,6 +302,17 @@ final class DependencyScan
         return array_values(array_unique(array_map(static fn (string $n): string => str_replace('\\\\', '\\', $n), $m[0])));
     }
 
+    /** A file's contents; one that cannot be read fails the lint rather than adding nothing to it (review, dev#355). */
+    private static function read(string $file): string
+    {
+        $contents = @file_get_contents($file);
+        if ($contents === false) {
+            throw new \RuntimeException("{$file} cannot be read: lint:dependencies needs every workspace manifest and source file.");
+        }
+
+        return $contents;
+    }
+
     /** @param array<string, string> $found */
     private static function note(array &$found, string $class, string $kind): void
     {
@@ -328,7 +348,7 @@ final class DependencyScan
      * `use function` and `use const` import no class and are skipped.
      *
      * @param list<\PhpToken> $tokens
-     * @param array<string, string> $imports alias => fully qualified name (by the alias as written: PHP ignores case, code here does not)
+     * @param array<string, string> $imports lowercased alias => fully qualified name (PHP reads an alias without case)
      */
     private static function readImports(array $tokens, int $i, array &$imports): int
     {
@@ -350,7 +370,7 @@ final class DependencyScan
                 if ($name !== null) {
                     $full = ltrim($prefix . $name, '\\');
                     $short = $alias ?? substr($full, (int) strrpos('\\' . $full, '\\'));
-                    $imports[$short] = $full;
+                    $imports[strtolower($short)] = $full;
                 }
                 $name = null;
                 $alias = null;
@@ -399,14 +419,18 @@ final class DependencyScan
         }
         if ($t->is(T_NAME_QUALIFIED)) {
             $first = strstr($t->text, '\\', true) ?: $t->text;
-            if (isset($imports[$first])) {
-                return $imports[$first] . substr($t->text, strlen($first));
+            if (isset($imports[strtolower($first)])) {
+                return $imports[strtolower($first)] . substr($t->text, strlen($first));
             }
 
             return ltrim($namespace . '\\' . $t->text, '\\');
         }
+        // `namespace\B\Thing`: relative to the file's own namespace (review, dev#355).
+        if ($t->is(T_NAME_RELATIVE)) {
+            return ltrim($namespace . '\\' . substr($t->text, strlen('namespace\\')), '\\');
+        }
         if ($t->is(T_STRING)) {
-            return $imports[$t->text] ?? null;
+            return $imports[strtolower($t->text)] ?? null;
         }
 
         return null;

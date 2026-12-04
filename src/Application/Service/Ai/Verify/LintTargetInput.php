@@ -30,7 +30,8 @@ final class LintTargetInput
             // The changed files of the package; the lint reads every extractor when one of them is a test or a class no extractor runs, and on a broad run.
             'lint:graph-extractors' => ['--file' => $triggeredBy] + ($broad ? ['--all' => true] : []),
             // The packages the changed files belong to; a broad run reads every package.
-            'lint:dependencies' => $broad ? [] : ['--file' => $triggeredBy],
+            // A manifest change reads every package: a new, longer namespace prefix moves an unchanged file's edge to it (review, dev#355).
+            'lint:dependencies' => $broad || array_filter($triggeredBy, static fn (string $file): bool => basename($file) === 'composer.json') !== [] ? [] : ['--file' => $triggeredBy],
             default => [],
         };
     }
