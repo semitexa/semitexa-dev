@@ -38,6 +38,15 @@ final class AiCommandContracts
                     'stack' => 'The latest five server:start, server:stop and server:restart runs on the shared dev stack, and who ran each'
                 ],
             ],
+            'ai:ask' => [
+                'use_when' => 'Asking the project instead of guessing, before reading code: `capabilities` lists every command with when to use it (`--name=<command>` shows one in full, `--search` finds by a word), `mechanisms` the framework mechanisms with when to use and avoid each, and `project`, `module`, `route`, `event`, `api`, `components`, `logs`, `ui-flow` and `path` answer about those. The outputs below are those of `capabilities --json`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.ai-capabilities-index/v1',
+                    'generated_at' => 'When the index was built',
+                    'detail' => 'The command that shows one entry in full: its inputs, outputs, flags and when not to use it',
+                    'commands' => 'Every command: name, kind, summary and use_when',
+                ],
+            ],
             'ai:audit' => [
                 'use_when' => 'Telling a clean right or fast phase from an unread one: `list` shows each recorded audit (phase, when, by whom, what it covered, with or without the framework); `record` adds one after reading the source. The outputs below are those of `list`.',
                 'outputs' => [
@@ -268,6 +277,33 @@ final class AiCommandContracts
                     'total' => 'How many traces there are',
                     'limit' => 'How many a list shows at most',
                 ],
+            ],
+            'ai:verify' => [
+                'use_when' => 'After every change, before a commit or a task closes: it runs the lints, tests and structure checks the changed files select, and says whether they pass. `--files` names the files (`--git-ref`, `--diff-stdin` or `--dirty` find them), `--trace=<task>` ties the run to a task; the receipt it writes is what a push and a task close check. The outputs below are those of `--files=<paths> --json`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa-dev.verify-report/v1',
+                    'generated_at' => 'When the run ended',
+                    'requested_scope' => 'The scope asked for: standard unless --scope named another',
+                    'effective_scope' => 'The scope that ran, wider when a changed file demanded it',
+                    'expansions' => 'Why the scope widened, one note each',
+                    'changed_files' => 'Each changed file: path, kind and git status, with its impact band when the graph has one',
+                    'targets' => 'Each check selected: id, type and why the files selected it',
+                    'results' => 'Each check run: id, type, status, exit code and what it said',
+                    'violations' => 'Each finding a failed check reported, by file and line where it has one',
+                    'verdict' => 'pass, fail, or nothing_to_verify',
+                    'completed' => 'Whether every required check ran to an answer',
+                    'counts' => 'Checks by status: pass, fail, skipped and incomplete',
+                    'impact' => 'The graph\'s summary of what the change reaches, null without a graph',
+                    'next_command' => 'The commands to run next, each with why',
+                    'restart' => 'Whether the dev server needs a restart for what was verified, and why',
+                    'headline' => 'One sentence: how many checks over how many files, and what was left unread',
+                    'unchecked_files' => 'Changed files no check read',
+                    'unselected_changes' => 'Other changes in the working tree the run did not include',
+                    'receipt' => 'The receipt written for this run: id, path and digest of the files it saw',
+                    'trace' => 'The records appended to --trace\'s task, empty without one',
+                    'dirty_scan' => 'With --dirty: what the working-tree scan found and left out',
+                ],
+                'optional' => ['dirty_scan'],
             ],
             'ai:verify:covers' => [
                 'use_when' => 'Checking before a push that a passing ai:verify receipt covers each commit (the pre-push gate runs it; --install-hook writes that gate into every workspace repository).',

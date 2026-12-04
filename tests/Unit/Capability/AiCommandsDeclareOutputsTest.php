@@ -28,13 +28,12 @@ final class AiCommandsDeclareOutputsTest extends TestCase
 {
     /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
     private const UNDECLARED = [
-        'ai', 'ai:ask',
+        'ai',
         'ai:review-graph:context',
         'ai:review-graph:diff', 'ai:review-graph:event-trace', 'ai:review-graph:findings',
         'ai:review-graph:flow-trace', 'ai:review-graph:generate', 'ai:review-graph:impact',
         'ai:review-graph:intelligence', 'ai:review-graph:module', 'ai:review-graph:query',
         'ai:review-graph:show', 'ai:review-graph:ui-flow', 'ai:review-graph:watch',
-        'ai:verify',
     ];
 
     /**
@@ -55,6 +54,9 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:review-graph:capabilities' => [['--json' => true]],
         'ai:backlog' => [['action' => 'stats', '--json' => true]],
         'ai:trace' => [['action' => 'list', '--json' => true]],
+        'ai:ask' => [['subject' => 'capabilities', '--json' => true]],
+        // In a scratch root of its own: the run writes there (its receipt). Its one file is the composer.json every scratch root has.
+        'ai:verify' => [['--files' => 'composer.json', '--json' => true, self::SCRATCH => true]],
         'ai:verify:covers' => [['--json' => true]],
         'ai:verify:receipt' => [['--unread' => true, '--json' => true]],
         'ai:invoke' => [['--handler' => ContractProbeHandler::class, '--preview' => true, '--json' => true]],
@@ -111,6 +113,15 @@ final class AiCommandsDeclareOutputsTest extends TestCase
      * its first generate stops in the SQLite schema sync, in-process.
      */
     private const NEEDS_THE_GRAPH = ['ai:review-graph:capabilities'];
+
+    /**
+     * A run whose full envelope comes with another exit code. ai:verify in a
+     * scratch root: no check there reads composer.json, so the verdict is
+     * incomplete and the exit 1, the report whole.
+     *
+     * @var array<string, int>
+     */
+    private const EXIT = ['ai:verify' => 1];
 
     private const SCRATCH = '@scratch-root';
 
@@ -283,7 +294,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
                     $notCompared[] = $run;
                     continue;
                 }
-                self::assertSame(0, $exit, $run . " exited {$exit}: " . $text);
+                self::assertSame(self::EXIT[$name] ?? 0, $exit, $run . " exited {$exit}: " . $text);
                 $envelope = json_decode($text, true);
                 self::assertIsArray($envelope, $run . ' printed no JSON envelope: ' . $text);
 
