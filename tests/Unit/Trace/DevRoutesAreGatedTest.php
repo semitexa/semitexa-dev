@@ -6,6 +6,7 @@ namespace Semitexa\Dev\Tests\Unit\Trace;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Semitexa\Core\Attribute\AsPayloadHandler;
 
 /**
  * tk-dev-surfaces-closed-on-public-host: a trial project runs in dev mode on
@@ -25,32 +26,47 @@ final class DevRoutesAreGatedTest extends TestCase
     {
         $routes = $this->devRoutes();
         // Read first: an empty scan would leave nothing to refuse.
-        self::assertGreaterThanOrEqual(20, count($routes), 'the scan found the /__ payloads: ' . implode(', ', array_keys($routes)));
+        self::assertGreaterThanOrEqual(20, count($routes), 'the scan found the /__ payloads: ' . implode(', ', $routes));
 
+        $handlers = $this->handlers();
         $ungated = [];
         foreach ($routes as $payload => $path) {
-            $handler = $this->handlerOf($payload);
+            $handler = $handlers[$payload] ?? null;
             if ($handler === null) {
                 $ungated[] = "{$path} ({$payload}): no handler found";
                 continue;
             }
-            $source = (string) file_get_contents($handler);
-            if (preg_match('/function handle\(.*?\{(.*)/s', $source, $body) !== 1
-                || preg_match('/\$this->gate->allows(DevTools)?\(\)/', $body[1]) !== 1) {
-                $ungated[] = "{$path} ({$payload}): " . basename($handler) . ' does not ask $this->gate';
+            // The body of handle() alone, by its lines: a gate call in another
+            // method of the handler does not count (review, dev#352).
+            $method = new \ReflectionMethod($handler, 'handle');
+            $lines = file((string) $method->getFileName()) ?: [];
+            self::assertNotSame([], $lines, "{$handler} is readable");
+            $body = implode('', array_slice($lines, $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1));
+            if (preg_match('/\$this->gate->allows(DevTools)?\(\)/', $body) !== 1) {
+                $ungated[] = "{$path} ({$payload}): {$handler}::handle() does not ask \$this->gate";
             }
         }
 
         self::assertSame([], $ungated);
     }
 
-    /** @return array<string, string> payload class => path */
+    /**
+     * Every payload class in Payload/Request whose route attribute names a
+     * /__ path, read from the attribute itself: any quoting, any attribute
+     * that takes a path (review, dev#352). A file whose class does not load
+     * fails the test rather than dropping out of it.
+     *
+     * @return array<class-string, string> payload class => path
+     */
     private function devRoutes(): array
     {
         $routes = [];
-        foreach (glob(self::SRC . '/Payload/Request/*.php') ?: [] as $file) {
-            if (preg_match("/path:\\s*'(\\/__[^']*)'/", (string) file_get_contents($file), $m) === 1) {
-                $routes[basename($file, '.php')] = $m[1];
+        foreach ($this->classesIn('Payload/Request', 'Semitexa\\Dev\\Application\\Payload\\Request\\') as $class) {
+            foreach ((new \ReflectionClass($class))->getAttributes() as $attribute) {
+                $path = $attribute->getArguments()['path'] ?? null;
+                if (is_string($path) && str_starts_with($path, '/__')) {
+                    $routes[$class] = $path;
+                }
             }
         }
         ksort($routes);
@@ -58,14 +74,36 @@ final class DevRoutesAreGatedTest extends TestCase
         return $routes;
     }
 
-    private function handlerOf(string $payload): ?string
+    /** @return array<class-string, class-string> payload class => handler class */
+    private function handlers(): array
     {
-        foreach (glob(self::SRC . '/Handler/PayloadHandler/*.php') ?: [] as $file) {
-            if (preg_match('/#\[AsPayloadHandler\(payload:\s*' . preg_quote($payload, '/') . '::class/', (string) file_get_contents($file)) === 1) {
-                return $file;
+        $handlers = [];
+        foreach ($this->classesIn('Handler/PayloadHandler', 'Semitexa\\Dev\\Application\\Handler\\PayloadHandler\\') as $class) {
+            foreach ((new \ReflectionClass($class))->getAttributes(AsPayloadHandler::class) as $attribute) {
+                $payload = $attribute->getArguments()['payload'] ?? null;
+                if (is_string($payload)) {
+                    $handlers[$payload] = $class;
+                }
             }
         }
 
-        return null;
+        return $handlers;
+    }
+
+    /** @return list<class-string> */
+    private function classesIn(string $dir, string $namespace): array
+    {
+        $files = glob(self::SRC . '/' . $dir . '/*.php') ?: [];
+        self::assertNotSame([], $files, "{$dir} has classes");
+        $classes = [];
+        foreach ($files as $file) {
+            $class = $namespace . basename($file, '.php');
+            self::assertTrue(class_exists($class) || interface_exists($class) || trait_exists($class) || enum_exists($class), "{$file} declares {$class}");
+            if (class_exists($class)) {
+                $classes[] = $class;
+            }
+        }
+
+        return $classes;
     }
 }
