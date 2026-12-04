@@ -290,7 +290,7 @@ final class AiCommandContracts
                     'targets' => 'Each check selected: id, type and why the files selected it',
                     'results' => 'Each check run: id, type, status, exit code and what it said',
                     'violations' => 'Each finding a failed check reported, by file and line where it has one',
-                    'verdict' => 'pass, fail, or nothing_to_verify',
+                    'verdict' => 'pass, fail, skipped (every check skipped), incomplete (no check ran, or a required one gave no answer), or nothing_to_verify',
                     'completed' => 'Whether every required check ran to an answer',
                     'counts' => 'Checks by status: pass, fail, skipped and incomplete',
                     'impact' => 'The graph\'s summary of what the change reaches, null without a graph',
