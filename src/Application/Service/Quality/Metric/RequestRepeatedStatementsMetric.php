@@ -23,7 +23,7 @@ use Semitexa\Dev\Attribute\AsQualityMetric;
 #[AsQualityMetric(
     id: 'requests.repeated-statements',
     sees: 'per GET route without path parameters: re-executions of one SQL shape with different bindings in a single request (the N+1 pattern), read from a real traced request',
-    blind: 'which repetitions are necessary; it grows with the rows a page iterates, so it is only comparable where the data is (the demo seeds are fixed, a production database is not)',
+    blind: 'which repetitions are necessary; it grows with the rows a page iterates, so it is only comparable where the data is (the demo seeds are fixed, a production database is not), and an N+1 whose only varying binding the trace masks (a value whose column the statement does not say, such as `id = UNHEX(:id)`): it reads as one execution and lands in requests.duplicate-queries',
     tier: AsQualityMetric::TIER_RELEASE,
 )]
 final class RequestRepeatedStatementsMetric implements QualityMetricInterface
