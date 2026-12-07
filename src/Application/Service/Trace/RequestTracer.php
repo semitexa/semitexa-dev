@@ -153,9 +153,9 @@ final class RequestTracer implements RequestTracerInterface, RecordingAwareTrace
                             'sql' => mb_substr($sql, 0, 300),
                             'params' => count($params),
                             // The values an N+1 or a wrong-row hunt actually
-                            // needs — redacted by key, so a :password binding
-                            // never reaches the file.
-                            'bindings' => ContextRedactor::redact(array_slice($params, 0, 20, true)),
+                            // needs, redacted by the column each is bound to:
+                            // the ORM's keys (:v0, :w0, ?) name no column.
+                            'bindings' => QueryBindingRedactor::redact($sql, array_slice($params, 0, 20, true)),
                         ],
                     ]);
                 });

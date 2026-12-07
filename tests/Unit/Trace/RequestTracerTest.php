@@ -644,6 +644,28 @@ final class RequestTracerTest extends TestCase
     }
 
     #[Test]
+    public function an_insert_bound_by_position_keeps_its_secret_column_off_disk(): void
+    {
+        // The ORM's own keys: v0, v1 name no column, the statement does.
+        $this->marker = '1';
+        $tracer = new RequestTracer();
+        $tracer->begin('request', ['method' => 'POST', 'path' => '/signup', 'marker' => '1']);
+        QueryRecorder::record('INSERT INTO `users` (`email`, `password_hash`) VALUES (:v0, :v1)', ['v0' => 'a@b.c', 'v1' => '$2y$10$hashhash'], 1.0);
+        $tracer->end('request');
+
+        $raw = (string) file_get_contents($this->traceFiles()[0]);
+        self::assertStringContainsString('a@b.c', $raw, 'the trace holds the query');
+        self::assertStringNotContainsString('hashhash', $raw);
+        $bindings = null;
+        foreach (json_decode($raw, true)['events'] as $e) {
+            if ($e['type'] === 'query') {
+                $bindings = $e['context']['bindings'];
+            }
+        }
+        self::assertSame(['v0' => 'a@b.c', 'v1' => '[redacted]'], $bindings);
+    }
+
+    #[Test]
     public function a_background_job_root_journals_its_kind_and_opens_no_trace(): void
     {
         // Scheduler runs and queue consumers report as 'job' roots: journal
