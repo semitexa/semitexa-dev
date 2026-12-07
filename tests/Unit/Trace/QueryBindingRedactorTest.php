@@ -98,6 +98,34 @@ final class QueryBindingRedactorTest extends TestCase
             [5, 'PLAIN'],
             [5, self::M],
         ];
+        // CodeRabbit's review of dev#360.
+        yield 'a shorter name inside a longer one' => [
+            'SELECT * FROM t WHERE id = :w10 + 1 AND password = LOWER(:w1)',
+            ['w10' => 1, 'w1' => 'PLAIN'],
+            ['w10' => self::M, 'w1' => self::M],
+        ];
+        yield 'a backslash that SQLite does not read as an escape' => [
+            "SELECT * FROM users WHERE note = 'x\\' AND password = ? AND note2 = 'y' AND email = ?",
+            ['PLAIN', 'a@b.c'],
+            [self::M, self::M],
+        ];
+        yield 'a question mark in a bracketed name' => [
+            'SELECT [a?] FROM users WHERE id = ? AND token = ?',
+            [5, 'PLAIN'],
+            [self::M, self::M],
+        ];
+        yield 'one name, one clear use and one unclear' => [
+            'SELECT * FROM t WHERE username = :x OR api_token COLLATE utf8mb4_bin = :x',
+            ['x' => 'PLAIN'],
+            ['x' => self::M],
+        ];
+        yield 'fewer question marks than values' => ['SELECT * FROM t WHERE id = ?', [5, 'PLAIN'], [self::M, self::M]];
+    }
+
+    #[Test]
+    public function a_name_used_twice_with_clear_columns_stays_readable(): void
+    {
+        self::assertSame(['x' => 'ann'], QueryBindingRedactor::redact('SELECT * FROM t WHERE username = :x OR login = :x', ['x' => 'ann']));
     }
 
     /**

@@ -24,7 +24,9 @@ final class QueryBindingRedactor
 {
     private const IDENT = '(?:`(?:[^`]|``)+`|"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)';
     private const COLUMN = '(' . self::IDENT . '(?:\s*\.\s*' . self::IDENT . ')*)';
-    private const PLACEHOLDER = '(?<![:\w]):([A-Za-z_][A-Za-z0-9_]*)';
+    // Possessive: a name followed by an operator must not give back its last
+    // character and pass for a shorter one (:w10 + 1 read as :w1, CodeRabbit).
+    private const PLACEHOLDER = '(?<![:\w]):([A-Za-z_][A-Za-z0-9_]*+)';
     // The column must open an operand: after the start, '(', ',' or a keyword.
     // Without it a word in front of the operator passed for the column:
     // `api_token COLLATE utf8mb4_bin = ?`, `token || salt = :a` (Fable, dev#360).
@@ -33,7 +35,7 @@ final class QueryBindingRedactor
     // What the ORM's own placeholder expander skips: strings, quoted names,
     // comments. A positional `?` is counted only outside them.
     private const SKIPPED = <<<'REGEX'
-    /'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"|`(?:[^`]|``)*`|--[^\n]*|#[^\n]*|\/\*.*?\*\/|\?/s
+    /'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"|`(?:[^`]|``)*`|--[^\n]*|#[^\n]*|\/\*.*?\*\/|\?|(?<![:\w]):([A-Za-z_][A-Za-z0-9_]*+)/s
     REGEX;
 
     /**
@@ -43,11 +45,21 @@ final class QueryBindingRedactor
     public static function redact(string $sql, array $params): array
     {
         $columns = self::columnsByPlaceholder($sql);
+        $positional = 0;
+        foreach (array_keys($columns) as $name) {
+            $positional += str_starts_with($name, '__pos') ? 1 : 0;
+        }
+        // A `?` is counted with MySQL's quoting rules; a backslash in a string
+        // or a [bracketed] name, read by SQLite's, could shift the count. Any
+        // doubt, or a count that does not add up, and no `?` is trusted.
+        $trustPositions = !str_contains($sql, '\\') && !str_contains($sql, '[')
+            && (!array_is_list($params) || $positional === count($params));
         $out = [];
         foreach ($params as $key => $value) {
             $name = is_int($key) ? '__pos' . $key : ltrim($key, ':');
-            $boundTo = $columns[$name] ?? [];
-            $sensitive = $boundTo === [] || (is_string($key) && ContextRedactor::isSensitiveKey($key));
+            $boundTo = is_int($key) && !$trustPositions ? [] : $columns[$name] ?? [];
+            // '' is an occurrence whose column the statement does not say.
+            $sensitive = $boundTo === [] || in_array('', $boundTo, true) || (is_string($key) && ContextRedactor::isSensitiveKey($key));
             foreach ($boundTo as $column) {
                 $sensitive = $sensitive || ContextRedactor::isSensitiveKey($column);
             }
@@ -58,14 +70,16 @@ final class QueryBindingRedactor
     }
 
     /**
-     * Placeholder name (a positional `?` as `__pos<N>`) to the columns it is
-     * bound to.
+     * Placeholder name (a positional `?` as `__pos<N>`) to the column of each
+     * of its occurrences, '' for one whose column the statement does not say:
+     * a name used twice is only as safe as its least clear use (CodeRabbit).
      *
      * @return array<string, list<string>>
      */
     public static function columnsByPlaceholder(string $sql): array
     {
-        $sql = self::normalized($sql);
+        $names = [];
+        $sql = self::normalized($sql, $names);
         $map = [];
         // Only a slot that is one placeholder and nothing else is bound to the
         // column: in `SHA2(:pw, 256)` or `LOWER(:e)` the statement does not say.
@@ -105,23 +119,36 @@ final class QueryBindingRedactor
             $add($m[1], $m[4]);
         }
 
-        return array_map(static fn (array $c): array => array_values(array_unique($c)), $map);
+        $columns = [];
+        foreach ($names as $tag => $name) {
+            $columns[$name][] = $map[$tag][0] ?? '';
+        }
+
+        return array_map(static fn (array $c): array => array_values(array_unique($c)), $columns);
     }
 
     /**
      * Strings emptied and comments dropped; a quoted name kept only when it is
-     * a plain name (anything else reads as no column); each positional `?`
-     * outside them named `:__pos<N>`, N counting from 0.
+     * a plain name (anything else reads as no column); each placeholder
+     * occurrence outside them renamed `:o<K>`, its own name in $names[o<K>]
+     * (a positional `?` as `__pos<N>`, N counting from 0).
+     *
+     * @param array<string, string> $names
      */
-    private static function normalized(string $sql): string
+    private static function normalized(string $sql, array &$names): string
     {
         $n = 0;
 
-        return (string) preg_replace_callback(self::SKIPPED, static function (array $m) use (&$n): string {
+        return (string) preg_replace_callback(self::SKIPPED, static function (array $m) use (&$n, &$names): string {
             $token = $m[0];
+            if ($token === '?' || $token[0] === ':') {
+                $tag = 'o' . count($names);
+                $names[$tag] = $token === '?' ? '__pos' . $n++ : substr($token, 1);
+
+                return ':' . $tag;
+            }
 
             return match ($token[0]) {
-                '?' => ':__pos' . $n++,
                 "'" => "''",
                 '"', '`' => preg_match('/^.[A-Za-z_][A-Za-z0-9_$]*.$/', $token) === 1 ? $token : ' ',
                 default => ' ',

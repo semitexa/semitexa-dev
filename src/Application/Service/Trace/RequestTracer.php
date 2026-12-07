@@ -155,7 +155,7 @@ final class RequestTracer implements RequestTracerInterface, RecordingAwareTrace
                             // The values an N+1 or a wrong-row hunt actually
                             // needs, redacted by the column each is bound to:
                             // the ORM's keys (:v0, :w0, ?) name no column.
-                            'bindings' => QueryBindingRedactor::redact($sql, array_slice($params, 0, 20, true)),
+                            'bindings' => array_slice(QueryBindingRedactor::redact($sql, $params), 0, 20, true),
                         ],
                     ]);
                 });
