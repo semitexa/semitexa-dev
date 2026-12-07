@@ -230,7 +230,7 @@ final class AiCommandContracts
                 ],
             ],
             'ai:review-graph:event-trace' => [
-                'use_when' => 'Before changing an event or its listeners: who emits it, who listens synchronously, asynchronously or through the queue, and how it is delivered (NATS subject, JetStream, replay, dead letters, retries, idempotency). Needs the project graph (ai:review-graph:generate). The outputs below are those of `<event> --format=json`.',
+                'use_when' => 'Before changing an event or its listeners: who emits it, who listens synchronously, asynchronously or through the queue, and how it is delivered (NATS subject, JetStream, replay, dead letters, retries, idempotency). Needs the project graph (ai:review-graph:generate). The outputs below are those of `<event> --format=json`; even with it, a name that is not an event in the graph prints text and exits 1, and an event with no lifecycle data prints its basic info as text and exits 0.',
                 'outputs' => [
                     'event' => 'The event class the name resolved to',
                     'emitters' => 'Graph nodes that emit it',
@@ -254,7 +254,7 @@ final class AiCommandContracts
                 ],
             ],
             'ai:review-graph:flow-trace' => [
-                'use_when' => 'Following one request from its route to what it touches: the steps from payload to handler and on, storage and external calls, events emitted, infrastructure used, and where the graph lost the trail. Needs the project graph (ai:review-graph:generate). The outputs below are those of `<flow> --format=json`.',
+                'use_when' => 'Following one request from its route to what it touches: the steps from payload to handler and on, storage and external calls, events emitted, infrastructure used, and where the graph lost the trail. Needs the project graph (ai:review-graph:generate). The outputs below are those of `<flow> --format=json`; even with it, a name that matches no single flow, or a flow with no data, prints text and exits 1.',
                 'outputs' => [
                     'id' => 'The flow node id',
                     'flow' => 'The flow name',
