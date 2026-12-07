@@ -119,6 +119,16 @@ final class QueryBindingRedactorTest extends TestCase
             ['x' => 'PLAIN'],
             ['x' => self::M],
         ];
+        yield 'a named use hidden by a backslash SQLite does not read as an escape' => [
+            "SELECT * FROM users WHERE note = 'x\\' AND password = :x AND note2 = 'y' AND email = :x",
+            ['x' => 'PLAIN'],
+            ['x' => self::M],
+        ];
+        yield 'a named use hidden by a quote in a bracketed name' => [
+            "SELECT [a'] FROM users WHERE password = :x AND note2 = 'y' AND email = :x",
+            ['x' => 'PLAIN'],
+            ['x' => self::M],
+        ];
         yield 'fewer question marks than values' => ['SELECT * FROM t WHERE id = ?', [5, 'PLAIN'], [self::M, self::M]];
     }
 

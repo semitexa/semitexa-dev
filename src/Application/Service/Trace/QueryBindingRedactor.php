@@ -49,15 +49,16 @@ final class QueryBindingRedactor
         foreach (array_keys($columns) as $name) {
             $positional += str_starts_with($name, '__pos') ? 1 : 0;
         }
-        // A `?` is counted with MySQL's quoting rules; a backslash in a string
-        // or a [bracketed] name, read by SQLite's, could shift the count. Any
-        // doubt, or a count that does not add up, and no `?` is trusted.
-        $trustPositions = !str_contains($sql, '\\') && !str_contains($sql, '[')
-            && (!array_is_list($params) || $positional === count($params));
+        // The statement is read with MySQL's quoting rules; a backslash in a
+        // string or a [bracketed] name, read by SQLite's, could hide a use of a
+        // name or shift the `?` count (CodeRabbit). Then nothing is trusted, and
+        // no `?` is when the count does not add up.
+        $ambiguous = str_contains($sql, '\\') || str_contains($sql, '[');
+        $trustPositions = !array_is_list($params) || $positional === count($params);
         $out = [];
         foreach ($params as $key => $value) {
             $name = is_int($key) ? '__pos' . $key : ltrim($key, ':');
-            $boundTo = is_int($key) && !$trustPositions ? [] : $columns[$name] ?? [];
+            $boundTo = $ambiguous || (is_int($key) && !$trustPositions) ? [] : $columns[$name] ?? [];
             // '' is an occurrence whose column the statement does not say.
             $sensitive = $boundTo === [] || in_array('', $boundTo, true) || (is_string($key) && ContextRedactor::isSensitiveKey($key));
             foreach ($boundTo as $column) {
