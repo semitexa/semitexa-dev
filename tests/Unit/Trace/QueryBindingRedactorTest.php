@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Tests\Unit\Trace;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Dev\Application\Service\Trace\ContextRedactor;
@@ -67,6 +68,47 @@ final class QueryBindingRedactorTest extends TestCase
         $sql = 'SELECT * FROM users WHERE LOWER(email) = :raw0 LIMIT :l';
 
         self::assertSame(['raw0' => self::M, 'l' => self::M], QueryBindingRedactor::redact($sql, ['raw0' => 'a@b.c', 'l' => 10]));
+    }
+
+    /** @return iterable<string, array{string, array<array-key, mixed>, array<array-key, mixed>}> */
+    public static function handWrittenStatements(): iterable
+    {
+        // Fable's review of dev#360: each of these wrote the secret unmasked.
+        yield 'a function inside a VALUES row' => [
+            'INSERT INTO users (id, email, password_hash) VALUES (:id, :email, SHA2(:pw, 256))',
+            ['id' => 7, 'email' => 'a@b.c', 'pw' => 'PLAIN'],
+            ['id' => 7, 'email' => 'a@b.c', 'pw' => self::M],
+        ];
+        yield 'a comma inside a quoted column name' => [
+            'INSERT INTO t (`a,b`, password) VALUES (:v0, :v1)',
+            ['v0' => 'x', 'v1' => 'PLAIN'],
+            ['v0' => self::M, 'v1' => self::M],
+        ];
+        yield 'COLLATE in front of the operator' => [
+            'SELECT * FROM t WHERE api_token COLLATE utf8mb4_bin = :raw0',
+            ['raw0' => 'PLAIN'],
+            ['raw0' => self::M],
+        ];
+        yield 'a cast' => ['SELECT * FROM t WHERE password_hash::text = :t', ['t' => 'PLAIN'], ['t' => self::M]];
+        yield 'RLIKE' => ['SELECT * FROM t WHERE token RLIKE :c', ['c' => 'PLAIN'], ['c' => self::M]];
+        yield 'a concatenation' => ['SELECT * FROM t WHERE token || salt = :a', ['a' => 'PLAIN'], ['a' => self::M]];
+        yield 'an expression after the placeholder' => ['SELECT * FROM t WHERE id = :a || :b', ['a' => 1, 'b' => 2], ['a' => self::M, 'b' => self::M]];
+        yield 'a question mark in a double-quoted string and a comment' => [
+            "SELECT * FROM users WHERE note = \"why?\" /* or? */ AND id = ? AND token = ?",
+            [5, 'PLAIN'],
+            [5, self::M],
+        ];
+    }
+
+    /**
+     * @param array<array-key, mixed> $params
+     * @param array<array-key, mixed> $expected
+     */
+    #[Test]
+    #[DataProvider('handWrittenStatements')]
+    public function a_value_the_statement_does_not_tie_to_a_plain_column_is_masked(string $sql, array $params, array $expected): void
+    {
+        self::assertSame($expected, QueryBindingRedactor::redact($sql, $params));
     }
 
     #[Test]
