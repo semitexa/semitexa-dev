@@ -45,6 +45,11 @@ final class ShadowProbeCommand extends BaseCommand
         try {
             $findings = ShadowProbe::run(static fn (string $method, string $path): array => self::fetch($base, $host, $method, $path), $pages, $sessionCookie);
         } catch (\RuntimeException $e) {
+            if ((bool) $input->getOption('json')) {
+                $output->writeln((string) json_encode(['ok' => false, 'host' => $host, 'base' => $base, 'error' => $e->getMessage(), 'findings' => []], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), OutputInterface::OUTPUT_RAW);
+
+                return self::FAILURE;
+            }
             $output->writeln('shadow:probe → ' . $e->getMessage());
 
             return self::FAILURE;
@@ -75,9 +80,23 @@ final class ShadowProbeCommand extends BaseCommand
             'follow_location' => 0,
             'timeout' => 10,
         ]]);
-        $http_response_header = [];
-        $body = @file_get_contents($base . $path, false, $context);
-        $lines = $http_response_header;
+        $handle = @fopen($base . $path, 'r', false, $context);
+        if ($handle === false) {
+            throw new \RuntimeException("no answer from {$base}{$path}: start the server, or pass --base");
+        }
+        $body = stream_get_contents($handle);
+        $meta = stream_get_meta_data($handle);
+        fclose($handle);
+        $lines = [];
+        foreach ((array) ($meta['wrapper_data'] ?? []) as $line) {
+            if (is_string($line)) {
+                $lines[] = $line;
+            }
+        }
+        // A body cut short scans as clean: a stall or a short read fails the run.
+        if ($body === false || $meta['timed_out']) {
+            throw new \RuntimeException("{$method} {$path}: the answer did not arrive whole (timed out)");
+        }
         if ($lines === []) {
             throw new \RuntimeException("no answer from {$base}{$path}: start the server, or pass --base");
         }
@@ -90,6 +109,11 @@ final class ShadowProbeCommand extends BaseCommand
             }
         }
 
-        return ['status' => $status, 'headers' => $headers, 'body' => is_string($body) ? $body : ''];
+        $length = $headers['content-length'][0] ?? null;
+        if ($method !== 'HEAD' && $length !== null && ctype_digit($length) && (int) $length !== strlen($body)) {
+            throw new \RuntimeException(sprintf('%s %s: %d of %d bytes arrived', $method, $path, strlen($body), (int) $length));
+        }
+
+        return ['status' => $status, 'headers' => $headers, 'body' => $body];
     }
 }

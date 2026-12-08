@@ -24,10 +24,13 @@ final class ShadowProbeTest extends TestCase
                 : ['status' => 404, 'headers' => ['content-type' => ['text/html; charset=utf-8']], 'body' => self::PLAIN_404];
         }, ['/landing']);
 
-        self::assertContains('OPTIONS /', $asked);
-        self::assertContains('GET /health', $asked);
-        self::assertContains('HEAD /landing', $asked);
-        self::assertCount(count(ShadowProbe::CASES) + 3, $asked);
+        // First the random unknown path, then every case, then each page with GET and HEAD.
+        self::assertMatchesRegularExpression('~^GET /no-such-page-[0-9a-f]{12}$~', (string) array_shift($asked));
+        self::assertSame([
+            ...array_map(static fn (array $case): string => $case[0] . ' ' . $case[1], ShadowProbe::CASES),
+            'GET /landing',
+            'HEAD /landing',
+        ], $asked);
         self::assertSame([], $findings);
     }
 
@@ -43,6 +46,7 @@ final class ShadowProbeTest extends TestCase
                 'allow' => ['GET, POST'],
                 'vary' => ['X-Semitexa-Shell, Accept'],
                 'set-cookie' => ['shop_session=1; Path=/', 'basket=3', 'XSRF-TOKEN=abc'],
+                'location' => ['/__semitexa/error/500'],
             ],
             'body' => '<html data-ssr-handle="x"><script src="/assets/platform-ui/js/ui-core.js"></script>Uncaught exception</html>',
         ], 'shop_session');
@@ -55,10 +59,20 @@ final class ShadowProbeTest extends TestCase
             'Vary: X-Semitexa-Shell, Accept',
             'cookie shop_session',
             'cookie xsrf-token',
+            'Location: /__semitexa/error/500',
             'body contains "data-ssr-"',
             'body contains "uncaught"',
             'body links a framework asset (/assets/platform-ui/)',
         ], $markers);
+    }
+
+    #[Test]
+    public function an_ordinary_redirect_names_nothing(): void
+    {
+        $answer = ['status' => 302, 'headers' => ['location' => ['/login?next=%2Fcart']], 'body' => ''];
+
+        self::assertSame(302, $answer['status']);
+        self::assertSame([], ShadowProbe::markers($answer));
     }
 
     #[Test]

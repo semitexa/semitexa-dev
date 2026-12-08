@@ -105,6 +105,9 @@ final class ShadowProbe
                 $found[] = 'Server: ' . $joined;
             } elseif ($name === 'x-powered-by' || $name === 'server-timing' || $name === 'allow' || str_starts_with($name, 'x-semitexa-')) {
                 $found[] = 'header ' . $name . ': ' . $joined;
+            } elseif ($name === 'location' && preg_match('~semitexa|swoole|/__|\.php\b|/assets/(ssr|platform-ui|core|theme|showcase-kit)/~i', $joined) === 1) {
+                // A redirect to a framework surface names it as well as a body would.
+                $found[] = 'Location: ' . $joined;
             } elseif ($name === 'vary' && stripos($joined, 'x-semitexa') !== false) {
                 $found[] = 'Vary: ' . $joined;
             } elseif ($name === 'set-cookie') {
