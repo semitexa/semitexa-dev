@@ -1,6 +1,6 @@
 {
     "artifact": "semitexa.dev.capability-index/v1",
-    "generated_at": "2026-11-21T10:18:21+00:00",
+    "generated_at": "2026-12-08T21:40:12+00:00",
     "source_version": "dev-master@d41ebd1",
     "count": 84,
     "packages": [
@@ -54,7 +54,7 @@
     "not_packages": {
         "semitexa-companion": "browser extension"
     },
-    "content_hash": "9ca41b4ef016eb65fd0a05bd72d57123d880366dc76e2c0d14418db3bb3ccddb",
+    "content_hash": "ac14b0de88ca3242b8d62c292c39fc59fc93bb25c26a0d0eace6a17502b595db",
     "capabilities": [
         {
             "id": "api.external",
@@ -882,7 +882,7 @@
                 "a hand-written EventSource or WebSocket client plus a bespoke endpoint",
                 "setInterval polling a JSON route"
             ],
-            "usage": "// A region every open page keeps current, for signed-in visitors. No script, no polling:\n#[AsComponent(name: 'shop.board', template: '@project-layouts-Shop/board.html.twig', cacheable: false)]\n#[WithDataProvider(BoardData::class)]\nfinal class BoardComponent implements UiIslandInterface\n{\n    public function watches(array $props): array\n    {\n        return [ResourceMetadata::for(OrderResource::class)->getResourceKey()];\n    }\n}\n\n// In the page: {{ component('shop.board', {}) }}. Any ORM write to that resource, from\n// anywhere, redraws it on every open page and a dropped connection catches up by itself.\n// A raw SQL write is not seen: call ScopeInvalidatorInterface::touch() after it.\n// #[WithTransport] itself is not needed for this.\n\n// An island does not update for guests. For a public page, serve a feed instead:\n#[AsPublicPayload(path: '/board/feed', name: 'board.feed', methods: ['GET'],\n    responseWith: JsonResourceResponse::class, renderProfile: RenderProfile::Json,\n    transport: TransportType::Sse, sseGateModel: SseGateModel::BearerSession)]\n#[WatchScopes('orders')]\nfinal class BoardFeedPayload implements SseFeedPayloadInterface { /* stream id and request accessors */ }\n\n// Its handler extends AbstractSseFeedHandler; buildResponse() returns ['data' => ['html' => $html]].\n// The page calls {{ ui_page_sse_session_meta('live') }} and, after asset_body(), a small\n// script with openFeedChannel({feed, dataEvent: 'ui.collection.data',\n// errorEvent: 'ui.collection.error', onData}) that swaps the html in.",
+            "usage": "// A region every open page keeps current, for signed-in visitors. No script, no polling:\n#[AsComponent(name: 'shop.board', template: '@project-layouts-Shop/board.html.twig', cacheable: false)]\n#[WithDataProvider(BoardData::class)]\nfinal class BoardComponent implements UiIslandInterface\n{\n    public function watches(array $props): array\n    {\n        return [ResourceMetadata::for(OrderResource::class)->getResourceKey()];\n    }\n}\n\n// In the page: {{ component('shop.board', {}) }}. Any ORM write to that resource, from\n// anywhere, redraws it on every open page and a dropped connection catches up by itself.\n// A raw SQL write is not seen: call ScopeInvalidatorInterface::touch() after it.\n// #[WithTransport] itself is not needed for this.\n\n// An island does not update for guests. For a public page, serve a feed instead:\n#[AsPublicPayload(path: '/board/feed', name: 'board.feed', methods: ['GET'],\n    responseWith: JsonResourceResponse::class, renderProfile: RenderProfile::Json,\n    transport: TransportType::Sse, sseGateModel: SseGateModel::BearerSession)]\n#[WatchScopes('orders')]\nfinal class BoardFeedPayload implements SseFeedPayloadInterface { /* stream id and request accessors */ }\n\n// Its handler extends AbstractSseFeedHandler; buildResponse() returns ['data' => ['html' => $html]].\n// The page template: {{ ui_page_sse_session_meta('live') }} in the head, the region\n// <div id=\"board\">...</div>, and {{ asset_require('Shop:js:board-live') }}.\n// openFeedChannel is not a global: an inline <script> calling it does nothing. It is\n// imported in a module script of the page, src/modules/Shop/src/Application/Static/js/board-live.js:\nimport { openFeedChannel, onReady } from 'platform-ui/core';\nonReady(() => openFeedChannel({\n    feed: 'board.feed',                    // the payload's route name\n    dataEvent: 'ui.collection.data',\n    errorEvent: 'ui.collection.error',\n    onData: (frame) => { document.getElementById('board').innerHTML = frame.data.html; },\n    onError: () => {},                     // keep what is drawn\n}));\n\n// ...declared a page module in src/modules/Shop/src/Application/Static/assets.json:\n// { \"$schema\": \"semitexa://asset-manifest/v2\", \"module\": \"Shop\",\n//   \"include\": { \"js\": [\"js/**/*.js\"] },\n//   \"overrides\": { \"js/board-live.js\": { \"scope\": \"page\", \"position\": \"body\",\n//                                        \"attributes\": { \"type\": \"module\" } } } }\n// Without \"type\": \"module\" the import line is a syntax error and the feed never opens.",
             "see_also": "ssr.deferred",
             "kind": "mechanism",
             "declared_by": "Semitexa\\Ssr\\Attribute\\WithTransport",
