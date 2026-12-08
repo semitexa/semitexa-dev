@@ -104,41 +104,67 @@ final class HandRolledLiveTransportDetector implements MechanismDetectorInterfac
             return null;
         }
         $name = preg_quote($m[1], '/');
-        $declaration = '/\bfunction\s+' . $name . '\s*\(|\b(?:const|let|var)\s+' . $name . '\s*=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/';
+        $declaration = '/\\bfunction\\s+' . $name . '\\s*\\(|\\b(?:const|let|var)\\s+' . $name . '\\s*=\\s*(?:async\\s+)?(?:function\\b|\\([^)]*\\)\\s*=>|[A-Za-z_$][\\w$]*\\s*=>)/';
 
+        $found = [];
         foreach ($lines as $index => $line) {
             if (preg_match($declaration, $line) === 1) {
-                return self::fetchInBody($lines, $index);
+                $found[] = $index;
             }
         }
+        // Two declarations of the name are two scopes; which one the timer
+        // reaches is not read from lines, so neither is reported.
+        if (count($found) !== 1) {
+            return null;
+        }
 
-        return null;
+        return self::fetchInBody($lines, $found[0]);
     }
 
     /**
-     * The request inside the braces that open on $from, read by counting
-     * braces (strings and comments are not told apart: a stray brace in one
-     * ends or stretches the body, and the cap bounds it).
+     * The request inside the declaration on $from: an expression arrow
+     * (`const load = () => fetch(...)`) up to the end of its statement, any
+     * other body up to its closing brace. Braces are counted in code only:
+     * string literals and comments are dropped from each line first, so a
+     * `'}'` in a message does not end the body. A string or comment that
+     * spans lines is not followed; the cap bounds what that can stretch.
      *
      * @param list<string> $lines
      */
     private static function fetchInBody(array $lines, int $from): ?int
     {
+        $expressionArrow = preg_match('/=>\\s*(?!\\{)\\S/', self::code($lines[$from])) === 1;
         $depth = 0;
         $opened = false;
         $last = min(count($lines) - 1, $from + self::CALLBACK_BODY_LINES);
         for ($i = $from; $i <= $last; $i++) {
-            if (preg_match('/\bfetch\s*\(|\bXMLHttpRequest\b/', $lines[$i]) === 1) {
+            $code = self::code($lines[$i]);
+            if (preg_match('/\\bfetch\\s*\\(|\\bXMLHttpRequest\\b/', $code) === 1) {
                 return $i + 1;
             }
-            $depth += substr_count($lines[$i], '{') - substr_count($lines[$i], '}');
-            $opened = $opened || str_contains($lines[$i], '{');
+            if ($expressionArrow) {
+                if ($depth <= 0 && str_ends_with(rtrim($code), ';')) {
+                    return null;
+                }
+                $depth += substr_count($code, '(') - substr_count($code, ')');
+                continue;
+            }
+            $depth += substr_count($code, '{') - substr_count($code, '}');
+            $opened = $opened || str_contains($code, '{');
             if ($opened && $depth <= 0) {
                 return null;
             }
         }
 
         return null;
+    }
+
+    /** One line without its string literals and comments. */
+    private static function code(string $line): string
+    {
+        $line = preg_replace('/"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|`(?:\\\\.|[^`\\\\])*`|\/\*.*?\*\//', '""', $line) ?? $line;
+
+        return preg_replace('/\/\/.*$/', '', $line) ?? $line;
     }
 
     /**

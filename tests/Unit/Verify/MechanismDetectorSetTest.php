@@ -113,6 +113,61 @@ final class MechanismDetectorSetTest extends TestCase
         self::assertSame([], self::transport($lines), 'the fetch is in another function, not the one the timer repeats');
     }
 
+    /** @return iterable<string, array{list<string>}> */
+    public static function namedCallbacksThatDoNotFetch(): iterable
+    {
+        yield 'a brace in a string stretches nothing' => [[
+            'function tick() {',
+            "  label.textContent = '{';",
+            '  seconds -= 1;',
+            '}',
+            "function save() { return fetch('/save'); }",
+            'setInterval(tick, 1000);',
+        ]];
+        yield 'an expression arrow ends at its statement' => [[
+            'const tick = () => render(seconds--);',
+            "function save() { return fetch('/save'); }",
+            'setInterval(tick, 1000);',
+        ]];
+        yield 'a commented-out request is no request' => [[
+            'function tick() {',
+            "  // fetch('/old-endpoint')",
+            '  seconds -= 1;',
+            '}',
+            'setInterval(tick, 1000);',
+        ]];
+        yield 'two declarations of the name are not guessed between' => [[
+            'function panel() {',
+            "  function refresh() { return fetch('/a'); }",
+            '}',
+            'function clock() {',
+            '  function refresh() { seconds -= 1; }',
+            '  setInterval(refresh, 1000);',
+            '}',
+        ]];
+    }
+
+    /** @param list<string> $lines */
+    #[Test]
+    #[DataProvider('namedCallbacksThatDoNotFetch')]
+    public function a_named_callback_without_its_own_request_is_left_alone(array $lines): void
+    {
+        self::assertSame([], self::transport($lines));
+    }
+
+    #[Test]
+    public function an_expression_arrow_that_fetches_is_reported(): void
+    {
+        $findings = self::transport(array_merge(
+            ["const load = () => fetch('/orders/count').then(render);"],
+            array_fill(0, 30, '// ...'),
+            ['setInterval(load, 5000);'],
+        ));
+
+        self::assertCount(1, $findings);
+        self::assertSame(32, $findings[0]->line);
+    }
+
     #[Test]
     public function a_timer_with_no_request_is_left_alone(): void
     {
