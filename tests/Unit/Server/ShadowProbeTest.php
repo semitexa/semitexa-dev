@@ -120,5 +120,19 @@ final class ShadowProbeTest extends TestCase
         ], $findings);
 
         self::assertSame([], ShadowProbe::run($host(false)), "a 304 with the page's size and no type names nothing");
+
+        // A 304 that is clean of the two defaults still names its server.
+        $serverNamed = static function (string $method, string $path, array $requestHeaders = []): array {
+            if ($path !== '/' || $method !== 'GET') {
+                return ['status' => 404, 'headers' => [], 'body' => self::PLAIN_404];
+            }
+
+            return isset($requestHeaders['If-None-Match'])
+                ? ['status' => 304, 'headers' => ['etag' => ['W/"abc"'], 'server' => ['swoole-http-server']], 'body' => '']
+                : ['status' => 200, 'headers' => ['etag' => ['W/"abc"']], 'body' => '<h1>Our shop</h1>'];
+        };
+        self::assertSame([
+            ['case' => 'GET / (If-None-Match)', 'status' => 304, 'marker' => 'Server: swoole-http-server'],
+        ], ShadowProbe::run($serverNamed));
     }
 }

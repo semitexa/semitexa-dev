@@ -89,7 +89,7 @@ final class ShadowProbe
         }
 
         foreach (array_values(array_unique(['/', ...$pages])) as $path) {
-            array_push($findings, ...self::notModified($fetch, $path));
+            array_push($findings, ...self::notModified($fetch, $path, $sessionCookie));
         }
 
         return $findings;
@@ -102,7 +102,7 @@ final class ShadowProbe
      * @param \Closure(string $method, string $path, array<string, string> $requestHeaders): array{status: int, headers: array<string, list<string>>, body: string} $fetch
      * @return list<array{case: string, status: int, marker: string}>
      */
-    private static function notModified(\Closure $fetch, string $path): array
+    private static function notModified(\Closure $fetch, string $path, string $sessionCookie): array
     {
         $full = $fetch('GET', $path, []);
         $etag = $full['headers']['etag'][0] ?? '';
@@ -115,6 +115,9 @@ final class ShadowProbe
         }
         $case = 'GET ' . $path . ' (If-None-Match)';
         $findings = [];
+        foreach (self::markers($answer, $sessionCookie) as $marker) {
+            $findings[] = ['case' => $case, 'status' => 304, 'marker' => $marker];
+        }
         if (isset($answer['headers']['content-type'])) {
             $findings[] = ['case' => $case, 'status' => 304, 'marker' => 'a 304 with Content-Type: ' . implode(', ', $answer['headers']['content-type'])];
         }
