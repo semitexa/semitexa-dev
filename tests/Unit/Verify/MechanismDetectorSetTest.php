@@ -136,6 +136,25 @@ final class MechanismDetectorSetTest extends TestCase
             '}',
             'setInterval(tick, 1000);',
         ]];
+        yield 'an expression arrow with no semicolon ends at its line' => [[
+            'const tick = () => render(seconds--)',
+            "function save() { return fetch('/save'); }",
+            'setInterval(tick, 1000);',
+        ]];
+        yield 'a brace in a block comment over lines opens nothing' => [[
+            'function tick() {',
+            '  /*',
+            '  {',
+            '  */',
+            '}',
+            "function save() { return fetch('/save'); }",
+            'setInterval(tick, 1000);',
+        ]];
+        yield 'two declarations on one line are not guessed between' => [[
+            'let seconds = 5;',
+            "function setup() { function tick() { return fetch('/save'); } } function tick() { seconds--; }",
+            'setInterval(tick, 1000);',
+        ]];
         yield 'two declarations of the name are not guessed between' => [[
             'function panel() {',
             "  function refresh() { return fetch('/a'); }",
@@ -153,6 +172,22 @@ final class MechanismDetectorSetTest extends TestCase
     public function a_named_callback_without_its_own_request_is_left_alone(array $lines): void
     {
         self::assertSame([], self::transport($lines));
+    }
+
+    #[Test]
+    public function an_expression_arrow_chained_over_lines_that_fetches_is_reported(): void
+    {
+        $findings = self::transport(array_merge(
+            ['const load = () => api',
+             "  .get('/orders/count')",
+             '  .then(() => fetch(url))',
+             'function render() {}'],
+            array_fill(0, 30, '// ...'),
+            ['setInterval(load, 5000);'],
+        ));
+
+        self::assertCount(1, $findings);
+        self::assertStringContainsString('fetch at line 3', $findings[0]->evidence);
     }
 
     #[Test]

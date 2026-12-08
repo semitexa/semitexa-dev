@@ -103,68 +103,89 @@ final class HandRolledLiveTransportDetector implements MechanismDetectorInterfac
         if (preg_match('/\bsetInterval\s*\(\s*(?:(?:async\s*)?\(\s*\)\s*=>\s*(?:await\s+)?)?([A-Za-z_$][\w$]*)\s*(?:\(\s*\))?\s*[,)]/', $timerLine, $m) !== 1) {
             return null;
         }
+        $code = self::code(implode("\n", $lines));
         $name = preg_quote($m[1], '/');
-        $declaration = '/\\bfunction\\s+' . $name . '\\s*\\(|\\b(?:const|let|var)\\s+' . $name . '\\s*=\\s*(?:async\\s+)?(?:function\\b|\\([^)]*\\)\\s*=>|[A-Za-z_$][\\w$]*\\s*=>)/';
+        $declaration = '/\bfunction\s+' . $name . '\s*\(|\b(?:const|let|var)\s+' . $name . '\s*=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/';
 
-        $found = [];
-        foreach ($lines as $index => $line) {
-            if (preg_match($declaration, $line) === 1) {
-                $found[] = $index;
-            }
+        // Two declarations of the name, on one line or many, are two scopes;
+        // which one the timer reaches is not read here, so neither is reported.
+        if (preg_match_all($declaration, $code, $all, PREG_OFFSET_CAPTURE) !== 1) {
+            return null;
         }
-        // Two declarations of the name are two scopes; which one the timer
-        // reaches is not read from lines, so neither is reported.
-        if (count($found) !== 1) {
+        [$header, $at] = $all[0][0];
+        $body = self::body($code, $at + strlen($header), str_ends_with($header, '=>'));
+        if ($body === null || preg_match('/\bfetch\s*\(|\bXMLHttpRequest\b/', $body[0], $request, PREG_OFFSET_CAPTURE) !== 1) {
             return null;
         }
 
-        return self::fetchInBody($lines, $found[0]);
+        return substr_count($code, "\n", 0, $body[1] + $request[0][1]) + 1;
     }
 
     /**
-     * The request inside the declaration on $from: an expression arrow
-     * (`const load = () => fetch(...)`) up to the end of its statement, any
-     * other body up to its closing brace. Braces are counted in code only:
-     * string literals and comments are dropped from each line first, so a
-     * `'}'` in a message does not end the body. A string or comment that
-     * spans lines is not followed; the cap bounds what that can stretch.
+     * The body that follows a declaration's header, with its offset: a braced
+     * block to its matching brace, or an expression arrow's expression to the
+     * end of its statement (a `;`, or a line break outside brackets that does
+     * not continue the expression). Read on code with strings and comments
+     * blanked, and capped, so an unmatched brace cannot run on forever.
      *
-     * @param list<string> $lines
+     * @return array{string, int}|null
      */
-    private static function fetchInBody(array $lines, int $from): ?int
+    private static function body(string $code, int $from, bool $afterArrow): ?array
     {
-        $expressionArrow = preg_match('/=>\\s*(?!\\{)\\S/', self::code($lines[$from])) === 1;
-        $depth = 0;
-        $opened = false;
-        $last = min(count($lines) - 1, $from + self::CALLBACK_BODY_LINES);
-        for ($i = $from; $i <= $last; $i++) {
-            $code = self::code($lines[$i]);
-            if (preg_match('/\\bfetch\\s*\\(|\\bXMLHttpRequest\\b/', $code) === 1) {
-                return $i + 1;
-            }
-            if ($expressionArrow) {
-                if ($depth <= 0 && str_ends_with(rtrim($code), ';')) {
-                    return null;
+        $rest = substr($code, $from);
+        if ($afterArrow && preg_match('/^\s*(?!\{)\S/', $rest, $lead) === 1) {
+            $start = $from + strlen($lead[0]) - 1;
+            $depth = 0;
+            $lines = 0;
+            for ($i = $start, $n = strlen($code); $i < $n; $i++) {
+                $char = $code[$i];
+                $depth += match ($char) { '(', '[', '{' => 1, ')', ']', '}' => -1, default => 0 };
+                $endsHere = $char === ';'
+                    || ($char === "\n" && !self::continues(substr($code, $start, $i - $start), substr($code, $i + 1)));
+                if ($depth < 0 || ($depth === 0 && $endsHere) || ($char === "\n" && ++$lines > self::CALLBACK_BODY_LINES)) {
+                    break;
                 }
-                $depth += substr_count($code, '(') - substr_count($code, ')');
-                continue;
             }
-            $depth += substr_count($code, '{') - substr_count($code, '}');
-            $opened = $opened || str_contains($code, '{');
-            if ($opened && $depth <= 0) {
-                return null;
+
+            return [substr($code, $start, $i - $start), $start];
+        }
+
+        $open = strpos($code, '{', $from);
+        if ($open === false) {
+            return null;
+        }
+        $depth = 0;
+        $lines = 0;
+        for ($i = $open, $n = strlen($code); $i < $n; $i++) {
+            $depth += match ($code[$i]) { '{' => 1, '}' => -1, default => 0 };
+            if ($depth === 0 || ($code[$i] === "\n" && ++$lines > self::CALLBACK_BODY_LINES)) {
+                break;
             }
         }
 
-        return null;
+        return [substr($code, $open, $i - $open + 1), $open];
     }
 
-    /** One line without its string literals and comments. */
-    private static function code(string $line): string
+    /** Does the expression go on past this line break: an operator ends the line, or a `.` or `?` starts the next? */
+    private static function continues(string $before, string $after): bool
     {
-        $line = preg_replace('/"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|`(?:\\\\.|[^`\\\\])*`|\/\*.*?\*\//', '""', $line) ?? $line;
+        return preg_match('/(?:[.,(\[{+\-*\/%&|^!?:=<>]|=>)\s*$/', $before) === 1
+            || preg_match('/^\s*[.?]/', $after) === 1;
+    }
 
-        return preg_replace('/\/\/.*$/', '', $line) ?? $line;
+    /**
+     * The file with its string literals and comments blanked, line breaks
+     * kept, so braces and requests are read in code only: a `'{'` in a
+     * message or a brace in a block comment opens nothing, and a commented-out
+     * fetch is no request. A regex literal is not told apart.
+     */
+    private static function code(string $source): string
+    {
+        return preg_replace_callback(
+            '/\/\*.*?(?:\*\/|$)|\/\/[^\n]*|"(?:\\\\.|[^"\\\\\n])*"|\'(?:\\\\.|[^\'\\\\\n])*\'|`(?:\\\\.|[^`\\\\])*`/s',
+            static fn (array $m): string => ($m[0][0] === '/' ? '' : '""') . str_repeat("\n", substr_count($m[0], "\n")),
+            $source,
+        ) ?? $source;
     }
 
     /**
