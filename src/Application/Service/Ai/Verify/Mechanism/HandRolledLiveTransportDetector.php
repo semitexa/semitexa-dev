@@ -34,6 +34,9 @@ final class HandRolledLiveTransportDetector implements MechanismDetectorInterfac
      */
     private const POLL_PROXIMITY_LINES = 15;
 
+    /** How far a named callback's body is read for its request. */
+    private const CALLBACK_BODY_LINES = 200;
+
     /** @return non-empty-list<string> */
     public function extensions(): array
     {
@@ -63,7 +66,8 @@ final class HandRolledLiveTransportDetector implements MechanismDetectorInterfac
                 continue;
             }
 
-            $fetchLine = self::fetchWithin($lines, $index, self::POLL_PROXIMITY_LINES);
+            $fetchLine = self::fetchWithin($lines, $index, self::POLL_PROXIMITY_LINES)
+                ?? self::fetchInNamedCallback($lines, $line);
             if ($fetchLine === null) {
                 continue;
             }
@@ -81,6 +85,60 @@ final class HandRolledLiveTransportDetector implements MechanismDetectorInterfac
         }
 
         return $findings;
+    }
+
+    /**
+     * `setInterval(refresh, 2000)` or `setInterval(() => refresh(), 2000)`
+     * with `function refresh() { fetch(...) }` declared anywhere in the file:
+     * the request usually sits above the timer, out of the window below it.
+     * Opus's event-live.js (ai-back-off 2026-12-03) had its fetch at line 66
+     * and setInterval(refresh) at line 86, and passed. A callback whose body
+     * has no request is a timer, still not reported.
+     *
+     * @param list<string> $lines
+     * @return int|null 1-based line of the request in the callback's body
+     */
+    private static function fetchInNamedCallback(array $lines, string $timerLine): ?int
+    {
+        if (preg_match('/\bsetInterval\s*\(\s*(?:(?:async\s*)?\(\s*\)\s*=>\s*(?:await\s+)?)?([A-Za-z_$][\w$]*)\s*(?:\(\s*\))?\s*[,)]/', $timerLine, $m) !== 1) {
+            return null;
+        }
+        $name = preg_quote($m[1], '/');
+        $declaration = '/\bfunction\s+' . $name . '\s*\(|\b(?:const|let|var)\s+' . $name . '\s*=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/';
+
+        foreach ($lines as $index => $line) {
+            if (preg_match($declaration, $line) === 1) {
+                return self::fetchInBody($lines, $index);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The request inside the braces that open on $from, read by counting
+     * braces (strings and comments are not told apart: a stray brace in one
+     * ends or stretches the body, and the cap bounds it).
+     *
+     * @param list<string> $lines
+     */
+    private static function fetchInBody(array $lines, int $from): ?int
+    {
+        $depth = 0;
+        $opened = false;
+        $last = min(count($lines) - 1, $from + self::CALLBACK_BODY_LINES);
+        for ($i = $from; $i <= $last; $i++) {
+            if (preg_match('/\bfetch\s*\(|\bXMLHttpRequest\b/', $lines[$i]) === 1) {
+                return $i + 1;
+            }
+            $depth += substr_count($lines[$i], '{') - substr_count($lines[$i], '}');
+            $opened = $opened || str_contains($lines[$i], '{');
+            if ($opened && $depth <= 0) {
+                return null;
+            }
+        }
+
+        return null;
     }
 
     /**
