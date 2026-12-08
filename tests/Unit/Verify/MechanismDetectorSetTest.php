@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Tests\Unit\Verify;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFile;
@@ -66,6 +67,179 @@ final class MechanismDetectorSetTest extends TestCase
         self::assertCount(1, $findings);
         self::assertStringContainsString('polling', $findings[0]->evidence);
         self::assertSame(1, $findings[0]->line);
+    }
+
+    /** @return iterable<string, array{list<string>, int}> */
+    public static function namedCallbacksThatFetch(): iterable
+    {
+        $above = array_merge(
+            ['async function refresh() {', "  const res = await fetch('/events/live');", '  render(await res.json());', '}'],
+            array_fill(0, 30, '// ...'),
+            ['setInterval(refresh, 2000);'],
+        );
+        yield 'declared above, passed by name' => [$above, 35];
+
+        $below = array_merge(
+            ['setInterval(() => load(), 5000);'],
+            array_fill(0, 30, '// ...'),
+            ['const load = async () => {', "  const res = await fetch('/orders/count');", '  render(await res.json());', '};'],
+        );
+        yield 'declared below, called from an arrow' => [$below, 1];
+    }
+
+    /** @param list<string> $lines */
+    #[Test]
+    #[DataProvider('namedCallbacksThatFetch')]
+    public function a_timer_whose_named_callback_fetches_is_reported_wherever_the_callback_is(array $lines, int $timerLine): void
+    {
+        $findings = self::transport($lines);
+
+        self::assertCount(1, $findings);
+        self::assertSame($timerLine, $findings[0]->line);
+        self::assertStringContainsString('polling', $findings[0]->evidence);
+    }
+
+    #[Test]
+    public function a_timer_whose_named_callback_only_animates_is_left_alone(): void
+    {
+        $lines = array_merge(
+            ['function tick() {', '  seconds -= 1;', '  label.textContent = String(seconds);', '}'],
+            array_fill(0, 30, '// ...'),
+            ['setInterval(tick, 1000);'],
+            array_fill(0, 30, '// ...'),
+            ["function save() { return fetch('/save', { method: 'POST' }); }"],
+        );
+
+        self::assertSame([], self::transport($lines), 'the fetch is in another function, not the one the timer repeats');
+    }
+
+    /** @return iterable<string, array{list<string>}> */
+    public static function namedCallbacksThatDoNotFetch(): iterable
+    {
+        yield 'a brace in a string stretches nothing' => [[
+            'function tick() {',
+            "  label.textContent = '{';",
+            '  seconds -= 1;',
+            '}',
+            "function save() { return fetch('/save'); }",
+            'setInterval(tick, 1000);',
+        ]];
+        yield 'an expression arrow ends at its statement' => [[
+            'const tick = () => render(seconds--);',
+            "function save() { return fetch('/save'); }",
+            'setInterval(tick, 1000);',
+        ]];
+        yield 'a commented-out request is no request' => [[
+            'function tick() {',
+            "  // fetch('/old-endpoint')",
+            '  seconds -= 1;',
+            '}',
+            'setInterval(tick, 1000);',
+        ]];
+        yield 'an expression arrow with no semicolon ends at its line' => [[
+            'const tick = () => render(seconds--)',
+            "function save() { return fetch('/save'); }",
+            'setInterval(tick, 1000);',
+        ]];
+        yield 'a brace in a block comment over lines opens nothing' => [[
+            'function tick() {',
+            '  /*',
+            '  {',
+            '  */',
+            '}',
+            "function save() { return fetch('/save'); }",
+            'setInterval(tick, 1000);',
+        ]];
+        yield 'two declarations on one line are not guessed between' => [[
+            'let seconds = 5;',
+            "function setup() { function tick() { return fetch('/save'); } } function tick() { seconds--; }",
+            'setInterval(tick, 1000);',
+        ]];
+        yield 'two declarations of the name are not guessed between' => [[
+            'function panel() {',
+            "  function refresh() { return fetch('/a'); }",
+            '}',
+            'function clock() {',
+            '  function refresh() { seconds -= 1; }',
+            '  setInterval(refresh, 1000);',
+            '}',
+        ]];
+    }
+
+    /** @param list<string> $lines */
+    #[Test]
+    #[DataProvider('namedCallbacksThatDoNotFetch')]
+    public function a_named_callback_without_its_own_request_is_left_alone(array $lines): void
+    {
+        self::assertSame([], self::transport($lines));
+    }
+
+    #[Test]
+    public function an_expression_arrow_chained_over_lines_that_fetches_is_reported(): void
+    {
+        $findings = self::transport(array_merge(
+            ['const load = () => api',
+             "  .get('/orders/count')",
+             '  .then(() => fetch(url))',
+             'function render() {}'],
+            array_fill(0, 30, '// ...'),
+            ['setInterval(load, 5000);'],
+        ));
+
+        self::assertCount(1, $findings);
+        self::assertStringContainsString('fetch at line 3', $findings[0]->evidence);
+    }
+
+    /** @return iterable<string, array{list<string>}> */
+    public static function callbacksThatFetchPastAnAwkwardStart(): iterable
+    {
+        yield 'a destructured, defaulted parameter' => [[
+            'function load({id} = {}) {',
+            '  return fetch(url);',
+            '}',
+            'setInterval(load, 1000);',
+        ]];
+        yield 'a leading logical operator' => [[
+            'const load = () => navigator.onLine',
+            '  && fetch(url);',
+            'setInterval(load, 1000);',
+        ]];
+    }
+
+    /** @param list<string> $lines */
+    #[Test]
+    #[DataProvider('callbacksThatFetchPastAnAwkwardStart')]
+    public function a_callback_whose_request_follows_an_awkward_start_is_reported(array $lines): void
+    {
+        self::assertCount(1, self::transport($lines));
+    }
+
+    #[Test]
+    public function a_prefix_increment_on_the_next_line_starts_a_statement_of_its_own(): void
+    {
+        self::assertSame([], self::transport([
+            'const tick = () => render(seconds)',
+            '++updates && fetch(url);',
+            'setInterval(tick, 1000);',
+        ]));
+        self::assertCount(1, self::transport([
+            'const tick = () => render(seconds)',
+            '  + fetch(url);',
+            'setInterval(tick, 1000);',
+        ]), 'a single + still continues');
+    }
+
+    #[Test]
+    public function an_expression_arrow_that_fetches_is_reported(): void
+    {
+        $findings = self::transport(array_merge(
+            ["const load = () => fetch('/orders/count').then(render);"],
+            array_fill(0, 30, '// ...'),
+            ['setInterval(load, 5000);'],
+        ));
+
+        self::assertCount(1, $findings);
+        self::assertSame(32, $findings[0]->line);
     }
 
     #[Test]
