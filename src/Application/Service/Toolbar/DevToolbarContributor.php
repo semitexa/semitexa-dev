@@ -11,6 +11,7 @@ use Semitexa\Core\Discovery\AttributeDiscovery;
 use Semitexa\Core\Environment;
 use Semitexa\Core\Http\CrossSiteRead;
 use Semitexa\Core\Lifecycle\CurrentRequestStore;
+use Semitexa\Core\Server\ShadowHosts;
 use Semitexa\Dev\Application\Service\Explorer\RouteCatalog;
 use Semitexa\Dev\Application\Service\Trace\ObservatoryMode;
 use Semitexa\Dev\Application\Service\Trace\ObservatoryPanelGate;
@@ -31,7 +32,8 @@ use Semitexa\Ssr\Domain\Contract\PageDocumentContributorInterface;
  *
  * Dev only: APP_ENV=dev, not the production monitor mode, and only to a
  * request the Observatory gate lets in (this machine). Off with
- * SEMITEXA_DEV_TOOLBAR=0.
+ * SEMITEXA_DEV_TOOLBAR=0, and never on a shadow host: its placeholder names
+ * the payload, the handler and the module behind the page.
  */
 #[AsService]
 #[SatisfiesServiceContract(of: PageDocumentContributorInterface::class)]
@@ -45,7 +47,7 @@ final class DevToolbarContributor implements PageDocumentContributorInterface
 
     public function bodyEnd(): string
     {
-        if (!self::enabled()) {
+        if (!self::enabled() || ShadowHosts::current() !== null) {
             return '';
         }
         $request = CurrentRequestStore::get();

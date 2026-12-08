@@ -8,6 +8,8 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Core\Lifecycle\CurrentRequestStore;
 use Semitexa\Core\Request;
+use Semitexa\Core\Server\ShadowHosts;
+use Semitexa\Core\Support\CoroutineLocal;
 use Semitexa\Dev\Application\Service\Toolbar\DevToolbarContributor;
 use Semitexa\Dev\Application\Service\Trace\ObservatoryPanelGate;
 
@@ -92,4 +94,28 @@ final class DevToolbarContributorTest extends TestCase
 
         self::assertSame('', $contributor->bodyEnd());
     }
+
+    #[Test]
+    public function a_shadow_host_gets_no_placeholder(): void
+    {
+        putenv('APP_ENV=dev');
+        putenv('SEMITEXA_DEV_TOOLBAR=1');
+        putenv('SEMITEXA_OBSERVATORY_TOKEN=');
+        $contributor = new DevToolbarContributor();
+        (new \ReflectionProperty(DevToolbarContributor::class, 'gate'))->setValue($contributor, new ObservatoryPanelGate());
+
+        // This machine's own browser, which the gate lets in, on a host where
+        // no page may say which framework, payload or handler built it.
+        CurrentRequestStore::set(new Request('GET', '/', ['Host' => 'landing.test'], [], [], ['remote_addr' => '127.0.0.1'], []));
+        $previous = CoroutineLocal::get(self::SHADOW_HOST_KEY);
+        ShadowHosts::enter('landing.test');
+        try {
+            self::assertSame('', $contributor->bodyEnd());
+        } finally {
+            CoroutineLocal::set(self::SHADOW_HOST_KEY, $previous);
+        }
+    }
+
+    /** ShadowHosts' coroutine-local entry; only it is changed and put back. */
+    private const SHADOW_HOST_KEY = 'semitexa.shadow_host';
 }
