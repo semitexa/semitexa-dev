@@ -7,7 +7,9 @@ namespace Semitexa\Dev\Application\Service\Server;
 /**
  * Asks a shadow host (tk-shadow-host-gate) every question a scanner asks, and
  * lists each answer that names the framework, Swoole or PHP: a header, a
- * cookie, a body marker, or a refusal that differs from an unknown path's.
+ * cookie, a body marker, a refusal that differs from an unknown path's, or a
+ * 304 with Swoole's defaults for a bodiless answer (a Content-Type, a
+ * Content-Length of 0), which no file server sends.
  *
  * The fetch is given in, so the cases and the markers are tested without a
  * server; ShadowProbeCommand fetches over HTTP.
@@ -45,8 +47,8 @@ final class ShadowProbe
     private const FRAMEWORK_COOKIES = ['semitexa_session', 'xsrf-token', 'locale'];
 
     /**
-     * @param \Closure(string $method, string $path): array{status: int, headers: array<string, list<string>>, body: string} $fetch
-     *        headers keyed in lower case
+     * @param \Closure(string $method, string $path, array<string, string> $requestHeaders): array{status: int, headers: array<string, list<string>>, body: string} $fetch
+     *        response headers keyed in lower case
      * @param list<string> $pages the app's own paths on the host, scanned for markers too
      * @return list<array{case: string, status: int, marker: string}>
      */
@@ -54,13 +56,13 @@ final class ShadowProbe
     {
         $findings = [];
         $unknownPath = '/' . 'no-such-page-' . bin2hex(random_bytes(6));
-        $unknown = $fetch('GET', $unknownPath);
+        $unknown = $fetch('GET', $unknownPath, []);
         foreach (self::markers($unknown, $sessionCookie) as $marker) {
             $findings[] = ['case' => 'GET ' . $unknownPath, 'status' => $unknown['status'], 'marker' => $marker];
         }
 
         foreach (self::CASES as [$method, $path]) {
-            $answer = $fetch($method, $path);
+            $answer = $fetch($method, $path, []);
             $case = $method . ' ' . $path;
             foreach (self::markers($answer, $sessionCookie) as $marker) {
                 $findings[] = ['case' => $case, 'status' => $answer['status'], 'marker' => $marker];
@@ -79,11 +81,48 @@ final class ShadowProbe
 
         foreach ($pages as $path) {
             foreach (['GET', 'HEAD'] as $method) {
-                $answer = $fetch($method, $path);
+                $answer = $fetch($method, $path, []);
                 foreach (self::markers($answer, $sessionCookie) as $marker) {
                     $findings[] = ['case' => $method . ' ' . $path, 'status' => $answer['status'], 'marker' => $marker];
                 }
             }
+        }
+
+        foreach (array_values(array_unique(['/', ...$pages])) as $path) {
+            array_push($findings, ...self::notModified($fetch, $path, $sessionCookie));
+        }
+
+        return $findings;
+    }
+
+    /**
+     * Asks $path again with the tag it carries, as a browser or a CDN does,
+     * compressed: Swoole drops a 304's length when it would compress.
+     *
+     * @param \Closure(string $method, string $path, array<string, string> $requestHeaders): array{status: int, headers: array<string, list<string>>, body: string} $fetch
+     * @return list<array{case: string, status: int, marker: string}>
+     */
+    private static function notModified(\Closure $fetch, string $path, string $sessionCookie): array
+    {
+        $full = $fetch('GET', $path, []);
+        $etag = $full['headers']['etag'][0] ?? '';
+        if ($full['status'] !== 200 || $etag === '') {
+            return [];
+        }
+        $answer = $fetch('GET', $path, ['If-None-Match' => $etag, 'Accept-Encoding' => 'gzip']);
+        if ($answer['status'] !== 304) {
+            return [];
+        }
+        $case = 'GET ' . $path . ' (If-None-Match)';
+        $findings = [];
+        foreach (self::markers($answer, $sessionCookie) as $marker) {
+            $findings[] = ['case' => $case, 'status' => 304, 'marker' => $marker];
+        }
+        if (isset($answer['headers']['content-type'])) {
+            $findings[] = ['case' => $case, 'status' => 304, 'marker' => 'a 304 with Content-Type: ' . implode(', ', $answer['headers']['content-type'])];
+        }
+        if (($answer['headers']['content-length'][0] ?? null) === '0' && $full['body'] !== '') {
+            $findings[] = ['case' => $case, 'status' => 304, 'marker' => 'a 304 with Content-Length: 0 for a body of ' . strlen($full['body']) . ' bytes'];
         }
 
         return $findings;

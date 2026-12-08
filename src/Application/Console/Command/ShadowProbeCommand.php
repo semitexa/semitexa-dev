@@ -43,7 +43,12 @@ final class ShadowProbeCommand extends BaseCommand
         $sessionCookie = getenv('SESSION_COOKIE_NAME') ?: 'semitexa_session';
 
         try {
-            $findings = ShadowProbe::run(static fn (string $method, string $path): array => self::fetch($base, $host, $method, $path), $pages, $sessionCookie);
+            $asked = 0;
+            $findings = ShadowProbe::run(static function (string $method, string $path, array $requestHeaders = []) use ($base, $host, &$asked): array {
+                ++$asked;
+
+                return self::fetch($base, $host, $method, $path, $requestHeaders);
+            }, $pages, $sessionCookie);
         } catch (\RuntimeException $e) {
             if ((bool) $input->getOption('json')) {
                 $output->writeln((string) json_encode(['ok' => false, 'host' => $host, 'base' => $base, 'error' => $e->getMessage(), 'findings' => []], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), OutputInterface::OUTPUT_RAW);
@@ -64,18 +69,27 @@ final class ShadowProbeCommand extends BaseCommand
             $output->writeln(sprintf('  %s → %d: %s', $finding['case'], $finding['status'], $finding['marker']));
         }
         $output->writeln($findings === []
-            ? sprintf('shadow:probe → %s answered %d questions and named nothing', $host, count(ShadowProbe::CASES) + 1 + 2 * count($pages))
+            ? sprintf('shadow:probe → %s answered %d questions and named nothing', $host, $asked)
             : sprintf('shadow:probe → %s: %d finding(s)', $host, count($findings)));
 
         return $findings === [] ? self::SUCCESS : self::FAILURE;
     }
 
-    /** @return array{status: int, headers: array<string, list<string>>, body: string} */
-    private static function fetch(string $base, string $host, string $method, string $path): array
+    /**
+     * @param array<array-key, mixed> $requestHeaders
+     * @return array{status: int, headers: array<string, list<string>>, body: string}
+     */
+    private static function fetch(string $base, string $host, string $method, string $path, array $requestHeaders = []): array
     {
+        $extra = '';
+        foreach ($requestHeaders as $name => $value) {
+            if (is_string($name) && is_string($value)) {
+                $extra .= $name . ': ' . $value . "\r\n";
+            }
+        }
         $context = stream_context_create(['http' => [
             'method' => $method,
-            'header' => "Host: {$host}\r\nUser-Agent: Mozilla/5.0\r\nAccept: text/html,*/*\r\nConnection: close\r\n",
+            'header' => "Host: {$host}\r\nUser-Agent: Mozilla/5.0\r\nAccept: text/html,*/*\r\nConnection: close\r\n" . $extra,
             'ignore_errors' => true,
             'follow_location' => 0,
             'timeout' => 10,
@@ -110,7 +124,8 @@ final class ShadowProbeCommand extends BaseCommand
         }
 
         $length = $headers['content-length'][0] ?? null;
-        if ($method !== 'HEAD' && $length !== null && ctype_digit($length) && (int) $length !== strlen($body)) {
+        // A HEAD and a 304 announce the size a GET would send, and send none.
+        if ($method !== 'HEAD' && $status !== 304 && $length !== null && ctype_digit($length) && (int) $length !== strlen($body)) {
             throw new \RuntimeException(sprintf('%s %s: %d of %d bytes arrived', $method, $path, strlen($body), (int) $length));
         }
 

@@ -24,12 +24,15 @@ final class ShadowProbeTest extends TestCase
                 : ['status' => 404, 'headers' => ['content-type' => ['text/html; charset=utf-8']], 'body' => self::PLAIN_404];
         }, ['/landing']);
 
-        // First the random unknown path, then every case, then each page with GET and HEAD.
+        // First the random unknown path, then every case, then each page with
+        // GET and HEAD, then `/` and each page for a tag to ask again with.
         self::assertMatchesRegularExpression('~^GET /no-such-page-[0-9a-f]{12}$~', (string) array_shift($asked));
         self::assertSame([
             ...array_map(static fn (array $case): string => $case[0] . ' ' . $case[1], ShadowProbe::CASES),
             'GET /landing',
             'HEAD /landing',
+            'GET /',
+            'GET /landing',
         ], $asked);
         self::assertSame([], $findings);
     }
@@ -85,5 +88,51 @@ final class ShadowProbeTest extends TestCase
         self::assertCount(1, $findings);
         self::assertSame('GET /health', $findings[0]['case']);
         self::assertStringContainsString('answers unlike an unknown path', $findings[0]['marker']);
+    }
+
+    #[Test]
+    public function a_304_with_swooles_defaults_for_a_bodiless_answer_is_found(): void
+    {
+        $page = '<h1>Our shop</h1>';
+        $sent = [];
+        $host = static function (bool $swooleDefaults) use ($page, &$sent): \Closure {
+            return static function (string $method, string $path, array $requestHeaders = []) use ($page, $swooleDefaults, &$sent): array {
+                if ($path !== '/' || $method !== 'GET') {
+                    return ['status' => 404, 'headers' => [], 'body' => self::PLAIN_404];
+                }
+                if (($requestHeaders['If-None-Match'] ?? null) === 'W/"abc"') {
+                    $sent = $requestHeaders;
+
+                    return ['status' => 304, 'headers' => $swooleDefaults
+                        ? ['etag' => ['W/"abc"'], 'content-type' => ['text/html'], 'content-length' => ['0']]
+                        : ['etag' => ['W/"abc"'], 'content-length' => [(string) strlen($page)]], 'body' => ''];
+                }
+
+                return ['status' => 200, 'headers' => ['etag' => ['W/"abc"'], 'content-type' => ['text/html']], 'body' => $page];
+            };
+        };
+
+        $findings = ShadowProbe::run($host(true));
+        self::assertSame(['If-None-Match' => 'W/"abc"', 'Accept-Encoding' => 'gzip'], $sent, 'asked as a CDN asks, compressed');
+        self::assertSame([
+            ['case' => 'GET / (If-None-Match)', 'status' => 304, 'marker' => 'a 304 with Content-Type: text/html'],
+            ['case' => 'GET / (If-None-Match)', 'status' => 304, 'marker' => 'a 304 with Content-Length: 0 for a body of 17 bytes'],
+        ], $findings);
+
+        self::assertSame([], ShadowProbe::run($host(false)), "a 304 with the page's size and no type names nothing");
+
+        // A 304 that is clean of the two defaults still names its server.
+        $serverNamed = static function (string $method, string $path, array $requestHeaders = []): array {
+            if ($path !== '/' || $method !== 'GET') {
+                return ['status' => 404, 'headers' => [], 'body' => self::PLAIN_404];
+            }
+
+            return isset($requestHeaders['If-None-Match'])
+                ? ['status' => 304, 'headers' => ['etag' => ['W/"abc"'], 'server' => ['swoole-http-server']], 'body' => '']
+                : ['status' => 200, 'headers' => ['etag' => ['W/"abc"']], 'body' => '<h1>Our shop</h1>'];
+        };
+        self::assertSame([
+            ['case' => 'GET / (If-None-Match)', 'status' => 304, 'marker' => 'Server: swoole-http-server'],
+        ], ShadowProbe::run($serverNamed));
     }
 }
