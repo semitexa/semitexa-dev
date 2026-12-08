@@ -150,7 +150,9 @@ final class HandRolledLiveTransportDetector implements MechanismDetectorInterfac
             return [substr($code, $start, $i - $start), $start];
         }
 
-        $open = strpos($code, '{', $from);
+        // Past the parameter list first: a destructured or defaulted
+        // parameter (`function load({id} = {})`) has braces of its own.
+        $open = strpos($code, '{', self::pastParameters($code, $from));
         if ($open === false) {
             return null;
         }
@@ -166,11 +168,33 @@ final class HandRolledLiveTransportDetector implements MechanismDetectorInterfac
         return [substr($code, $open, $i - $open + 1), $open];
     }
 
-    /** Does the expression go on past this line break: an operator ends the line, or a `.` or `?` starts the next? */
+    /**
+     * Where a parameter list that opens at or after $from closes: the header
+     * of `function name(` ends inside it, `function` of `= function (...)` just
+     * before it. $from itself when no list follows.
+     */
+    private static function pastParameters(string $code, int $from): int
+    {
+        $start = $from;
+        if (!str_ends_with(substr($code, 0, $from), '(')) {
+            if (preg_match('/\G\s*\w*\s*\(/', $code, $m, 0, $from) !== 1) {
+                return $from;
+            }
+            $start = $from + strlen($m[0]);
+        }
+        $depth = 1;
+        for ($i = $start, $n = strlen($code); $i < $n && $depth > 0; $i++) {
+            $depth += match ($code[$i]) { '(' => 1, ')' => -1, default => 0 };
+        }
+
+        return $i;
+    }
+
+    /** Does the expression go on past this line break: an operator ends the line, or one starts the next? */
     private static function continues(string $before, string $after): bool
     {
         return preg_match('/(?:[.,(\[{+\-*\/%&|^!?:=<>]|=>)\s*$/', $before) === 1
-            || preg_match('/^\s*[.?]/', $after) === 1;
+            || preg_match('/^\s*(?:[.?:+*\/%&|^=<>,]|-(?!-))/', $after) === 1;
     }
 
     /**

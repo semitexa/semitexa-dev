@@ -190,6 +190,30 @@ final class MechanismDetectorSetTest extends TestCase
         self::assertStringContainsString('fetch at line 3', $findings[0]->evidence);
     }
 
+    /** @return iterable<string, array{list<string>}> */
+    public static function callbacksThatFetchPastAnAwkwardStart(): iterable
+    {
+        yield 'a destructured, defaulted parameter' => [[
+            'function load({id} = {}) {',
+            '  return fetch(url);',
+            '}',
+            'setInterval(load, 1000);',
+        ]];
+        yield 'a leading logical operator' => [[
+            'const load = () => navigator.onLine',
+            '  && fetch(url);',
+            'setInterval(load, 1000);',
+        ]];
+    }
+
+    /** @param list<string> $lines */
+    #[Test]
+    #[DataProvider('callbacksThatFetchPastAnAwkwardStart')]
+    public function a_callback_whose_request_follows_an_awkward_start_is_reported(array $lines): void
+    {
+        self::assertCount(1, self::transport($lines));
+    }
+
     #[Test]
     public function an_expression_arrow_that_fetches_is_reported(): void
     {
