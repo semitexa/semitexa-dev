@@ -215,6 +215,21 @@ final class MechanismDetectorSetTest extends TestCase
     }
 
     #[Test]
+    public function a_prefix_increment_on_the_next_line_starts_a_statement_of_its_own(): void
+    {
+        self::assertSame([], self::transport([
+            'const tick = () => render(seconds)',
+            '++updates && fetch(url);',
+            'setInterval(tick, 1000);',
+        ]));
+        self::assertCount(1, self::transport([
+            'const tick = () => render(seconds)',
+            '  + fetch(url);',
+            'setInterval(tick, 1000);',
+        ]), 'a single + still continues');
+    }
+
+    #[Test]
     public function an_expression_arrow_that_fetches_is_reported(): void
     {
         $findings = self::transport(array_merge(

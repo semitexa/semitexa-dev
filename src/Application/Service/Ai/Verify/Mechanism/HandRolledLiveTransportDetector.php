@@ -194,7 +194,7 @@ final class HandRolledLiveTransportDetector implements MechanismDetectorInterfac
     private static function continues(string $before, string $after): bool
     {
         return preg_match('/(?:[.,(\[{+\-*\/%&|^!?:=<>]|=>)\s*$/', $before) === 1
-            || preg_match('/^\s*(?:[.?:+*\/%&|^=<>,]|-(?!-))/', $after) === 1;
+            || preg_match('/^\s*(?:[.?:*\/%&|^=<>,]|\+(?!\+)|-(?!-))/', $after) === 1;
     }
 
     /**
