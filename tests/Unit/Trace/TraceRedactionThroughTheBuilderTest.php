@@ -34,6 +34,12 @@ final class TraceRedactionThroughTheBuilderTest extends TestCase
         $db = new SqliteAdapter('sqlite::memory:');
         $db->execute('CREATE TABLE trace_users (id INTEGER PRIMARY KEY, email VARCHAR(64), password_hash VARCHAR(64), api_token VARCHAR(64))');
 
+        // QueryRecorder is process-global with one observer slot. Starting
+        // from no session means stop() below puts it back exactly as it was:
+        // not recording, no observer, an empty log. A session left open by
+        // an earlier test would have its observer replaced, so it fails here.
+        self::assertFalse(QueryRecorder::isRecording(), 'a QueryRecorder session was left open before this test');
+
         /** @var list<array{sql: string, bindings: array<array-key, mixed>}> $entries */
         $entries = [];
         QueryRecorder::start();
@@ -52,6 +58,7 @@ final class TraceRedactionThroughTheBuilderTest extends TestCase
             QueryRecorder::stop();
         }
 
+        self::assertFalse(QueryRecorder::isRecording(), 'the recorder is back to no session');
         self::assertCount(3, $entries, 'the observer saw every statement the builders wrote');
         // The writes ran: the secrets are in the table, so their absence below is the trace's doing.
         self::assertSame('NEW-HASH-SECRET', $db->query('SELECT password_hash FROM trace_users')->fetchAll()[0]['password_hash']);
