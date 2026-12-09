@@ -16,7 +16,9 @@ namespace Semitexa\Dev\Application\Service\Capability;
  * command's success envelope (`--json`), each with what it holds. `optional`
  * names the keys that appear only in some runs. `list` marks a command whose
  * JSON is a bare list, not an envelope: its `outputs` are the keys of each
- * item, and every item holds them. AiCommandsDeclareOutputsTest
+ * item, and every item holds them. `no_json` says why a command prints no
+ * JSON at all (interactive, text only, runs until stopped): its `outputs` are
+ * empty, and the test holds that it has no JSON option. AiCommandsDeclareOutputsTest
  * runs every declared command and compares the keys, so a declaration cannot
  * drift from the envelope; the commands not declared yet are listed there and
  * the list may only shrink.
@@ -24,11 +26,16 @@ namespace Semitexa\Dev\Application\Service\Capability;
 final class AiCommandContracts
 {
     /**
-     * @return array<string, array{use_when: string, outputs: array<string, string>, optional?: list<string>, list?: bool}>
+     * @return array<string, array{use_when: string, outputs: array<string, string>, optional?: list<string>, list?: bool, no_json?: string}>
      */
     public static function all(): array
     {
         return [
+            'ai' => [
+                'use_when' => 'A person talking to the project in a terminal: an interactive assistant on a local LLM that proposes #[AsAiSkill] skills and runs them once confirmed (`--yes` skips the confirmation, `--dry-run` only shows the plan). An agent calls the skills\' own commands instead.',
+                'no_json' => 'Interactive: it holds a conversation, it prints no JSON.',
+                'outputs' => [],
+            ],
             'ai:agent' => [
                 'use_when' => 'Seeing who else works in this project and on which repositories before editing: `list` shows the live agent sessions (--all: ended ones too), the repositories with uncommitted work and who claims them, and recent stack events; `join`, `beat` and `leave` keep this session\'s own entry. The outputs below are those of `list --json`.',
                 'outputs' => [
@@ -231,6 +238,25 @@ final class AiCommandContracts
                     'hotspots' => 'Matched nodes the graph marks as hotspots',
                 ],
             ],
+            'ai:review-graph:diff' => [
+                'use_when' => 'Before a pull request: what the change does to the code graph against a git ref, edge by edge (`--base=origin/develop`). It shows added, removed and moved edges and classes, and orphans: a removal that leaves something pointing at nothing (`--fail-on=orphaned-removals` exits non-zero on one). `--path` narrows it to one directory of a repository. Needs no built graph: both sides are scanned from git. Without `--base` it compares graph counts with the previous run instead and saves this run as the next baseline. The outputs below are those of `--base=<ref> --format=json`.',
+                'outputs' => [
+                    'base' => 'The git ref compared with',
+                    'repository' => 'The repository the path is in',
+                    'scope' => 'What was compared: the repository or one directory of it',
+                    'scope_note' => 'Null for a whole repository; for a directory, what that leaves unread',
+                    'added' => 'Edges only the working tree has: type, class, source and target',
+                    'removed' => 'Edges only the ref has, in the same shape',
+                    'moved' => 'Classes that moved, with where from and to, their modules and the edges they kept',
+                    'moved_edges' => 'How many edges moved with their class rather than changed',
+                    'far_end_changed' => 'Edges of a moved class whose other end changed too: removed and added',
+                    'replaced' => 'Wiring whose class was replaced by a new one: removed and added',
+                    'unchanged' => 'The wiring kinds (routes, events and so on) no remaining edge touches',
+                    'orphans' => 'Each removal that leaves something pointing at nothing: kind, subject, what was removed and what still uses it',
+                    'unreadable' => 'Files in the working tree the scan could not parse',
+                    'newly_unreadable' => 'Of those, the ones that parsed at the ref',
+                ],
+            ],
             'ai:review-graph:event-trace' => [
                 'use_when' => 'Before changing an event or its listeners: who emits it, who listens synchronously, asynchronously or through the queue, and how it is delivered (NATS subject, JetStream, replay, dead letters, retries, idempotency). Needs the project graph (ai:review-graph:generate). The outputs below are those of `<event> --format=json`; even with it, a name that is not an event in the graph prints text and exits 1, and an event with no lifecycle data prints its basic info as text and exits 0.',
                 'outputs' => [
@@ -296,6 +322,11 @@ final class AiCommandContracts
                     'coverage' => 'What the graph could not see: whether it is complete, gaps by kind, unresolved references and exclusions',
                 ],
             ],
+            'ai:review-graph:intelligence' => [
+                'use_when' => 'Reading the graph\'s analysis as text: hotspots (`--hotspots`), documentation gaps (`--doc-gaps`), the flows of a module (`--flows=<module>`), the lifecycle of an event (`--event-lifecycle=<event>`), the intent of a class (`--intent=<class>`), or a question in words. Needs the project graph (ai:review-graph:generate). For JSON, ai:review-graph:module (hotspots, flows) and ai:review-graph:event-trace answer the same questions.',
+                'no_json' => 'Prints text or markdown only (`--format=text|markdown`).',
+                'outputs' => [],
+            ],
             'ai:review-graph:module' => [
                 'use_when' => 'Learning one module before changing it: its counts of classes, handlers, services, routes and events, its domain context, flows, events, hotspots and the edges that leave it. Needs the project graph (ai:review-graph:generate). The outputs below are those of `<module> --format=json`.',
                 'outputs' => [
@@ -356,6 +387,11 @@ final class AiCommandContracts
                     'totals' => 'Screens, ways, unresolved ways and unresolved templates over the project',
                     'next_command' => 'The command that opens one module, with why',
                 ],
+            ],
+            'ai:review-graph:watch' => [
+                'use_when' => 'Keeping the project graph current while editing, in a terminal of its own: it polls every `--interval` seconds and updates the graph incrementally until stopped (`--full-on-start` builds it first). For one update, ai:review-graph:generate.',
+                'no_json' => 'Runs until stopped, printing a line per update; no JSON.',
+                'outputs' => [],
             ],
             'ai:skills' => [
                 'use_when' => 'Finding what an AI skill can do here: the #[AsAiSkill] skills the project exposes, with their inputs, and the channels they are offered on.',

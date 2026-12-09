@@ -27,13 +27,7 @@ use Symfony\Component\Console\Output\BufferedOutput;
 final class AiCommandsDeclareOutputsTest extends TestCase
 {
     /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
-    private const UNDECLARED = [
-        'ai',
-        // diff saves the scan it compared with as the next run's baseline:
-        // a run here would move the developer's own (CodeRabbit, dev#358).
-        'ai:review-graph:diff',
-        'ai:review-graph:intelligence', 'ai:review-graph:watch',
-    ];
+    private const UNDECLARED = [];
 
     /**
      * How each declared command is run for the comparison: read-only, with
@@ -77,6 +71,11 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         // A core class every project's graph holds; depth 1 keeps the run short.
         'ai:review-graph:impact' => [['target' => 'Semitexa\\Core\\Request', '--depth' => '1', '--json' => true]],
         'ai:review-graph:ui-flow' => [['--json' => true]],
+        // With --base only: without it diff saves the scan it compared with as
+        // the next run's baseline, and a run here would move the developer's
+        // own (CodeRabbit, dev#358). With it both sides are scanned from git
+        // into var/tmp. The path is this package's own directory (PACKAGE_DIR).
+        'ai:review-graph:diff' => [['--base' => 'HEAD', '--path' => self::PACKAGE_DIR, '--format' => 'json']],
         // Without --full: an incremental update, the refresh every graph reader
         // here already runs first. Only where the graph is built (NEEDS_THE_GRAPH),
         // so a clone is never made to build one from nothing.
@@ -145,6 +144,9 @@ final class AiCommandsDeclareOutputsTest extends TestCase
 
     private const SCRATCH = '@scratch-root';
 
+    /** An option value: this package's directory, which --base needs inside a git repository. */
+    private const PACKAGE_DIR = '@package-dir';
+
     /** With SCRATCH: the root's application log holds one error. */
     private const LOG = '@scratch-log';
 
@@ -189,8 +191,24 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         foreach ((new RuntimeCommandCatalog())->all(self::application()) as $capability) {
             $catalog[$capability->name] = $capability;
         }
+        self::assertNotSame([], AiCommandContracts::all(), 'the contracts list holds commands');
+        self::assertNotSame([], array_filter(AiCommandContracts::all(), static fn (array $c): bool => isset($c['no_json'])), 'some commands say why they print no JSON');
         foreach (AiCommandContracts::all() as $name => $contract) {
             self::assertNotSame('', trim($contract['use_when']), $name . ': use_when');
+            if (isset($contract['no_json'])) {
+                self::assertNotSame('', trim($contract['no_json']), $name . ': no_json says why');
+                self::assertSame([], $contract['outputs'], $name . ': a command with no JSON declares no outputs');
+                // Held, not trusted: a command that gains a JSON option is declared.
+                $definition = self::application()->find($name)->getDefinition();
+                self::assertFalse($definition->hasOption('json'), $name . ' has --json now: declare its outputs');
+                if ($definition->hasOption('format')) {
+                    // The description lists the formats: an empty one would hide a json.
+                    $formats = strtolower($definition->getOption('format')->getDescription());
+                    self::assertStringContainsString('text', $formats, $name . ': --format names its formats');
+                    self::assertStringNotContainsString('json', $formats, $name . ' prints JSON now: declare its outputs');
+                }
+                continue;
+            }
             self::assertNotSame([], $contract['outputs'], $name . ': outputs');
             self::assertSame([], array_values(array_diff($contract['optional'] ?? [], array_keys($contract['outputs']))), $name . ': an optional key is one of its outputs');
             self::assertSame($contract['use_when'], $catalog[$name]->use_when, $name);
@@ -303,15 +321,25 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     #[Test]
     public function a_declared_envelope_has_the_keys_a_real_run_prints(): void
     {
-        self::assertSame([], array_values(array_diff(array_keys(AiCommandContracts::all()), array_keys(self::RUNS))), 'every declared command has a run here');
+        $compared = array_filter(AiCommandContracts::all(), static fn (array $contract): bool => !isset($contract['no_json']));
+        self::assertSame([], array_values(array_diff(array_keys($compared), array_keys(self::RUNS))), 'every declared command has a run here');
 
         $notCompared = [];
         // Asked once, before any run: without a built graph module refuses a
         // module it cannot see and context answers with nothing, neither with
         // "Graph is empty" (CodeRabbit, dev#358).
         $graphBuilt = self::graphBuilt();
-        foreach (AiCommandContracts::all() as $name => $contract) {
+        foreach ($compared as $name => $contract) {
             foreach (self::RUNS[$name] as $options) {
+                if (in_array(self::PACKAGE_DIR, $options, true)) {
+                    $dir = dirname(__DIR__, 3);
+                    if (!is_dir($dir . '/.git') && !is_file($dir . '/.git')) {
+                        // Installed from a release, not cloned: no git repository to diff in.
+                        $notCompared[] = $name . ' (' . $dir . ' is no git checkout)';
+                        continue;
+                    }
+                    $options = array_map(static fn (bool|string $v): bool|string => $v === self::PACKAGE_DIR ? $dir : $v, $options);
+                }
                 $run = $name . ' ' . implode(' ', array_map(static fn (string $k, bool|string $v): string => is_string($v) ? $v : $k, array_keys($options), $options));
                 if (!$graphBuilt && in_array($name, self::NEEDS_THE_GRAPH, true)) {
                     $notCompared[] = $run;
@@ -344,7 +372,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
             }
         }
         if ($notCompared !== []) {
-            self::markTestIncomplete('Not compared, the project graph is not built (ai:review-graph:generate): ' . implode('; ', $notCompared));
+            self::markTestIncomplete('Not compared (the project graph is not built, ai:review-graph:generate, or no git checkout to diff in): ' . implode('; ', $notCompared));
         }
     }
 
