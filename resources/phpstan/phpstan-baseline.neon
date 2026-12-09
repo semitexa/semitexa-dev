@@ -301,6 +301,12 @@ parameters:
 			path: packages/semitexa-core/src/Http/PayloadHydrator.php
 
 		-
+			message: '#^Call to function method_exists\(\) with Semitexa\\Ssr\\Application\\Service\\Asset\\StaticAssetHandler and ''handleShadow'' will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: packages/semitexa-core/src/Server/SwooleBootstrap.php
+
+		-
 			message: '#^Cannot cast mixed to int\.$#'
 			identifier: cast.int
 			count: 2
@@ -1363,12 +1369,6 @@ parameters:
 			path: packages/semitexa-ssr/src/Application/Service/Extension/TwigExtensionRegistry.php
 
 		-
-			message: '#^Cannot access offset ''_ssr_full'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: packages/semitexa-ssr/src/Application/Service/Http/Response/HtmlResponse.php
-
-		-
 			message: '#^Cannot access offset ''handle'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
 			count: 1
@@ -1376,12 +1376,6 @@ parameters:
 
 		-
 			message: '#^Cannot access offset ''template'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: packages/semitexa-ssr/src/Application/Service/Http/Response/HtmlResponse.php
-
-		-
-			message: '#^Cannot access offset ''user\-agent'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
 			count: 1
 			path: packages/semitexa-ssr/src/Application/Service/Http/Response/HtmlResponse.php
@@ -1401,12 +1395,6 @@ parameters:
 		-
 			message: '#^Method Semitexa\\Ssr\\Application\\Service\\Http\\Response\\HtmlResponse\:\:sanitizeDeferredContext\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
-			count: 1
-			path: packages/semitexa-ssr/src/Application/Service/Http/Response/HtmlResponse.php
-
-		-
-			message: '#^Parameter \#1 \$haystack of function stripos expects string, mixed given\.$#'
-			identifier: argument.type
 			count: 1
 			path: packages/semitexa-ssr/src/Application/Service/Http/Response/HtmlResponse.php
 
@@ -1454,26 +1442,8 @@ parameters:
 			path: packages/semitexa-ssr/src/Application/Service/I18n/Translator.php
 
 		-
-			message: '#^Cannot access offset ''_ssr_full'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: packages/semitexa-ssr/src/Application/Service/Layout/LayoutRenderer.php
-
-		-
-			message: '#^Cannot access offset ''user\-agent'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: packages/semitexa-ssr/src/Application/Service/Layout/LayoutRenderer.php
-
-		-
 			message: '#^Method Semitexa\\Ssr\\Application\\Service\\Layout\\LayoutRenderer\:\:renderHandle\(\) has parameter \$context with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
-			count: 1
-			path: packages/semitexa-ssr/src/Application/Service/Layout/LayoutRenderer.php
-
-		-
-			message: '#^Parameter \#1 \$haystack of function stripos expects string, mixed given\.$#'
-			identifier: argument.type
 			count: 1
 			path: packages/semitexa-ssr/src/Application/Service/Layout/LayoutRenderer.php
 
