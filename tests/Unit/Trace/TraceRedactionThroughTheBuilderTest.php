@@ -31,14 +31,15 @@ final class TraceRedactionThroughTheBuilderTest extends TestCase
     #[Test]
     public function a_trace_keeps_neither_a_sensitive_binding_nor_a_literal(): void
     {
-        $db = new SqliteAdapter('sqlite::memory:');
-        $db->execute('CREATE TABLE trace_users (id INTEGER PRIMARY KEY, email VARCHAR(64), password_hash VARCHAR(64), api_token VARCHAR(64))');
-
         // QueryRecorder is process-global with one observer slot. Starting
         // from no session means stop() below puts it back exactly as it was:
         // not recording, no observer, an empty log. A session left open by
-        // an earlier test would have its observer replaced, so it fails here.
+        // an earlier test would have its observer replaced, so it fails here,
+        // before the first statement could reach that session's log.
         self::assertFalse(QueryRecorder::isRecording(), 'a QueryRecorder session was left open before this test');
+
+        $db = new SqliteAdapter('sqlite::memory:');
+        $db->execute('CREATE TABLE trace_users (id INTEGER PRIMARY KEY, email VARCHAR(64), password_hash VARCHAR(64), api_token VARCHAR(64))');
 
         /** @var list<array{sql: string, bindings: array<array-key, mixed>}> $entries */
         $entries = [];
