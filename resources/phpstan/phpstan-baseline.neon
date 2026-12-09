@@ -1093,12 +1093,6 @@ parameters:
 			path: packages/semitexa-orm/src/Adapter/MysqlAdapter.php
 
 		-
-			message: '#^Cannot cast mixed to string\.$#'
-			identifier: cast.string
-			count: 1
-			path: packages/semitexa-orm/src/Application/Service/Persistence/AggregateWriteEngine.php
-
-		-
 			message: '#^Method Semitexa\\Orm\\Application\\Service\\Persistence\\AggregateWriteEngine\:\:iterableValue\(\) return type has no value type specified in iterable type iterable\.$#'
 			identifier: missingType.iterableValue
 			count: 1
