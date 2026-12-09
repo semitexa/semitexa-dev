@@ -309,7 +309,7 @@ final class AiCommandContracts
                 ],
             ],
             'ai:review-graph:query' => [
-                'use_when' => 'Asking the graph one narrow question by hand: who uses a class (`--usages`), what it uses (`--dependencies`), the nodes of a type (`--type`, narrowed to one module with `--module`), names containing a text (`--search`), or edges between two modules (`--cross-module`). Prefer impact or show for a change, they answer more. With --json it prints a bare JSON list, no envelope. The outputs below are the keys of each item of `--usages=<class> --json` (and `--dependencies`); `--type` (with or without `--module`) lists nodes instead (id, type, fqcn, file, module).',
+                'use_when' => 'Asking the graph one narrow question by hand: who uses a class (`--usages`), what it uses (`--dependencies`), the nodes of a type (`--type`, narrowed to one module with `--module`), names containing a text (`--search`), or edges between two modules (`--cross-module`). Prefer impact or show for a change, they answer more. With --json it prints a bare JSON list, no envelope. The outputs below are the keys of each item of `--usages=<class> --json` (and `--dependencies`); `--type` (with or without `--module`) lists nodes instead (id, type, fqcn, file, module). `--compact` prints an object instead of a list: anchor, classes (how many) and related (class, kinds, edges per counterpart class).',
                 'list' => true,
                 'outputs' => [
                     'source' => 'The node id the edge leaves',
