@@ -14,7 +14,9 @@ namespace Semitexa\Dev\Application\Service\Capability;
  *
  * Each entry gives `use_when` and `outputs`: the top-level keys of the
  * command's success envelope (`--json`), each with what it holds. `optional`
- * names the keys that appear only in some runs. AiCommandsDeclareOutputsTest
+ * names the keys that appear only in some runs. `list` marks a command whose
+ * JSON is a bare list, not an envelope: its `outputs` are the keys of each
+ * item, and every item holds them. AiCommandsDeclareOutputsTest
  * runs every declared command and compares the keys, so a declaration cannot
  * drift from the envelope; the commands not declared yet are listed there and
  * the list may only shrink.
@@ -22,7 +24,7 @@ namespace Semitexa\Dev\Application\Service\Capability;
 final class AiCommandContracts
 {
     /**
-     * @return array<string, array{use_when: string, outputs: array<string, string>, optional?: list<string>}>
+     * @return array<string, array{use_when: string, outputs: array<string, string>, optional?: list<string>, list?: bool}>
      */
     public static function all(): array
     {
@@ -269,6 +271,20 @@ final class AiCommandContracts
                     'gaps' => 'Where it could not: kind, place and detail',
                 ],
             ],
+            'ai:review-graph:generate' => [
+                'use_when' => 'Building the project graph every ai:review-graph:* reader needs, or bringing it up to date after edits: without `--full` only the changed files are scanned. Run it once in a fresh checkout before impact, module, show, context or the traces. The outputs below are those of `--json`.',
+                'outputs' => [
+                    'files_scanned' => 'How many files this run scanned (0 when nothing changed)',
+                    'files_errored' => 'How many of them could not be parsed',
+                    'nodes_added' => 'Graph nodes the run added',
+                    'nodes_removed' => 'Graph nodes the run removed',
+                    'edges_added' => 'Graph edges the run added',
+                    'edges_removed' => 'Graph edges the run removed',
+                    'duration_ms' => 'How long the run took',
+                    'errors' => 'Each file that failed to parse, with why',
+                    'coverage' => 'What the graph could not see: whether it is complete, gaps by kind, unresolved references and exclusions',
+                ],
+            ],
             'ai:review-graph:impact' => [
                 'use_when' => 'Before changing a class, file or graph node: what depends on it, how far away, and in which modules, so the change is made knowing what it reaches. `--depth` bounds the walk (default 5). Needs the project graph (ai:review-graph:generate). The outputs below are those of `<target> --json`.',
                 'outputs' => [
@@ -290,6 +306,16 @@ final class AiCommandContracts
                     'events' => 'Events the module raises or handles (details with --include-events)',
                     'hotspots' => 'Nodes of the module the graph marks as hotspots',
                     'cross_module_deps' => 'Edges from the module to other modules: source, target and type',
+                ],
+            ],
+            'ai:review-graph:query' => [
+                'use_when' => 'Asking the graph one narrow question by hand: who uses a class (`--usages`), what it uses (`--dependencies`), the nodes of a type or module (`--type`, `--module`), names containing a text (`--search`), or edges between two modules (`--cross-module`). Prefer impact or show for a change, they answer more. With --json it prints a bare JSON list, no envelope. The outputs below are the keys of each item of `--usages=<class> --json` (and `--dependencies`); `--type` and `--module` list nodes instead (id, type, fqcn, file, module).',
+                'list' => true,
+                'outputs' => [
+                    'source' => 'The node id the edge leaves',
+                    'target' => 'The node id it reaches',
+                    'type' => 'What the edge is: imports, references, accepts, extends, calls and so on',
+                    'metadata' => 'What else the scan saw on the edge, by kind (an alias, the parameter, how it was referenced)',
                 ],
             ],
             'ai:review-graph:show' => [

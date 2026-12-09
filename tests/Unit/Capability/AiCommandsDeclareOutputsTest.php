@@ -32,8 +32,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         // diff saves the scan it compared with as the next run's baseline:
         // a run here would move the developer's own (CodeRabbit, dev#358).
         'ai:review-graph:diff',
-        'ai:review-graph:generate',
-        'ai:review-graph:intelligence', 'ai:review-graph:query', 'ai:review-graph:watch',
+        'ai:review-graph:intelligence', 'ai:review-graph:watch',
     ];
 
     /**
@@ -78,6 +77,12 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         // A core class every project's graph holds; depth 1 keeps the run short.
         'ai:review-graph:impact' => [['target' => 'Semitexa\\Core\\Request', '--depth' => '1', '--json' => true]],
         'ai:review-graph:ui-flow' => [['--json' => true]],
+        // Without --full: an incremental update, the refresh every graph reader
+        // here already runs first. Only where the graph is built (NEEDS_THE_GRAPH),
+        // so a clone is never made to build one from nothing.
+        'ai:review-graph:generate' => [['--json' => true]],
+        // A bare list: each item's keys are compared (AiCommandContracts `list`).
+        'ai:review-graph:query' => [['--usages' => 'Semitexa\\Core\\Request', '--json' => true]],
         // These take --format=json where the others take --json.
         'ai:review-graph:context' => [['task' => 'Semitexa\\Core\\Request', '--format' => 'json']],
         'ai:review-graph:findings' => [['--format' => 'json', '--no-refresh' => true]],
@@ -125,7 +130,8 @@ final class AiCommandsDeclareOutputsTest extends TestCase
      */
     private const NEEDS_THE_GRAPH = [
         'ai:review-graph:capabilities', 'ai:review-graph:context', 'ai:review-graph:event-trace', 'ai:review-graph:findings', 'ai:review-graph:flow-trace',
-        'ai:review-graph:impact', 'ai:review-graph:module', 'ai:review-graph:show', 'ai:review-graph:ui-flow',
+        'ai:review-graph:generate', 'ai:review-graph:impact', 'ai:review-graph:module', 'ai:review-graph:query', 'ai:review-graph:show',
+        'ai:review-graph:ui-flow',
     ];
 
     /**
@@ -289,6 +295,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         self::assertSame(0, self::application()->find($name)->run($input, $output));
         $envelope = json_decode($output->fetch(), true);
         self::assertIsArray($envelope);
+        /** @var array<string, mixed> $envelope a JSON object decodes with string keys */
 
         return $envelope;
     }
@@ -320,11 +327,20 @@ final class AiCommandsDeclareOutputsTest extends TestCase
                 $envelope = json_decode($text, true);
                 self::assertIsArray($envelope, $run . ' printed no JSON envelope: ' . $text);
 
-                $printed = array_keys($envelope);
                 $declared = array_keys($contract['outputs']);
                 $optional = $contract['optional'] ?? [];
-                self::assertSame([], array_values(array_diff($printed, $declared)), $run . ': printed but not declared');
-                self::assertSame([], array_values(array_diff($declared, $printed, $optional)), $run . ': declared but not printed');
+                $items = [$envelope];
+                if ($contract['list'] ?? false) {
+                    // A list of none would compare nothing.
+                    self::assertTrue(array_is_list($envelope) && $envelope !== [], $run . ' printed no non-empty list: ' . substr($text, 0, 300));
+                    $items = $envelope;
+                }
+                foreach ($items as $item) {
+                    self::assertIsArray($item, $run . ': an item that is no object');
+                    $printed = array_keys($item);
+                    self::assertSame([], array_values(array_diff($printed, $declared)), $run . ': printed but not declared');
+                    self::assertSame([], array_values(array_diff($declared, $printed, $optional)), $run . ': declared but not printed');
+                }
             }
         }
         if ($notCompared !== []) {
