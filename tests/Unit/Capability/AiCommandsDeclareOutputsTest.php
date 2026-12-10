@@ -91,6 +91,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:review-graph:event-trace' => [['event' => 'HandlerCompleted', '--format' => 'json']],
         'ai:review-graph:flow-trace' => [['flow' => 'Semitexa\\Dev\\Application\\Payload\\Request\\ExplorerCatalogPayload', '--format' => 'json']],
         'ai:skills' => [['--json' => true]],
+        'ai:tools' => [['--json' => true]],
         // No journal in the scratch root: an empty snapshot, every key still
         // printed. The journal is off outside dev; ENV turns on the monitor tier.
         'ai:observe' => [['action' => 'ps', self::SCRATCH => true]],
