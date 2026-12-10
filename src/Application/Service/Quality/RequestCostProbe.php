@@ -210,10 +210,13 @@ final class RequestCostProbe
         $port = getenv('SWOOLE_PORT') ?: '9501';
         $candidates = array_filter([
             getenv('SEMITEXA_QUALITY_BASE_URL') ?: null,
-            // Inside the app container, and from a one-off container on the
-            // compose network, respectively.
+            // Inside the app container, where bin/semitexa runs it. Never the
+            // service name "app": an app container on the shared router's
+            // network (docker-compose.router-net.yml) resolves it to any
+            // project's app, and the probe would measure another project
+            // without a word (tk-request-cost-probe-app-alias). Elsewhere,
+            // SEMITEXA_QUALITY_BASE_URL says where the server is.
             "http://127.0.0.1:{$port}",
-            "http://app:{$port}",
         ]);
         foreach ($candidates as $base) {
             if (self::status(rtrim($base, '/') . '/', null, 2.0) !== null) {
