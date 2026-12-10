@@ -393,6 +393,21 @@ final class AiWorkIntakeCommandTest extends TestCase
         self::assertFalse($out['epic_created'], 'nothing to file, no epic');
     }
 
+    /** Predis 3 names a refused connect and a timed-out read differently; they are outages all the same. */
+    public function test_an_outage_as_predis_3_names_it_is_counted_and_not_filed(): void
+    {
+        $this->log(
+            $this->entry('Redis SSE publish failed', ['exception' => 'Predis\\Connection\\Resource\\Exception\\StreamInitException', 'message' => 'Connection refused [tcp://127.0.0.1:6379]'], channel: 'ssr'),
+            $this->entry('Redis SSE publish failed', ['exception' => 'Predis\\TimeoutException', 'message' => 'Operation has timed out'], channel: 'ssr'),
+        );
+
+        $out = $this->written();
+
+        self::assertSame(['Predis\\Connection\\Resource\\Exception\\StreamInitException' => 1, 'Predis\\TimeoutException' => 1], $out['skipped_environment']);
+        self::assertSame(0, $out['signals']);
+        self::assertSame([], $this->taskFiles());
+    }
+
     public function test_the_reference_says_whose_code_it_is(): void
     {
         $this->log(

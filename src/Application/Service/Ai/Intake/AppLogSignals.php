@@ -29,6 +29,9 @@ final class AppLogSignals
      */
     public const ENVIRONMENT = [
         'Predis\\Connection\\ConnectionException',
+        // Predis 3: a connect that failed, and a read or write that timed out.
+        'Predis\\Connection\\Resource\\Exception\\StreamInitException',
+        'Predis\\TimeoutException',
         'Semitexa\\Core\\Redis\\RedisUnavailableException',
     ];
 

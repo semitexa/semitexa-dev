@@ -44,4 +44,5 @@ if ! compose exec -T app test -x "$tool/vendor/bin/roave-backward-compatibility-
 fi
 
 # Its exit status is the answer: 0 no break, 3 breaks, anything else not checked.
-compose exec -T -w "$inside" app php "$tool/vendor/bin/roave-backward-compatibility-check" "$@"
+# The old tag is only read; see release-bc-gate.php on advisory blocking.
+compose exec -T -e COMPOSER_POLICY_ADVISORIES_BLOCK=0 -w "$inside" app php "$tool/vendor/bin/roave-backward-compatibility-check" "$@"
