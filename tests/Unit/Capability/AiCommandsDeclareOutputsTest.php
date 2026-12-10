@@ -233,11 +233,16 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     {
         // The generic run compares key names only: {"artifact":null,"tools":null}
         // would pass it (review of dev#372).
-        $envelope = $this->envelope('ai:tools', ['--json' => true]);
-        self::assertSame('semitexa.tools/v1', $envelope['artifact'] ?? null);
-        self::assertArrayHasKey('tools', $envelope);
-        self::assertIsArray($envelope['tools']);
-        self::assertTrue(array_is_list($envelope['tools']), 'tools is a JSON array, not an object');
+        $input = new ArrayInput(['--json' => true]);
+        $input->setInteractive(false);
+        $output = new BufferedOutput();
+        self::assertSame(0, self::application()->find('ai:tools')->run($input, $output));
+        // Decoded without associative arrays: `{}` stays an object here and fails, `[]` passes.
+        $envelope = json_decode($output->fetch());
+        self::assertInstanceOf(\stdClass::class, $envelope);
+        self::assertSame('semitexa.tools/v1', $envelope->artifact ?? null);
+        self::assertObjectHasProperty('tools', $envelope);
+        self::assertIsArray($envelope->tools, 'tools is a JSON array, not an object');
     }
 
     #[Test]
