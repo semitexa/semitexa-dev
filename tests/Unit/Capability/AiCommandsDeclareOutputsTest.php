@@ -91,6 +91,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:review-graph:event-trace' => [['event' => 'HandlerCompleted', '--format' => 'json']],
         'ai:review-graph:flow-trace' => [['flow' => 'Semitexa\\Dev\\Application\\Payload\\Request\\ExplorerCatalogPayload', '--format' => 'json']],
         'ai:skills' => [['--json' => true]],
+        'ai:tools' => [['--json' => true]],
         // No journal in the scratch root: an empty snapshot, every key still
         // printed. The journal is off outside dev; ENV turns on the monitor tier.
         'ai:observe' => [['action' => 'ps', self::SCRATCH => true]],
@@ -225,6 +226,23 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         $full = $this->envelope('ai:orient', ['--json' => true, '--full' => true]);
         self::assertSame('semitexa.ai-orient/v1', $full['artifact'] ?? null, 'the full envelope was printed');
         self::assertArrayNotHasKey('brief', $full);
+    }
+
+    #[Test]
+    public function ai_tools_prints_its_artifact_and_a_list_of_tools(): void
+    {
+        // The generic run compares key names only: {"artifact":null,"tools":null}
+        // would pass it (review of dev#372).
+        $input = new ArrayInput(['--json' => true]);
+        $input->setInteractive(false);
+        $output = new BufferedOutput();
+        self::assertSame(0, self::application()->find('ai:tools')->run($input, $output));
+        // Decoded without associative arrays: `{}` stays an object here and fails, `[]` passes.
+        $envelope = json_decode($output->fetch());
+        self::assertInstanceOf(\stdClass::class, $envelope);
+        self::assertSame('semitexa.tools/v1', $envelope->artifact ?? null);
+        self::assertObjectHasProperty('tools', $envelope);
+        self::assertIsArray($envelope->tools, 'tools is a JSON array, not an object');
     }
 
     #[Test]

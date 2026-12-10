@@ -1454,7 +1454,10 @@ class ModuleStructureValidatorTest extends TestCase
         $coreDirs = $spec->packageSpecificDirectories('core');
         $this->assertNotEmpty($coreDirs, 'sanity: core has per-package allowlist');
         foreach ($coreDirs as $dir) {
-            $rule = $spec->ruleFor($dir);
+            // A core-only directory may be ruled by core's own extension
+            // (config/module-structure.php, e.g. Tool/), so ask in core's scope.
+            // verify:accept-test-change
+            $rule = $spec->ruleForInPackage('core', $dir);
             $this->assertNotNull($rule, "core-only directory '{$dir}' must have a rule");
             $this->assertNotSame(
                 \Semitexa\Dev\Application\Service\Ai\Verify\Structure\ModuleStructureRule::MODE_OPAQUE_INTERNAL,

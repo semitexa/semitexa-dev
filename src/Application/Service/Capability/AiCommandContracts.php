@@ -393,6 +393,13 @@ final class AiCommandContracts
                 'no_json' => 'Runs until stopped, printing a line per update; no JSON.',
                 'outputs' => [],
             ],
+            'ai:tools' => [
+                'use_when' => 'Finding which tools agents may call here: every #[AsTool] with its surfaces, MCP hints (read-only, destructive, idempotent, open-world) and confirmation; --surface narrows to one surface.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa.tools/v1',
+                    'tools' => 'Each tool: name, title, description, input_schema, annotations, confirmation, supports_dry_run, argument_policy, surfaces, operator_only, class and command',
+                ],
+            ],
             'ai:skills' => [
                 'use_when' => 'Finding what an AI skill can do here: the #[AsAiSkill] skills the project exposes, with their inputs, and the channels they are offered on.',
                 'outputs' => [

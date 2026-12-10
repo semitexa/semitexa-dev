@@ -698,7 +698,12 @@ function breaks(string $packageDir, string $from, string $check, array &$problem
 
         return [];
     }
-    $command = 'cd ' . escapeshellarg($packageDir) . ' && ' . $check . ' --from=' . escapeshellarg($from) . ' --to=' . escapeshellarg($to) . ' --format=json 2>' . escapeshellarg($errors);
+    // roave installs the tag's dependencies only to READ them (no scripts, no
+    // autoloader, nothing runs), so an advisory against a version the old tag
+    // required must not stop it: with blocking on, every predis 2 that core's
+    // previous tag needs was refused and the gate gave no verdict (10.12).
+    // The release's own composer-audit gate is untouched by this.
+    $command = 'cd ' . escapeshellarg($packageDir) . ' && COMPOSER_POLICY_ADVISORIES_BLOCK=0 ' . $check . ' --from=' . escapeshellarg($from) . ' --to=' . escapeshellarg($to) . ' --format=json 2>' . escapeshellarg($errors);
     $output = [];
     exec($command, $output, $status);
     $said = whatRoaveSaid(file($errors) ?: []);
