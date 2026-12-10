@@ -1,8 +1,8 @@
 {
     "artifact": "semitexa.dev.capability-index/v1",
-    "generated_at": "2026-12-08T21:40:12+00:00",
-    "source_version": "dev-master@d41ebd1",
-    "count": 84,
+    "generated_at": "2026-12-10T01:53:54+00:00",
+    "source_version": "dev-master@89e5176",
+    "count": 85,
     "packages": [
         "semitexa/api",
         "semitexa/auth",
@@ -22,6 +22,7 @@
         "semitexa/locale",
         "semitexa/mail",
         "semitexa/mcp",
+        "semitexa/mcp-dev",
         "semitexa/media",
         "semitexa/music",
         "semitexa/notifications",
@@ -54,7 +55,7 @@
     "not_packages": {
         "semitexa-companion": "browser extension"
     },
-    "content_hash": "ac14b0de88ca3242b8d62c292c39fc59fc93bb25c26a0d0eace6a17502b595db",
+    "content_hash": "6b670f7c1f62fdd63fd97e5d1097c6abbd8987b4e056ab6bcaec671891855be3",
     "capabilities": [
         {
             "id": "api.external",
@@ -413,7 +414,7 @@
         },
         {
             "id": "llm.skills",
-            "summary": "Model-facing skills declared with #[AsAiSkill] and personas with #[AsAiPersona], executed by a planner that keeps history and calls tools.",
+            "summary": "Model-facing tools declared with #[AsTool] (core; #[AsAiSkill] is deprecated) and personas with #[AsAiPersona], executed by a planner that keeps history and calls tools.",
             "use_when": "The application should act on what a user asked in prose rather than on a form they filled in.",
             "avoid_when": "The decision is deterministic. A rule you can write down does not need a model to reach it.",
             "replaces": [
@@ -460,13 +461,28 @@
             "package": "semitexa/mail"
         },
         {
-            "id": "mcp.server",
+            "id": "mcp.dev-server",
             "summary": "A Model Context Protocol server through which a coding agent (Claude Code, Cursor, Claude Desktop) learns the project, generates code the framework expects and checks what it changed.",
             "use_when": "An AI agent builds or changes this Semitexa project and should use the framework's own tools and checks rather than guessing its conventions.",
             "avoid_when": "Nobody works on the project through an agent, or outside dev: its tools change the project.",
             "replaces": [
                 "a hand-written MCP server wrapping bin/semitexa commands",
                 "pasting framework conventions into every agent session"
+            ],
+            "usage": "",
+            "see_also": "",
+            "kind": "package",
+            "declared_by": "Semitexa\\McpDev\\Capabilities",
+            "declared_by_short": "Capabilities",
+            "package": "semitexa/mcp-dev"
+        },
+        {
+            "id": "mcp.server",
+            "summary": "The Model Context Protocol server: the protocol, a stdio transport, and providers (#[AsMcpProvider]) through which installed packages offer tools, resources and prompts.",
+            "use_when": "A package or an app serves tools, resources or prompts to MCP clients.",
+            "avoid_when": "A coding agent builds this project: that server, with the framework's tools and checks, is semitexa/mcp-dev.",
+            "replaces": [
+                "a hand-written JSON-RPC loop for MCP"
             ],
             "usage": "",
             "see_also": "",
