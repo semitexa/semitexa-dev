@@ -229,6 +229,18 @@ final class AiCommandsDeclareOutputsTest extends TestCase
     }
 
     #[Test]
+    public function ai_tools_prints_its_artifact_and_a_list_of_tools(): void
+    {
+        // The generic run compares key names only: {"artifact":null,"tools":null}
+        // would pass it (review of dev#372).
+        $envelope = $this->envelope('ai:tools', ['--json' => true]);
+        self::assertSame('semitexa.tools/v1', $envelope['artifact'] ?? null);
+        self::assertArrayHasKey('tools', $envelope);
+        self::assertIsArray($envelope['tools']);
+        self::assertTrue(array_is_list($envelope['tools']), 'tools is a JSON array, not an object');
+    }
+
+    #[Test]
     public function ai_work_intake_prints_every_key_with_a_log_and_only_the_note_without(): void
     {
         // CodeRabbit, dev#341: with every log-backed key optional, a project
