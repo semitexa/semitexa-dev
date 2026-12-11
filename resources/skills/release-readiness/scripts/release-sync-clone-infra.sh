@@ -53,6 +53,9 @@ INFRA_FILES=(
     # The local router's labels on the app (ep-local-router-on-caddy): the
     # clone's bin/semitexa loads it on every compose call.
     docker-compose.router.yml
+    # The app on the shared router network (tk-router-shared-network): the
+    # clone's bin/semitexa adds it when router_default exists on the machine.
+    docker-compose.router-net.yml
     # Every Dockerfile a compose file above builds. docker-compose.test.yml
     # names the runner image semitexa/e2e-runner:<playwright>-axe<version>, and
     # the rebuild below builds it from this file: with the compose file synced
