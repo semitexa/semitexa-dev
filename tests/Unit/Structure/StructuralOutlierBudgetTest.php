@@ -132,7 +132,11 @@ final class StructuralOutlierBudgetTest extends TestCase
         // distinct reads, which live on Query/ResourceModelAggregate, and the
         // ORDER BY CASE in Query/ValueRankOrdering. Here the two methods, their
         // docblocks, and binding the CASE values next to the WHERE's.
-        'semitexa-orm/src/Query/ResourceModelQuery.php' => [59, 1187],
+        // 59 -> 60 methods on 2026-12-11, NO NEW LINE: where() and orWhere()
+        // shared one body, now comparison(), which also marks a LikePattern's
+        // clause for its ESCAPE '!' (SQLite has no default LIKE escape, so an
+        // escaped search matched nothing).
+        'semitexa-orm/src/Query/ResourceModelQuery.php' => [60, 1187],
         // 917 -> 934 on 2026-09-26, NO NEW METHOD: the connect circuit breaker
         // (fail fast while the database is down) is wired through here, and
         // shutdown() now resets it so the next connect is a real attempt.
