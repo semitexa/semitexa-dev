@@ -997,7 +997,49 @@ function declaredClasses(string $dir, ?string $tag, array $psr4): array
         $declared[$namespace === '' ? $m[1] : $namespace . '\\' . $m[1]] = true;
     }
 
-    return $declared;
+    return $declared + aliasedClasses($dir, $tag);
+}
+
+/**
+ * Old names a package keeps resolving through an alias map in a file its
+ * composer.json autoloads (`'Old\\Name' => 'New\\Name'`, read by a
+ * class_alias() autoloader): semitexa/llm kept the agent layer's names for a
+ * release after it moved to semitexa/assistant. Without this, a consumer that
+ * floors llm at that release and still uses an old name (assistant's own test
+ * of the old attribute name) failed the gate: the class has no file, it is
+ * declared by the alias (11.12, preflight of the release after 2026.12.11.0646).
+ *
+ * @return array<string, true>
+ */
+function aliasedClasses(string $dir, ?string $tag): array
+{
+    $composer = $tag === null
+        ? @file_get_contents($dir . '/composer.json')
+        : shell_exec(sprintf('git -C %s show %s 2>/dev/null', escapeshellarg($dir), escapeshellarg($tag . ':composer.json')));
+    $manifest = is_string($composer) ? json_decode($composer, true) : null;
+    $autoload = is_array($manifest) && is_array($manifest['autoload'] ?? null) ? $manifest['autoload'] : [];
+    $files = is_array($autoload['files'] ?? null) ? array_filter($autoload['files'], 'is_string') : [];
+    if ($files === []) {
+        return [];
+    }
+
+    $paths = implode(' ', array_map('escapeshellarg', $files));
+    exec(sprintf(
+        'git -C %s grep -hoE %s %s-- %s 2>/dev/null',
+        escapeshellarg($dir),
+        escapeshellarg("'[A-Za-z0-9_\\\\]+' *=>"),
+        $tag === null ? '' : escapeshellarg($tag) . ' ',
+        $paths,
+    ), $lines);
+
+    $aliased = [];
+    foreach ($lines as $line) {
+        if (preg_match("/^'([A-Za-z0-9_\\\\]+)'/", $line, $m) === 1) {
+            $aliased[str_replace('\\\\', '\\', $m[1])] = true;
+        }
+    }
+
+    return $aliased;
 }
 
 /**

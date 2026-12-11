@@ -359,6 +359,61 @@ final class InternalFloorSatisfiabilityTest extends TestCase
     }
 
     /** `value.asset()` is a method on something the template was handed, not the global. */
+    /**
+     * An old name a provider keeps resolving through an alias map in a file its
+     * composer.json autoloads is declared at that tag. semitexa/llm kept the
+     * agent layer's names for one release after the move to semitexa/assistant,
+     * and assistant's own test of the old attribute name failed the gate: the
+     * class has no file of its own (11.12, the preflight after 2026.12.11.0646).
+     */
+    #[Test]
+    public function an_old_name_kept_by_an_autoloaded_alias_map_is_declared(): void
+    {
+        $this->aliasingProvider('2026.12.11.0646');
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+
+        $gate = $this->gate();
+        self::assertSame(0, $gate['exit'], $gate['output']);
+    }
+
+    #[Test]
+    public function a_name_the_alias_map_does_not_keep_still_fails(): void
+    {
+        $this->aliasingProvider('2026.12.11.0646');
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\NeverKept');
+
+        $gate = $this->gate();
+        self::assertSame(1, $gate['exit']);
+        self::assertStringContainsString('Semitexa\\Core\\Attribute\\NeverKept', $gate['output']);
+    }
+
+    /** A provider whose tag declares NewName and keeps OldName through an autoloaded alias map. */
+    private function aliasingProvider(string $tag): void
+    {
+        $dir = $this->root . '/packages/semitexa-core';
+        mkdir($dir . '/src/Attribute', 0777, true);
+        mkdir($dir . '/bootstrap', 0777, true);
+        file_put_contents($dir . '/composer.json', (string) json_encode([
+            'name' => 'semitexa/core',
+            'autoload' => ['psr-4' => ['Semitexa\\Core\\' => 'src/'], 'files' => ['bootstrap/aliases.php']],
+        ]));
+        file_put_contents($dir . '/src/Attribute/NewName.php', "<?php\n\nnamespace Semitexa\\Core\\Attribute;\n\nfinal class NewName {}\n");
+        file_put_contents(
+            $dir . '/bootstrap/aliases.php',
+            "<?php\n\nspl_autoload_register(static function (string \$class): void {\n    static \$moved = [\n"
+            . "        'Semitexa\\\\Core\\\\Attribute\\\\OldName' => 'Semitexa\\\\Core\\\\Attribute\\\\NewName',\n"
+            . "    ];\n    if (isset(\$moved[\$class])) {\n        class_alias(\$moved[\$class], \$class);\n    }\n});\n",
+        );
+
+        $q = escapeshellarg($dir);
+        exec("git -C {$q} init -q 2>&1");
+        exec("git -C {$q} config user.email probe@example.com 2>&1");
+        exec("git -C {$q} config user.name Probe 2>&1");
+        exec("git -C {$q} -c safe.directory={$q} add -A 2>&1");
+        exec("git -C {$q} -c safe.directory={$q} -c commit.gpgsign=false commit -q -m base 2>&1");
+        exec("git -C {$q} -c safe.directory={$q} tag " . escapeshellarg($tag) . " 2>&1");
+    }
+
     #[Test]
     public function a_method_call_on_a_value_is_not_the_global_function(): void
     {
