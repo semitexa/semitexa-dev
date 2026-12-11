@@ -1,10 +1,11 @@
 {
     "artifact": "semitexa.dev.capability-index/v1",
-    "generated_at": "2026-12-10T01:53:54+00:00",
-    "source_version": "dev-master@89e5176",
-    "count": 85,
+    "generated_at": "2026-12-11T02:39:47+00:00",
+    "source_version": "dev-master@f2123f4",
+    "count": 86,
     "packages": [
         "semitexa/api",
+        "semitexa/assistant",
         "semitexa/auth",
         "semitexa/authorization",
         "semitexa/cache",
@@ -55,7 +56,7 @@
     "not_packages": {
         "semitexa-companion": "browser extension"
     },
-    "content_hash": "6b670f7c1f62fdd63fd97e5d1097c6abbd8987b4e056ab6bcaec671891855be3",
+    "content_hash": "7a2ad4805e695b32c8223c31af09f6ffb41aad8e2bd06ca47e4218a3b4f4b17b",
     "capabilities": [
         {
             "id": "api.external",
@@ -72,6 +73,22 @@
             "declared_by": "Semitexa\\Api\\Capabilities",
             "declared_by_short": "Capabilities",
             "package": "semitexa/api"
+        },
+        {
+            "id": "assistant.skills",
+            "summary": "Model-facing tools declared with #[AsTool] (core; #[AsAiSkill] is deprecated) and personas with #[AsAiPersona], executed by a planner that keeps history and calls tools.",
+            "use_when": "The application should act on what a user asked in prose rather than on a form they filled in.",
+            "avoid_when": "The decision is deterministic. A rule you can write down does not need a model to reach it.",
+            "replaces": [
+                "direct HTTP calls to a provider with prompt strings inline in the handler",
+                "a hand-rolled loop parsing model output to decide which function to call"
+            ],
+            "usage": "",
+            "see_also": "semitexa/llm",
+            "kind": "package",
+            "declared_by": "Semitexa\\Assistant\\Capabilities",
+            "declared_by_short": "Capabilities",
+            "package": "semitexa/assistant"
         },
         {
             "id": "auth.authentication",
@@ -413,16 +430,16 @@
             "package": "semitexa/ledger"
         },
         {
-            "id": "llm.skills",
-            "summary": "Model-facing tools declared with #[AsTool] (core; #[AsAiSkill] is deprecated) and personas with #[AsAiPersona], executed by a planner that keeps history and calls tools.",
-            "use_when": "The application should act on what a user asked in prose rather than on a form they filled in.",
-            "avoid_when": "The decision is deterministic. A rule you can write down does not need a model to reach it.",
+            "id": "llm.providers",
+            "summary": "One way to send a request to a language model and read its answer, whichever provider runs it: a local or remote Ollama, Gemini or Anthropic, with failover between them.",
+            "use_when": "The application needs a model to write, summarise or classify text, and should not care which provider answers.",
+            "avoid_when": "The model should pick and call the project's tools for a user; that is semitexa/assistant, which builds on this.",
             "replaces": [
-                "direct HTTP calls to a provider with prompt strings inline in the handler",
-                "a hand-rolled loop parsing model output to decide which function to call"
+                "a provider SDK called directly from a handler, with its keys and retries inline",
+                "a hand-written switch over providers with no fallback when one is down"
             ],
             "usage": "",
-            "see_also": "semitexa/prompt",
+            "see_also": "semitexa/assistant",
             "kind": "package",
             "declared_by": "Semitexa\\Llm\\Capabilities",
             "declared_by_short": "Capabilities",
