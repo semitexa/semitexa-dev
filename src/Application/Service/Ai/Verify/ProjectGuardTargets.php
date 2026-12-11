@@ -227,19 +227,35 @@ final class ProjectGuardTargets
             || str_starts_with($path, 'packages/semitexa-dev/resources/skills/');
     }
 
+    /** Canonical (packages/semitexa-dev/resources/phpstan/) => root copy: the pairs phpstan-sync.sh --check compares. */
+    private const PHPSTAN_COPY_PAIRS = [
+        'phpstan.neon' => 'phpstan.neon',
+        'phpstan-strict.neon' => 'phpstan-strict.neon',
+        'phpstan-baseline.neon' => 'phpstan-baseline.neon',
+        'phpstan-bootstrap.php' => 'phpstan-bootstrap.php',
+        'bin/strip-stale-baseline.php' => 'bin/phpstan/strip-stale-baseline.php',
+        'bin/strip-unmatched.php' => 'bin/phpstan/strip-unmatched.php',
+        'bin/sync-counts.php' => 'bin/phpstan/sync-counts.php',
+    ];
+
     /**
-     * The changed files phpstan_copies reads: the canonical phpstan files and
-     * their root copies.
+     * The changed files phpstan_copies reads: only the pairs the sync script
+     * compares, so a file beside them (a new extra.neon) is not credited as read.
      *
      * @param list<ChangedFile> $changedFiles
      * @return list<string>
      */
     public static function phpstanCopies(array $changedFiles): array
     {
+        $compared = [];
+        foreach (self::PHPSTAN_COPY_PAIRS as $canonical => $root) {
+            $compared['packages/semitexa-dev/resources/phpstan/' . $canonical] = true;
+            $compared[$root] = true;
+        }
+
         return array_values(array_filter(
             array_map(static fn (ChangedFile $f): string => $f->path, $changedFiles),
-            static fn (string $path): bool => str_starts_with($path, 'packages/semitexa-dev/resources/phpstan/')
-                || preg_match('#^phpstan[^/]*\.neon$#', $path) === 1,
+            static fn (string $path): bool => isset($compared[$path]),
         ));
     }
 }

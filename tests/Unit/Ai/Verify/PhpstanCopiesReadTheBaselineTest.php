@@ -26,6 +26,10 @@ final class PhpstanCopiesReadTheBaselineTest extends TestCase
             new ChangedFile('phpstan-strict.neon', ChangedFile::KIND_NON_PHP),
             new ChangedFile('packages/semitexa-core/src/A.php', ChangedFile::KIND_SERVICE),
             new ChangedFile('packages/semitexa-core/phpstan.neon', ChangedFile::KIND_NON_PHP),
+            // Beside the compared pairs, so the copy check never reads them.
+            new ChangedFile('packages/semitexa-dev/resources/phpstan/extra.neon', ChangedFile::KIND_NON_PHP),
+            new ChangedFile('packages/semitexa-dev/resources/phpstan/phpstan-ceiling.json', ChangedFile::KIND_NON_PHP),
+            new ChangedFile('phpstan-extra.neon', ChangedFile::KIND_NON_PHP),
         ];
 
         $copies = null;
