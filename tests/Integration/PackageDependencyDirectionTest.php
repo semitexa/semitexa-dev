@@ -70,7 +70,17 @@ final class PackageDependencyDirectionTest extends TestCase
      *
      * @var list<string>
      */
-    private const KNOWN_CYCLES = [];
+    private const KNOWN_CYCLES = [
+        // ONE RELEASE ONLY (tk-assistant-arrives-with-llm, 2026-12-11). The agent
+        // layer moved from llm to assistant, which requires llm for providers.
+        // llm keeps aliases of the old Semitexa\\Llm names for one release, and
+        // an alias of a class that is not installed resolves nothing: a project
+        // requiring llm alone (apartments) would end in class-not-found on its
+        // next update. So llm requires assistant for that release. The release
+        // after removes the aliases and the require together; then this entry
+        // fails the_recorded_cycles_have_not_been_resurrected until it goes.
+        'semitexa/assistant, semitexa/llm',
+    ];
 
     /** @return array<string, list<string>> package => required semitexa packages */
     private function graph(): array
