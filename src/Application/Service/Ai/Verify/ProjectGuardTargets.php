@@ -53,11 +53,13 @@ final class ProjectGuardTargets
             // adopted back, would set the release's phpstan ceiling from a file
             // no reviewer saw. phpstan-sync.sh --check existed for exactly this
             // and nothing ran it.
+            // It reads the changed copies it compares: a commit of only a baseline
+            // was `incomplete` with this check green, and the push gate refused it.
             new VerificationTarget(
                 type: VerificationTarget::TYPE_SKILL_COPIES,
                 id: 'phpstan_copies:project',
                 reason: 'the release gates on the root phpstan config and baseline, which are unversioned copies of packages/semitexa-dev/resources/phpstan/; drift means the gate measures against something nobody reviewed',
-                triggeredBy: [],
+                triggeredBy: self::phpstanCopies($changedFiles),
                 filePath: 'packages/semitexa-dev/resources/phpstan-sync.sh',
             ),
         ];
@@ -223,5 +225,21 @@ final class ProjectGuardTargets
             || preg_match('#^packages/semitexa-ultimate/[^/]+$#', $path) === 1
             || str_starts_with($path, '.claude/skills/')
             || str_starts_with($path, 'packages/semitexa-dev/resources/skills/');
+    }
+
+    /**
+     * The changed files phpstan_copies reads: the canonical phpstan files and
+     * their root copies.
+     *
+     * @param list<ChangedFile> $changedFiles
+     * @return list<string>
+     */
+    public static function phpstanCopies(array $changedFiles): array
+    {
+        return array_values(array_filter(
+            array_map(static fn (ChangedFile $f): string => $f->path, $changedFiles),
+            static fn (string $path): bool => str_starts_with($path, 'packages/semitexa-dev/resources/phpstan/')
+                || preg_match('#^phpstan[^/]*\.neon$#', $path) === 1,
+        ));
     }
 }
