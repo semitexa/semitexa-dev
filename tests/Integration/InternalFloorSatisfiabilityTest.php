@@ -603,6 +603,7 @@ final class InternalFloorSatisfiabilityTest extends TestCase
         yield 'the map replaced by a call' => ["\$moved = load();\n    foreach (\$moved as \$old => \$new) class_alias(\$new, \$old);"];
         yield 'a direct read by a literal key' => ["class_alias(\$moved['Semitexa\\\\Core\\\\Attribute\\\\OldName'], 'App\\\\Alias');"];
         yield 'a read by a literal key, assigned first' => ["\$target = \$moved['Semitexa\\\\Core\\\\Attribute\\\\OldName'];\n    class_alias(\$target, 'App\\\\Alias');"];
+        yield 'a key changed on the way to the alias' => ["foreach (\$moved as \$old => \$new) {\n        class_alias(\$new, \$old . 'Copy');\n    }"];
         yield 'a read by a key that is not the alias' => ["\$target = \$moved[\$class] ?? null;\n    class_alias(\$target, 'App\\\\Alias');"];
     }
 
@@ -631,6 +632,16 @@ final class InternalFloorSatisfiabilityTest extends TestCase
     }
 
     #[Test]
+    public function a_map_spelled_with_single_backslashes_keeps_its_names(): void
+    {
+        // '\C' is no escape in a single-quoted string: one backslash spells the same name.
+        self::assertSame(0, $this->gateOverAliasUse(
+            "foreach (\$moved as \$old => \$new) {\n        class_alias(\$new, \$old);\n    }",
+            "'Semitexa\\Core\\Attribute\\OldName' => 'Semitexa\\Core\\Attribute\\NewName'",
+        ));
+    }
+
+    #[Test]
     public function an_unbraced_loop_body_reaches_the_call(): void
     {
         self::assertSame(0, $this->gateOverAliasUse(
@@ -638,17 +649,24 @@ final class InternalFloorSatisfiabilityTest extends TestCase
         ));
     }
 
-    /** The gate's exit for a consumer of OldName, over a `static $moved` map used by $use. */
-    private function gateOverAliasUse(string $use): int
+    /**
+     * The gate's exit for a consumer of OldName, over a `static $moved` map used by $use.
+     * A refusal must name OldName: a gate that aborted for another reason exits non-zero too.
+     */
+    private function gateOverAliasUse(string $use, string $pair = "'Semitexa\\\\Core\\\\Attribute\\\\OldName' => 'Semitexa\\\\Core\\\\Attribute\\\\NewName'"): int
     {
         $this->aliasingProvider(
             '2026.12.11.0646',
             declaresClasses: false,
-            aliasFile: "<?php\n\nspl_autoload_register(static function (string \$class): void {\n    static \$moved = [\n        'Semitexa\\\\Core\\\\Attribute\\\\OldName' => 'Semitexa\\\\Core\\\\Attribute\\\\NewName',\n    ];\n    {$use}\n});\n",
+            aliasFile: "<?php\n\nspl_autoload_register(static function (string \$class): void {\n    static \$moved = [\n        {$pair},\n    ];\n    {$use}\n});\n",
         );
         $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
         $gate = $this->gate();
         self::assertIsInt($gate['exit'], $gate['output']);
+
+        if ($gate['exit'] !== 0) {
+            self::assertStringContainsString('OldName', $gate['output'], 'the gate refused for another reason than the missing name');
+        }
 
         return $gate['exit'];
     }

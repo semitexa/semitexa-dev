@@ -1063,7 +1063,7 @@ function aliasedClasses(string $dir, ?string $tag): array
             continue;
         }
         foreach (aliasMapLiterals($source) as $literal) {
-            preg_match_all("/'([A-Za-z_][A-Za-z0-9_]*(?:\\\\\\\\[A-Za-z_][A-Za-z0-9_]*)+)'\\s*=>\\s*'[A-Za-z_][A-Za-z0-9_]*(?:\\\\\\\\[A-Za-z_][A-Za-z0-9_]*)+'/", $literal, $matches);
+            preg_match_all("/'([A-Za-z_][A-Za-z0-9_]*(?:\\\\{1,2}[A-Za-z_][A-Za-z0-9_]*)+)'\\s*=>\\s*'[A-Za-z_][A-Za-z0-9_]*(?:\\\\{1,2}[A-Za-z_][A-Za-z0-9_]*)+'/", $literal, $matches);
             foreach ($matches[1] as $name) {
                 $aliased[str_replace('\\\\', '\\', $name)] = true;
             }
@@ -1199,7 +1199,7 @@ function aliasMapLiterals(string $source): array
             $open = $next($i);
             $close = $closing($open);
             $args = [];
-            $second = [];
+            $secondTokens = [];
             $argument = 0;
             for ($k = $open + 1, $depth = 0; $k < $close; $k++) {
                 $t = $text($k);
@@ -1212,11 +1212,17 @@ function aliasMapLiterals(string $source): array
                 }
                 if (is_array($tokens[$k]) && $tokens[$k][0] === T_VARIABLE) {
                     $args[$tokens[$k][1]] = true;
-                    if ($argument === 1) {
-                        $second[$tokens[$k][1]] = true;
-                    }
+                }
+                if ($argument === 1 && !($t === ',' && $depth === 0)
+                    && !(is_array($tokens[$k]) && in_array($tokens[$k][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true))) {
+                    $secondTokens[] = $tokens[$k];
                 }
             }
+            // The alias argument names a kept class only when it is that one
+            // variable: `$old . 'Copy'` or `strtolower($old)` registers another name.
+            $second = count($secondTokens) === 1 && is_array($secondTokens[0]) && $secondTokens[0][0] === T_VARIABLE
+                ? [$secondTokens[0][1] => true]
+                : [];
             $calls[] = ['at' => $i, 'scope' => $scope, 'args' => $args, 'second' => $second, 'direct' => $subscriptedIn($open, $close)];
             continue;
         }
