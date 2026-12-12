@@ -958,7 +958,9 @@ function declaredClasses(string $dir, ?string $tag, array $psr4): array
 
     exec($command, $lines, $code);
     if ($code !== 0) {
-        return [];
+        // No declaration under the PSR-4 roots: names kept by an alias map
+        // are still declared (a compatibility package with only a placeholder).
+        return aliasedClasses($dir, $tag);
     }
 
     $declared = [];
@@ -1002,44 +1004,67 @@ function declaredClasses(string $dir, ?string $tag, array $psr4): array
 
 /**
  * Old names a package keeps resolving through an alias map in a file its
- * composer.json autoloads (`'Old\\Name' => 'New\\Name'`, read by a
- * class_alias() autoloader): semitexa/llm kept the agent layer's names for a
- * release after it moved to semitexa/assistant. Without this, a consumer that
- * floors llm at that release and still uses an old name (assistant's own test
- * of the old attribute name) failed the gate: the class has no file, it is
- * declared by the alias (11.12, preflight of the release after 2026.12.11.0646).
+ * composer.json autoloads (`'Old\\Name' => 'New\\Name'` in a file that calls
+ * class_alias()): semitexa/llm kept the agent layer's names for a release after
+ * it moved to semitexa/assistant. Without this, a consumer that floors llm at
+ * that release and still uses an old name (assistant's own test of the old
+ * attribute name) failed the gate: the class has no file, it is declared by the
+ * alias (11.12, preflight of the release after 2026.12.11.0646).
+ *
+ * Only a pair of class names counts, and only in a file that registers aliases,
+ * so a configuration key (`'Some\\Name' => true`) is not a declaration. A
+ * listed file that cannot be read stops the gate: reading it as empty would
+ * report every kept name as missing without saying why.
  *
  * @return array<string, true>
  */
 function aliasedClasses(string $dir, ?string $tag): array
 {
-    $composer = $tag === null
-        ? @file_get_contents($dir . '/composer.json')
-        : shell_exec(sprintf('git -C %s show %s 2>/dev/null', escapeshellarg($dir), escapeshellarg($tag . ':composer.json')));
-    $manifest = is_string($composer) ? json_decode($composer, true) : null;
+    $files = [];
+    $manifest = json_decode((string) readAtRevision($dir, $tag, 'composer.json'), true);
     $autoload = is_array($manifest) && is_array($manifest['autoload'] ?? null) ? $manifest['autoload'] : [];
-    $files = is_array($autoload['files'] ?? null) ? array_filter($autoload['files'], 'is_string') : [];
-    if ($files === []) {
-        return [];
+    foreach (is_array($autoload['files'] ?? null) ? $autoload['files'] : [] as $file) {
+        if (is_string($file)) {
+            $files[] = $file;
+        }
     }
 
-    $paths = implode(' ', array_map('escapeshellarg', $files));
-    exec(sprintf(
-        'git -C %s grep -hoE %s %s-- %s 2>/dev/null',
-        escapeshellarg($dir),
-        escapeshellarg("'[A-Za-z0-9_\\\\]+' *=>"),
-        $tag === null ? '' : escapeshellarg($tag) . ' ',
-        $paths,
-    ), $lines);
-
     $aliased = [];
-    foreach ($lines as $line) {
-        if (preg_match("/^'([A-Za-z0-9_\\\\]+)'/", $line, $m) === 1) {
-            $aliased[str_replace('\\\\', '\\', $m[1])] = true;
+    foreach ($files as $file) {
+        $source = readAtRevision($dir, $tag, $file);
+        if ($source === null) {
+            abortGate(sprintf(
+                "Could not read %s in %s%s, which its composer.json autoloads.\n"
+                . 'The names its alias map keeps were not checked.',
+                $file,
+                $dir,
+                $tag === null ? '' : ' at ' . $tag,
+            ));
+        }
+        if (!str_contains($source, 'class_alias(')) {
+            continue;
+        }
+        preg_match_all("/'([A-Za-z_][A-Za-z0-9_]*(?:\\\\\\\\[A-Za-z_][A-Za-z0-9_]*)+)'\\s*=>\\s*'[A-Za-z_][A-Za-z0-9_]*(?:\\\\\\\\[A-Za-z_][A-Za-z0-9_]*)+'/", $source, $matches);
+        foreach ($matches[1] as $name) {
+            $aliased[str_replace('\\\\', '\\', $name)] = true;
         }
     }
 
     return $aliased;
+}
+
+/** A file's content in the working tree, or at a tag; null when it cannot be read. */
+function readAtRevision(string $dir, ?string $tag, string $path): ?string
+{
+    if ($tag === null) {
+        $content = is_file($dir . '/' . $path) ? @file_get_contents($dir . '/' . $path) : false;
+
+        return is_string($content) ? $content : null;
+    }
+
+    exec(sprintf('git -C %s show %s 2>/dev/null', escapeshellarg($dir), escapeshellarg($tag . ':' . $path)), $lines, $code);
+
+    return $code === 0 ? implode("\n", $lines) : null;
 }
 
 /**

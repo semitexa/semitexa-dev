@@ -387,8 +387,28 @@ final class InternalFloorSatisfiabilityTest extends TestCase
         self::assertStringContainsString('Semitexa\\Core\\Attribute\\NeverKept', $gate['output']);
     }
 
-    /** A provider whose tag declares NewName and keeps OldName through an autoloaded alias map. */
-    private function aliasingProvider(string $tag): void
+    /** An autoloaded alias map that keeps OldName for NewName. */
+    private const ALIAS_MAP = <<<'PHP'
+        <?php
+
+        spl_autoload_register(static function (string $class): void {
+            static $moved = [
+                'Semitexa\\Core\\Attribute\\OldName' => 'Semitexa\\Core\\Attribute\\NewName',
+            ];
+            if (isset($moved[$class])) {
+                class_alias($moved[$class], $class);
+            }
+        });
+
+        PHP;
+
+    /**
+     * A provider whose tag keeps OldName through an autoloaded alias map.
+     *
+     * @param bool        $declaresClasses false: nothing under src/ but a placeholder
+     * @param string|null $aliasFile        the autoloaded file's source; null leaves it out of the tree
+     */
+    private function aliasingProvider(string $tag, bool $declaresClasses = true, ?string $aliasFile = self::ALIAS_MAP): void
     {
         $dir = $this->root . '/packages/semitexa-core';
         mkdir($dir . '/src/Attribute', 0777, true);
@@ -397,13 +417,13 @@ final class InternalFloorSatisfiabilityTest extends TestCase
             'name' => 'semitexa/core',
             'autoload' => ['psr-4' => ['Semitexa\\Core\\' => 'src/'], 'files' => ['bootstrap/aliases.php']],
         ]));
-        file_put_contents($dir . '/src/Attribute/NewName.php', "<?php\n\nnamespace Semitexa\\Core\\Attribute;\n\nfinal class NewName {}\n");
         file_put_contents(
-            $dir . '/bootstrap/aliases.php',
-            "<?php\n\nspl_autoload_register(static function (string \$class): void {\n    static \$moved = [\n"
-            . "        'Semitexa\\\\Core\\\\Attribute\\\\OldName' => 'Semitexa\\\\Core\\\\Attribute\\\\NewName',\n"
-            . "    ];\n    if (isset(\$moved[\$class])) {\n        class_alias(\$moved[\$class], \$class);\n    }\n});\n",
+            $dir . '/src/Attribute/' . ($declaresClasses ? 'NewName.php' : 'README.md'),
+            $declaresClasses ? "<?php\n\nnamespace Semitexa\\Core\\Attribute;\n\nfinal class NewName {}\n" : "Moved.\n",
         );
+        if ($aliasFile !== null) {
+            file_put_contents($dir . '/bootstrap/aliases.php', $aliasFile);
+        }
 
         $q = escapeshellarg($dir);
         exec("git -C {$q} init -q 2>&1");
@@ -412,6 +432,41 @@ final class InternalFloorSatisfiabilityTest extends TestCase
         exec("git -C {$q} -c safe.directory={$q} add -A 2>&1");
         exec("git -C {$q} -c safe.directory={$q} -c commit.gpgsign=false commit -q -m base 2>&1");
         exec("git -C {$q} -c safe.directory={$q} tag " . escapeshellarg($tag) . " 2>&1");
+    }
+
+    #[Test]
+    public function a_kept_name_counts_when_the_provider_declares_no_class(): void
+    {
+        $this->aliasingProvider('2026.12.11.0646', declaresClasses: false);
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+
+        $gate = $this->gate();
+        self::assertSame(0, $gate['exit'], $gate['output']);
+    }
+
+    #[Test]
+    public function a_configuration_key_is_not_a_kept_name(): void
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            aliasFile: "<?php\n\nreturn ['Semitexa\\\\Core\\\\Attribute\\\\OldName' => true];\n",
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+
+        $gate = $this->gate();
+        self::assertSame(1, $gate['exit'], $gate['output']);
+        self::assertStringContainsString('Semitexa\\Core\\Attribute\\OldName', $gate['output']);
+    }
+
+    #[Test]
+    public function an_autoloaded_file_that_cannot_be_read_stops_the_gate(): void
+    {
+        $this->aliasingProvider('2026.12.11.0646', aliasFile: null);
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+
+        $gate = $this->gate();
+        self::assertNotSame(0, $gate['exit'], $gate['output']);
+        self::assertStringContainsString('Could not read bootstrap/aliases.php', $gate['output']);
     }
 
     #[Test]
