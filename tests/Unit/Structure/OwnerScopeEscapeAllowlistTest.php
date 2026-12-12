@@ -30,8 +30,11 @@ final class OwnerScopeEscapeAllowlistTest extends TestCase
     public function every_escape_from_the_owner_scope_is_on_the_list(): void
     {
         $root = self::projectRoot();
+        $trees = self::sourceTrees($root);
+        // An empty glob (packages/ that cannot be listed) would read as clean.
+        self::assertGreaterThan(20, count($trees), 'the scan sees almost no package: packages/ could not be listed');
         $unlisted = [];
-        foreach ((new OwnerScopeEscapes())->find(self::sourceTrees($root)) as $escape) {
+        foreach ((new OwnerScopeEscapes())->find($trees) as $escape) {
             $path = str_replace($root . '/', '', $escape['file']);
             if (!array_key_exists($path, self::allowed())) {
                 $unlisted[] = $path . ':' . $escape['line'];
