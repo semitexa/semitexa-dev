@@ -53,11 +53,13 @@ final class ProjectGuardTargets
             // adopted back, would set the release's phpstan ceiling from a file
             // no reviewer saw. phpstan-sync.sh --check existed for exactly this
             // and nothing ran it.
+            // It reads the changed copies it compares: a commit of only a baseline
+            // was `incomplete` with this check green, and the push gate refused it.
             new VerificationTarget(
                 type: VerificationTarget::TYPE_SKILL_COPIES,
                 id: 'phpstan_copies:project',
                 reason: 'the release gates on the root phpstan config and baseline, which are unversioned copies of packages/semitexa-dev/resources/phpstan/; drift means the gate measures against something nobody reviewed',
-                triggeredBy: [],
+                triggeredBy: self::phpstanCopies($changedFiles),
                 filePath: 'packages/semitexa-dev/resources/phpstan-sync.sh',
             ),
         ];
@@ -223,5 +225,37 @@ final class ProjectGuardTargets
             || preg_match('#^packages/semitexa-ultimate/[^/]+$#', $path) === 1
             || str_starts_with($path, '.claude/skills/')
             || str_starts_with($path, 'packages/semitexa-dev/resources/skills/');
+    }
+
+    /** Canonical (packages/semitexa-dev/resources/phpstan/) => root copy: the pairs phpstan-sync.sh --check compares. */
+    private const PHPSTAN_COPY_PAIRS = [
+        'phpstan.neon' => 'phpstan.neon',
+        'phpstan-strict.neon' => 'phpstan-strict.neon',
+        'phpstan-baseline.neon' => 'phpstan-baseline.neon',
+        'phpstan-bootstrap.php' => 'phpstan-bootstrap.php',
+        'bin/strip-stale-baseline.php' => 'bin/phpstan/strip-stale-baseline.php',
+        'bin/strip-unmatched.php' => 'bin/phpstan/strip-unmatched.php',
+        'bin/sync-counts.php' => 'bin/phpstan/sync-counts.php',
+    ];
+
+    /**
+     * The changed files phpstan_copies reads: only the pairs the sync script
+     * compares, so a file beside them (a new extra.neon) is not credited as read.
+     *
+     * @param list<ChangedFile> $changedFiles
+     * @return list<string>
+     */
+    public static function phpstanCopies(array $changedFiles): array
+    {
+        $compared = [];
+        foreach (self::PHPSTAN_COPY_PAIRS as $canonical => $root) {
+            $compared['packages/semitexa-dev/resources/phpstan/' . $canonical] = true;
+            $compared[$root] = true;
+        }
+
+        return array_values(array_filter(
+            array_map(static fn (ChangedFile $f): string => $f->path, $changedFiles),
+            static fn (string $path): bool => isset($compared[$path]),
+        ));
     }
 }

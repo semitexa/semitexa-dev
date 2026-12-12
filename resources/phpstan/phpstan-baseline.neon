@@ -1700,12 +1700,6 @@ parameters:
 			path: packages/semitexa-tenancy/src/Application/Service/ConfigTenantRepository.php
 
 		-
-			message: '#^Parameter \#1 \$value of static method Semitexa\\Tenancy\\Domain\\Enum\\TenantStatus\:\:normalize\(\) expects Semitexa\\Tenancy\\Domain\\Enum\\TenantStatus\|string\|null, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: packages/semitexa-tenancy/src/Application/Service/ConfigTenantRepository.php
-
-		-
 			message: '#^Parameter \$config of class Semitexa\\Tenancy\\Domain\\Model\\Tenant constructor expects array, mixed given\.$#'
 			identifier: argument.type
 			count: 1

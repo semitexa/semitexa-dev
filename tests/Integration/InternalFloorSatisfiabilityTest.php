@@ -359,6 +359,419 @@ final class InternalFloorSatisfiabilityTest extends TestCase
     }
 
     /** `value.asset()` is a method on something the template was handed, not the global. */
+    /**
+     * An old name a provider keeps resolving through an alias map in a file its
+     * composer.json autoloads is declared at that tag. semitexa/llm kept the
+     * agent layer's names for one release after the move to semitexa/assistant,
+     * and assistant's own test of the old attribute name failed the gate: the
+     * class has no file of its own (11.12, the preflight after 2026.12.11.0646).
+     */
+    #[Test]
+    public function an_old_name_kept_by_an_autoloaded_alias_map_is_declared(): void
+    {
+        $this->aliasingProvider('2026.12.11.0646');
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+
+        $gate = $this->gate();
+        self::assertSame(0, $gate['exit'], $gate['output']);
+    }
+
+    #[Test]
+    public function a_name_the_alias_map_does_not_keep_still_fails(): void
+    {
+        $this->aliasingProvider('2026.12.11.0646');
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\NeverKept');
+
+        $gate = $this->gate();
+        self::assertSame(1, $gate['exit']);
+        self::assertStringContainsString('Semitexa\\Core\\Attribute\\NeverKept', $gate['output']);
+    }
+
+    /** An autoloaded alias map that keeps OldName for NewName. */
+    private const ALIAS_MAP = <<<'PHP'
+        <?php
+
+        spl_autoload_register(static function (string $class): void {
+            static $moved = [
+                'Semitexa\\Core\\Attribute\\OldName' => 'Semitexa\\Core\\Attribute\\NewName',
+            ];
+            if (isset($moved[$class])) {
+                class_alias($moved[$class], $class);
+            }
+        });
+
+        PHP;
+
+    /**
+     * A provider whose tag keeps OldName through an autoloaded alias map.
+     *
+     * @param bool        $declaresClasses false: nothing under src/ but a placeholder
+     * @param string|null $aliasFile        the autoloaded file's source; null leaves it out of the tree
+     */
+    private function aliasingProvider(string $tag, bool $declaresClasses = true, ?string $aliasFile = self::ALIAS_MAP): void
+    {
+        $dir = $this->root . '/packages/semitexa-core';
+        mkdir($dir . '/src/Attribute', 0777, true);
+        mkdir($dir . '/bootstrap', 0777, true);
+        file_put_contents($dir . '/composer.json', (string) json_encode([
+            'name' => 'semitexa/core',
+            'autoload' => ['psr-4' => ['Semitexa\\Core\\' => 'src/'], 'files' => ['bootstrap/aliases.php']],
+        ]));
+        file_put_contents(
+            $dir . '/src/Attribute/' . ($declaresClasses ? 'NewName.php' : 'README.md'),
+            $declaresClasses ? "<?php\n\nnamespace Semitexa\\Core\\Attribute;\n\nfinal class NewName {}\n" : "Moved.\n",
+        );
+        if ($aliasFile !== null) {
+            file_put_contents($dir . '/bootstrap/aliases.php', $aliasFile);
+        }
+
+        $q = escapeshellarg($dir);
+        exec("git -C {$q} init -q 2>&1");
+        exec("git -C {$q} config user.email probe@example.com 2>&1");
+        exec("git -C {$q} config user.name Probe 2>&1");
+        exec("git -C {$q} -c safe.directory={$q} add -A 2>&1");
+        exec("git -C {$q} -c safe.directory={$q} -c commit.gpgsign=false commit -q -m base 2>&1");
+        exec("git -C {$q} -c safe.directory={$q} tag " . escapeshellarg($tag) . " 2>&1");
+    }
+
+    #[Test]
+    public function a_kept_name_counts_when_the_provider_declares_no_class(): void
+    {
+        $this->aliasingProvider('2026.12.11.0646', declaresClasses: false);
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+
+        $gate = $this->gate();
+        self::assertSame(0, $gate['exit'], $gate['output']);
+    }
+
+    #[Test]
+    public function a_configuration_key_is_not_a_kept_name(): void
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            aliasFile: "<?php\n\nreturn ['Semitexa\\\\Core\\\\Attribute\\\\OldName' => true];\n",
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+
+        $gate = $this->gate();
+        self::assertSame(1, $gate['exit'], $gate['output']);
+        self::assertStringContainsString('Semitexa\\Core\\Attribute\\OldName', $gate['output']);
+    }
+
+    #[Test]
+    public function a_class_string_value_beside_the_alias_map_is_not_a_kept_name(): void
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            aliasFile: <<<'PHP'
+                <?php
+
+                $config = [
+                    'Semitexa\\Core\\Attribute\\Configured' => 'App\\Config\\Handler',
+                ];
+
+                spl_autoload_register(static function (string $class): void {
+                    static $moved = [
+                        'Semitexa\\Core\\Attribute\\OldName' => 'Semitexa\\Core\\Attribute\\NewName',
+                    ];
+                    if (isset($moved[$class])) {
+                        class_alias($moved[$class], $class);
+                    }
+                });
+
+                PHP,
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\Configured');
+
+        $gate = $this->gate();
+        self::assertSame(1, $gate['exit'], $gate['output']);
+        self::assertStringContainsString('Semitexa\\Core\\Attribute\\Configured', $gate['output']);
+    }
+
+    #[Test]
+    public function a_map_a_closure_captures_with_use_keeps_its_names(): void
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            declaresClasses: false,
+            aliasFile: <<<'PHP'
+                <?php
+
+                $moved = [
+                    'Semitexa\\Core\\Attribute\\OldName' => 'Semitexa\\Core\\Attribute\\NewName',
+                ];
+                spl_autoload_register(static function (string $class) use ($moved): void {
+                    $keys = array_filter(array_keys($moved), fn (string $k): bool => $k === $class);
+                    if (isset($moved[$class])) {
+                        class_alias($moved[$class], $class);
+                    }
+                });
+
+                PHP,
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+
+        $gate = $this->gate();
+        self::assertSame(0, $gate['exit'], $gate['output']);
+    }
+
+    #[Test]
+    public function a_map_read_beside_the_call_but_not_passed_to_it_is_not_kept(): void
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            aliasFile: <<<'PHP'
+                <?php
+
+                $config = [
+                    'Semitexa\\Core\\Attribute\\Configured' => 'App\\Config\\Handler',
+                ];
+                $handler = $config['Semitexa\\Core\\Attribute\\Configured'];
+
+                class_alias(\stdClass::class, 'App\\Alias');
+
+                PHP,
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\Configured');
+
+        $gate = $this->gate();
+        self::assertSame(1, $gate['exit'], $gate['output']);
+        self::assertStringContainsString('Semitexa\\Core\\Attribute\\Configured', $gate['output']);
+    }
+
+    #[Test]
+    public function a_variable_assigned_from_the_map_reaches_the_call(): void
+    {
+        // The shape of semitexa/llm's map.
+        self::assertSame(0, $this->gateOverAliasUse(
+            "\$target = \$moved[\$class] ?? null;\n    if (\$target !== null) {\n        class_alias(\$target, \$class);\n    }",
+        ));
+    }
+
+    #[Test]
+    public function a_foreach_over_the_map_reaches_the_call(): void
+    {
+        self::assertSame(0, $this->gateOverAliasUse(
+            "foreach (\$moved as \$old => \$new) {\n        class_alias(\$new, \$old);\n    }",
+        ));
+    }
+
+    #[Test]
+    public function an_unrelated_loop_reusing_the_calls_variable_name_is_not_kept(): void
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            aliasFile: <<<'PHP'
+                <?php
+
+                spl_autoload_register(static function (string $class): void {
+                    static $moved = [
+                        'Semitexa\\Core\\Attribute\\OldName' => 'Semitexa\\Core\\Attribute\\NewName',
+                    ];
+                    $handlers = ['Semitexa\\Core\\Attribute\\Handled' => 'App\\Handler'];
+                    foreach ($handlers as $class => $impl) {
+                        $impl;
+                    }
+                    if (isset($moved[$class])) {
+                        class_alias($moved[$class], $class);
+                    }
+                });
+
+                PHP,
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\Handled');
+
+        $gate = $this->gate();
+        self::assertSame(1, $gate['exit'], $gate['output']);
+        self::assertStringContainsString('Semitexa\\Core\\Attribute\\Handled', $gate['output']);
+    }
+
+    #[Test]
+    public function a_fully_qualified_call_is_read(): void
+    {
+        self::assertSame(0, $this->gateOverAliasUse(
+            "foreach (\$moved as \$old => \$new) {\n        \\class_alias(\$new, \$old);\n    }",
+        ));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function usesThatKeepNoNames(): iterable
+    {
+        yield 'a loop over the values' => ["foreach (\$moved as \$target) {\n        \\class_alias(\$target, 'App\\\\Alias');\n    }"];
+        yield 'the key in the first argument' => ["foreach (\$moved as \$old => \$new) {\n        class_alias(\$old, 'App\\\\Alias');\n    }"];
+        yield 'the map emptied before the loop' => ["\$moved = [];\n    foreach (\$moved as \$old => \$new) {\n        \\class_alias(\$new, \$old);\n    }"];
+        yield 'the map replaced by a call' => ["\$moved = load();\n    foreach (\$moved as \$old => \$new) class_alias(\$new, \$old);"];
+        yield 'a direct read by a literal key' => ["class_alias(\$moved['Semitexa\\\\Core\\\\Attribute\\\\OldName'], 'App\\\\Alias');"];
+        yield 'a read by a literal key, assigned first' => ["\$target = \$moved['Semitexa\\\\Core\\\\Attribute\\\\OldName'];\n    class_alias(\$target, 'App\\\\Alias');"];
+        yield 'a key changed on the way to the alias' => ["foreach (\$moved as \$old => \$new) {\n        class_alias(\$new, \$old . 'Copy');\n    }"];
+        yield 'a read by a key that is not the alias' => ["\$target = \$moved[\$class] ?? null;\n    class_alias(\$target, 'App\\\\Alias');"];
+    }
+
+    #[Test]
+    public function a_read_by_the_class_being_loaded_keeps_the_names(): void
+    {
+        // semitexa/llm's shape: the key is the class asked for, and it is the alias.
+        self::assertSame(0, $this->gateOverAliasUse(
+            "\$target = \$moved[\$class] ?? null;\n    if (\$target !== null) {\n        class_alias(\$target, \$class);\n    }",
+        ));
+    }
+
+    #[Test]
+    #[DataProvider('usesThatKeepNoNames')]
+    public function a_map_whose_keys_do_not_reach_the_alias_keeps_no_names(string $use): void
+    {
+        self::assertNotSame(0, $this->gateOverAliasUse($use));
+    }
+
+    #[Test]
+    public function a_method_named_class_alias_is_not_the_builtin(): void
+    {
+        self::assertNotSame(0, $this->gateOverAliasUse(
+            "foreach (\$moved as \$old => \$new) {\n        \$registrar-> class_alias(\$new, \$old);\n        \$registrar /* x */ ?->class_alias(\$new, \$old);\n        Registrar::  class_alias(\$new, \$old);\n    }",
+        ));
+    }
+
+    #[Test]
+    public function a_map_spelled_with_single_backslashes_keeps_its_names(): void
+    {
+        // '\C' is no escape in a single-quoted string: one backslash spells the same name.
+        self::assertSame(0, $this->gateOverAliasUse(
+            "foreach (\$moved as \$old => \$new) {\n        class_alias(\$new, \$old);\n    }",
+            "'Semitexa\\Core\\Attribute\\OldName' => 'Semitexa\\Core\\Attribute\\NewName'",
+        ));
+    }
+
+    #[Test]
+    public function a_pair_nested_under_a_key_of_the_map_keeps_no_name(): void
+    {
+        // Configuration under a key: the loop registers 'metadata', never the pair inside it.
+        self::assertNotSame(0, $this->gateOverAliasUse(
+            "\$target = \$moved[\$class] ?? null;\n    if (\$target !== null) {\n        class_alias(\$target, \$class);\n    }",
+            "'metadata' => [\n            'Semitexa\\\\Core\\\\Attribute\\\\OldName' => 'Semitexa\\\\Core\\\\Attribute\\\\NewName',\n        ]",
+        ));
+    }
+
+    #[Test]
+    public function a_name_keyed_twice_keeps_nothing(): void
+    {
+        // PHP keeps the last entry of a repeated key: here null, so nothing is registered.
+        self::assertNotSame(0, $this->gateOverAliasUse(
+            "\$target = \$moved[\$class] ?? null;\n    if (\$target !== null) {\n        class_alias(\$target, \$class);\n    }",
+            "'Semitexa\\\\Core\\\\Attribute\\\\OldName' => 'Semitexa\\\\Core\\\\Attribute\\\\NewName',\n        'Semitexa\\\\Core\\\\Attribute\\\\OldName' => null",
+        ));
+    }
+
+    #[Test]
+    public function a_key_not_written_in_single_quotes_keeps_nothing(): void
+    {
+        // A double-quoted repeat is the same PHP key: the map cannot be read safely.
+        self::assertNotSame(0, $this->gateOverAliasUse(
+            "\$target = \$moved[\$class] ?? null;\n    if (\$target !== null) {\n        class_alias(\$target, \$class);\n    }",
+            "'Semitexa\\\\Core\\\\Attribute\\\\OldName' => 'Semitexa\\\\Core\\\\Attribute\\\\NewName',\n        \"Semitexa\\\\Core\\\\Attribute\\\\OldName\" => null",
+        ));
+    }
+
+    #[Test]
+    public function an_unbraced_loop_body_reaches_the_call(): void
+    {
+        self::assertSame(0, $this->gateOverAliasUse(
+            "foreach (\$moved as \$old => \$new) class_alias(\$new, \$old);",
+        ));
+    }
+
+    /**
+     * The gate's exit for a consumer of OldName, over a `static $moved` map used by $use.
+     * A refusal must name OldName: a gate that aborted for another reason exits non-zero too.
+     */
+    private function gateOverAliasUse(string $use, string $pair = "'Semitexa\\\\Core\\\\Attribute\\\\OldName' => 'Semitexa\\\\Core\\\\Attribute\\\\NewName'"): int
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            declaresClasses: false,
+            aliasFile: "<?php\n\nspl_autoload_register(static function (string \$class): void {\n    static \$moved = [\n        {$pair},\n    ];\n    {$use}\n});\n",
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+        $gate = $this->gate();
+        self::assertIsInt($gate['exit'], $gate['output']);
+
+        if ($gate['exit'] !== 0) {
+            self::assertStringContainsString('OldName', $gate['output'], 'the gate refused for another reason than the missing name');
+        }
+
+        return $gate['exit'];
+    }
+
+    #[Test]
+    public function a_commented_out_pair_is_not_a_kept_name(): void
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            aliasFile: <<<'PHP'
+                <?php
+
+                spl_autoload_register(static function (string $class): void {
+                    static $moved = [
+                        'Semitexa\\Core\\Attribute\\OldName' => 'Semitexa\\Core\\Attribute\\NewName',
+                        // 'Semitexa\\Core\\Attribute\\Removed' => 'Semitexa\\Core\\Attribute\\NewName',
+                        /* 'Semitexa\\Core\\Attribute\\Dropped' => 'Semitexa\\Core\\Attribute\\NewName', */
+                    ];
+                    if (isset($moved[$class])) {
+                        class_alias($moved[$class], $class);
+                    }
+                });
+
+                PHP,
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\Removed');
+
+        $gate = $this->gate();
+        self::assertSame(1, $gate['exit'], $gate['output']);
+        self::assertStringContainsString('Semitexa\\Core\\Attribute\\Removed', $gate['output']);
+    }
+
+    #[Test]
+    public function a_call_written_with_a_space_before_its_arguments_is_read(): void
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            declaresClasses: false,
+            aliasFile: str_replace('class_alias(', 'class_alias (', self::ALIAS_MAP),
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+
+        $gate = $this->gate();
+        self::assertSame(0, $gate['exit'], $gate['output']);
+    }
+
+    #[Test]
+    public function a_declaration_scan_that_fails_stops_the_gate(): void
+    {
+        $this->aliasingProvider('2026.12.11.0646');
+        $dir = $this->root . '/packages/semitexa-core';
+        $q = escapeshellarg($dir);
+        // Drop the blob of the one declared class from the object store, so
+        // `git grep <tag>` dies (exit 128) instead of reporting "no match".
+        $blob = trim((string) shell_exec("git -C {$q} -c safe.directory={$q} rev-parse '2026.12.11.0646:src/Attribute/NewName.php'"));
+        self::assertMatchesRegularExpression('/^[0-9a-f]{40}$/', $blob);
+        unlink($dir . '/.git/objects/' . substr($blob, 0, 2) . '/' . substr($blob, 2));
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+
+        $gate = $this->gate();
+        self::assertNotSame(0, $gate['exit'], $gate['output']);
+        self::assertStringContainsString('Could not scan the class declarations', $gate['output']);
+    }
+
+    #[Test]
+    public function an_autoloaded_file_that_cannot_be_read_stops_the_gate(): void
+    {
+        $this->aliasingProvider('2026.12.11.0646', aliasFile: null);
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+
+        $gate = $this->gate();
+        self::assertNotSame(0, $gate['exit'], $gate['output']);
+        self::assertStringContainsString('Could not read bootstrap/aliases.php', $gate['output']);
+    }
+
     #[Test]
     public function a_method_call_on_a_value_is_not_the_global_function(): void
     {

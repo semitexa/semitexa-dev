@@ -949,16 +949,31 @@ function declaredClasses(string $dir, ?string $tag, array $psr4): array
     }
 
     $command = sprintf(
-        'git -C %s grep -nE %s %s--%s 2>/dev/null',
+        'git -C %s grep -nE %s %s--%s',
         escapeshellarg($dir),
         escapeshellarg('^ *(namespace |(final |abstract |readonly |final readonly )*(class|interface|trait|enum) )'),
         $tag === null ? '' : escapeshellarg($tag) . ' ',
         $paths === [] ? '' : ' ' . implode(' ', $paths),
     );
 
-    exec($command, $lines, $code);
+    [$code, $lines, $stderr] = runCapturingStderr($command);
+    if ($code === 1 && trim($stderr) === '') {
+        // `git grep` exits 1 for "no match": no declaration under the PSR-4
+        // roots. Names kept by an alias map are still declared (a
+        // compatibility package with only a placeholder).
+        return aliasedClasses($dir, $tag);
+    }
     if ($code !== 0) {
-        return [];
+        // Anything else (128: a bad revision, an unreadable tree) means the
+        // declarations were never read; reading that as "none" would let an
+        // alias-only import pass unchecked.
+        abortGate(sprintf(
+            "Could not scan the class declarations of %s%s (git grep exit %d).\n%s",
+            $dir,
+            $tag === null ? '' : ' at ' . $tag,
+            $code,
+            trim($stderr),
+        ));
     }
 
     $declared = [];
@@ -997,7 +1012,407 @@ function declaredClasses(string $dir, ?string $tag, array $psr4): array
         $declared[$namespace === '' ? $m[1] : $namespace . '\\' . $m[1]] = true;
     }
 
-    return $declared;
+    return $declared + aliasedClasses($dir, $tag);
+}
+
+/**
+ * Old names a package keeps resolving through an alias map in a file its
+ * composer.json autoloads (`'Old\\Name' => 'New\\Name'` in a file that calls
+ * class_alias()): semitexa/llm kept the agent layer's names for a release after
+ * it moved to semitexa/assistant. Without this, a consumer that floors llm at
+ * that release and still uses an old name (assistant's own test of the old
+ * attribute name) failed the gate: the class has no file, it is declared by the
+ * alias (11.12, preflight of the release after 2026.12.11.0646).
+ *
+ * Only a pair of class names counts, and only inside an array literal that the
+ * alias registration reads: assigned to a variable that is subscripted or
+ * iterated in the same function scope as a class_alias() call. A configuration
+ * key (`'Some\\Name' => true`), or a class-string entry of an unrelated array
+ * in the same file, is not a declaration. A listed file that cannot be read
+ * stops the gate: reading it as empty would report every kept name as missing
+ * without saying why.
+ *
+ * @return array<string, true>
+ */
+function aliasedClasses(string $dir, ?string $tag): array
+{
+    $files = [];
+    $manifest = json_decode((string) readAtRevision($dir, $tag, 'composer.json'), true);
+    $autoload = is_array($manifest) && is_array($manifest['autoload'] ?? null) ? $manifest['autoload'] : [];
+    foreach (is_array($autoload['files'] ?? null) ? $autoload['files'] : [] as $file) {
+        if (is_string($file)) {
+            $files[] = $file;
+        }
+    }
+
+    $aliased = [];
+    foreach ($files as $file) {
+        $source = readAtRevision($dir, $tag, $file);
+        if ($source === null) {
+            abortGate(sprintf(
+                "Could not read %s in %s%s, which its composer.json autoloads.\n"
+                . 'The names its alias map keeps were not checked.',
+                $file,
+                $dir,
+                $tag === null ? '' : ' at ' . $tag,
+            ));
+        }
+        // A cheap prefilter only; aliasMapLiterals() finds the real call, also
+        // written `class_alias (`.
+        if (stripos($source, 'class_alias') === false) {
+            continue;
+        }
+        foreach (aliasMapLiterals($source) as $literal) {
+            preg_match_all("/'([A-Za-z_][A-Za-z0-9_]*(?:\\\\{1,2}[A-Za-z_][A-Za-z0-9_]*)+)'\\s*=>\\s*'[A-Za-z_][A-Za-z0-9_]*(?:\\\\{1,2}[A-Za-z_][A-Za-z0-9_]*)+'/", $literal, $matches);
+            // Every top-level key, whatever its value: PHP keeps the last entry of a
+            // repeated key, so a name keyed twice is credited to no one (the safe side).
+            preg_match_all("/'([A-Za-z_][A-Za-z0-9_\\\\]*)'\\s*=>/", $literal, $keys);
+            // A key written any other way ("...", X::class, a constant) could repeat one
+            // of these unseen: such a map keeps nothing.
+            if (substr_count($literal, '=>') !== count($keys[1])) {
+                continue;
+            }
+            $keyCount = array_count_values(array_map(static fn (string $k): string => str_replace('\\\\', '\\', $k), $keys[1]));
+            foreach ($matches[1] as $name) {
+                $name = str_replace('\\\\', '\\', $name);
+                if (($keyCount[$name] ?? 0) === 1) {
+                    $aliased[$name] = true;
+                }
+            }
+        }
+    }
+
+    return $aliased;
+}
+
+/**
+ * The source of every array literal an alias registration reads: `$v = [...]`
+ * (or `static $v = [...]`) whose entries reach a class_alias() argument in
+ * the same function scope (or a closure that captures `$v` with `use`):
+ * `class_alias($v[$c], $c)`, an argument assigned from `$v[...]`, or a key or
+ * value of `foreach ($v as ...)`. A map that is only read beside the call,
+ * such as configuration, declares nothing.
+ * A shape it does not follow (a constant, `array(...)`) is reported missing,
+ * loudly, never passed: the safe direction for a release gate.
+ *
+ * @return list<string>
+ */
+function aliasMapLiterals(string $source): array
+{
+    $tokens = token_get_all($source);
+    $count = count($tokens);
+    $text = static fn (int $i): string => is_array($tokens[$i]) ? $tokens[$i][1] : $tokens[$i];
+    $next = static function (int $i) use ($tokens, $count): int {
+        for ($i++; $i < $count; $i++) {
+            if (!is_array($tokens[$i]) || !in_array($tokens[$i][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+                return $i;
+            }
+        }
+
+        return $count;
+    };
+
+    // Scope of every token: the index of the `{` that opens its function body,
+    // or -1 for the file. A `function` marks the next `{` as a new scope; an
+    // arrow `fn` has no braces and reads its enclosing scope, so it is not one.
+    $scopes = [];
+    $stack = [-1];
+    $braces = [];
+    $parents = [];
+    $captures = [];
+    $pendingCaptures = [];
+    $functionPending = false;
+    for ($i = 0; $i < $count; $i++) {
+        $scopes[$i] = end($stack);
+        $t = $text($i);
+        if (is_array($tokens[$i]) && $tokens[$i][0] === T_FUNCTION) {
+            $functionPending = true;
+            $pendingCaptures = [];
+        } elseif ($functionPending && is_array($tokens[$i]) && $tokens[$i][0] === T_USE) {
+            for ($j = $i + 1; $j < $count && $text($j) !== ')'; $j++) {
+                if (is_array($tokens[$j]) && $tokens[$j][0] === T_VARIABLE) {
+                    $pendingCaptures[$tokens[$j][1]] = true;
+                }
+            }
+        } elseif ($t === '{' || (is_array($tokens[$i]) && in_array($tokens[$i][0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))) {
+            $opensScope = $functionPending && $t === '{';
+            $braces[] = $opensScope;
+            if ($opensScope) {
+                $parents[$i] = end($stack);
+                $captures[$i] = $pendingCaptures;
+                $stack[] = $i;
+                $functionPending = false;
+            }
+        } elseif ($t === '}') {
+            if (array_pop($braces) === true) {
+                array_pop($stack);
+            }
+        } elseif ($t === ';') {
+            $functionPending = false;
+        }
+    }
+
+    // What reaches a class_alias() argument, per call: a map subscripted in
+    // the argument list itself, or through a variable the arguments use that
+    // was assigned from `$map[...]` BEFORE the call, or is a key or value of a
+    // `foreach ($map as` whose body holds the call. A same-named variable of
+    // an unrelated loop or a later assignment does not link a map to it.
+    $calls = [];
+    $derived = [];
+    $literals = [];
+    // `$map[$key]` reads: map => the key variables. Only a bare variable key
+    // counts: it is what has to reach the alias argument; `$map['Old']` or
+    // `$map[$a . $b]` keeps no name.
+    $subscriptedIn = static function (int $from, int $to) use ($tokens, $next, $text): array {
+        $vars = [];
+        for ($k = $from; $k < $to; $k++) {
+            if (!is_array($tokens[$k]) || $tokens[$k][0] !== T_VARIABLE || $text($next($k)) !== '[') {
+                continue;
+            }
+            $key = $next($next($k));
+            if ($key < $to && is_array($tokens[$key]) && $tokens[$key][0] === T_VARIABLE && $text($next($key)) === ']') {
+                $vars[$tokens[$k][1]][$tokens[$key][1]] = true;
+            }
+        }
+
+        return $vars;
+    };
+    $closing = static function (int $open) use ($count, $text): int {
+        $depth = 0;
+        for ($k = $open; $k < $count; $k++) {
+            $t = $text($k);
+            if ($t === '(' || $t === '[' || $t === '{') {
+                $depth++;
+            } elseif (($t === ')' || $t === ']' || $t === '}') && --$depth === 0) {
+                return $k;
+            }
+        }
+
+        return $count;
+    };
+    for ($i = 0; $i < $count; $i++) {
+        $scope = $scopes[$i];
+        // `class_alias(` or the fully qualified `\class_alias(`; a method or
+        // a namespaced function of that name is not the builtin.
+        $isAliasCall = is_array($tokens[$i])
+            && (($tokens[$i][0] === T_STRING && strtolower($tokens[$i][1]) === 'class_alias')
+                || ($tokens[$i][0] === T_NAME_FULLY_QUALIFIED && strtolower($tokens[$i][1]) === '\\class_alias'))
+            && $text($next($i)) === '(';
+        // The token before the name, past whitespace and comments: `$r-> class_alias(`
+        // is still a method call.
+        $previous = null;
+        for ($p = $i - 1; $p >= 0; $p--) {
+            if (!(is_array($tokens[$p]) && in_array($tokens[$p][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true))) {
+                $previous = $tokens[$p];
+                break;
+            }
+        }
+        if ($isAliasCall && !(is_array($previous) && in_array($previous[0], [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION], true))) {
+            $open = $next($i);
+            $close = $closing($open);
+            $args = [];
+            $secondTokens = [];
+            $argument = 0;
+            for ($k = $open + 1, $depth = 0; $k < $close; $k++) {
+                $t = $text($k);
+                if ($t === '(' || $t === '[' || $t === '{') {
+                    $depth++;
+                } elseif ($t === ')' || $t === ']' || $t === '}') {
+                    $depth--;
+                } elseif ($t === ',' && $depth === 0) {
+                    $argument++;
+                }
+                if (is_array($tokens[$k]) && $tokens[$k][0] === T_VARIABLE) {
+                    $args[$tokens[$k][1]] = true;
+                }
+                if ($argument === 1 && !($t === ',' && $depth === 0)
+                    && !(is_array($tokens[$k]) && in_array($tokens[$k][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true))) {
+                    $secondTokens[] = $tokens[$k];
+                }
+            }
+            // The alias argument names a kept class only when it is that one
+            // variable: `$old . 'Copy'` or `strtolower($old)` registers another name.
+            $second = count($secondTokens) === 1 && is_array($secondTokens[0]) && $secondTokens[0][0] === T_VARIABLE
+                ? [$secondTokens[0][1] => true]
+                : [];
+            $calls[] = ['at' => $i, 'scope' => $scope, 'args' => $args, 'second' => $second, 'direct' => $subscriptedIn($open, $close)];
+            continue;
+        }
+        if (is_array($tokens[$i]) && $tokens[$i][0] === T_FOREACH) {
+            $open = $next($i);
+            $map = $next($open);
+            if ($text($open) !== '(' || $map >= $count || !is_array($tokens[$map]) || $tokens[$map][0] !== T_VARIABLE) {
+                continue;
+            }
+            $close = $closing($open);
+            // The body: a braced block, or the one statement up to `;`.
+            $bodyStart = $next($close);
+            $bodyEnd = $bodyStart;
+            if ($text($bodyStart) === '{') {
+                $bodyEnd = $closing($bodyStart);
+            } else {
+                while ($bodyEnd < $count && $text($bodyEnd) !== ';') {
+                    $bodyEnd++;
+                }
+            }
+            // Only the key variable carries the map's keys, the names kept; it
+            // has to reach the alias (second) argument. `as $value` alone has none.
+            for ($k = $next($map); $k < $close; $k++) {
+                if (is_array($tokens[$k]) && $tokens[$k][0] === T_VARIABLE && $text($next($k)) === '=>') {
+                    $derived[$scope][$tokens[$k][1]][] = ['map' => $tokens[$map][1], 'from' => $bodyStart, 'to' => $bodyEnd, 'key' => true];
+                }
+            }
+            continue;
+        }
+        if (!is_array($tokens[$i]) || $tokens[$i][0] !== T_VARIABLE) {
+            continue;
+        }
+        $after = $next($i);
+        if ($text($after) !== '=') {
+            continue;
+        }
+        $open = $next($after);
+        if ($text($open) !== '[') {
+            // `$t = <expression>;`: every map subscripted on the right reaches $t.
+            $end = $open;
+            for ($depth = 0; $end < $count; $end++) {
+                $t = $text($end);
+                if ($t === '(' || $t === '[' || $t === '{') {
+                    $depth++;
+                } elseif ($t === ')' || $t === ']' || $t === '}') {
+                    $depth--;
+                } elseif (($t === ';' || $t === ',') && $depth <= 0) {
+                    break;
+                }
+            }
+            foreach ($subscriptedIn($open, $end) as $map => $keys) {
+                $derived[$scope][$tokens[$i][1]][] = ['map' => $map, 'from' => $end, 'to' => $count, 'key' => false, 'keys' => $keys];
+            }
+            // Any other value replaces a map of that name: it keeps no names.
+            $literals[] = [$scope, $tokens[$i][1], '', $i];
+            continue;
+        }
+        $depth = 0;
+        $literal = '';
+        for ($j = $open; $j < $count; $j++) {
+            // A comment inside the map is not an entry: a commented-out pair
+            // would otherwise read as a name the map still keeps.
+            if (is_array($tokens[$j]) && in_array($tokens[$j][0], [T_COMMENT, T_DOC_COMMENT], true)) {
+                $literal .= ' ';
+                continue;
+            }
+            $t = $text($j);
+            $before = $depth;
+            $depth += $t === '[' ? 1 : ($t === ']' ? -1 : 0);
+            // Only the map's own entries: the pairs of a nested array (configuration
+            // under a key) are not names the alias loop registers.
+            $literal .= max($before, $depth) <= 1 ? $t : ' ';
+            if ($depth === 0) {
+                break;
+            }
+        }
+        $literals[] = [$scope, $tokens[$i][1], $literal, $i];
+    }
+
+    // Which map variables each call reads, and where the call is.
+    $feeds = [];
+    foreach ($calls as $call) {
+        $scope = $call['scope'];
+        // A map's keys count only when the key it is read by is the alias
+        // (second) argument: `class_alias($map[$class], $class)`, not
+        // `class_alias($map['Old'], 'App\\Alias')`.
+        $maps = [];
+        foreach ($call['direct'] as $map => $keys) {
+            if (array_intersect_key($keys, $call['second']) !== []) {
+                $maps[$map] = true;
+            }
+        }
+        foreach (array_keys($call['args']) as $var) {
+            foreach ($derived[$scope][$var] ?? [] as $link) {
+                if ($link['key'] && !isset($call['second'][$var])) {
+                    continue;
+                }
+                if (!$link['key'] && array_intersect_key($link['keys'], $call['second']) === []) {
+                    continue;
+                }
+                // Inclusive at the start: an unbraced loop body is the call itself.
+                if ($call['at'] >= $link['from'] && $call['at'] < $link['to']) {
+                    $maps[$link['map']] = true;
+                }
+            }
+        }
+        foreach (array_keys($maps) as $map) {
+            $feeds[] = [$scope, $map, $call['at']];
+        }
+    }
+
+    // A literal counts when it is the last value given to that variable
+    // before the call reads it: before the call in its own scope, before the
+    // closure that captures it with `use` in the parent scope. A map
+    // replaced before the loop (`$moved = [];`) keeps nothing.
+    $read = [];
+    foreach ($feeds as [$aliasScope, $var, $at]) {
+        foreach ([$aliasScope, $parents[$aliasScope] ?? null] as $scope) {
+            if ($scope === null || ($scope !== $aliasScope && !isset($captures[$aliasScope][$var]))) {
+                continue;
+            }
+            $cutoff = $scope === $aliasScope ? $at : $aliasScope;
+            $last = null;
+            foreach ($literals as $index => [$literalScope, $literalVar, , $position]) {
+                if ($literalScope === $scope && $literalVar === $var && $position < $cutoff) {
+                    $last = $index;
+                }
+            }
+            if ($last !== null) {
+                $read[$last] = $literals[$last][2];
+                break;
+            }
+        }
+    }
+
+    return array_values($read);
+}
+
+/**
+ * Run a command and keep its stderr apart from its output. Stderr goes to a
+ * temporary file, not a second pipe: reading two pipes one after the other
+ * blocks both sides once the unread one fills.
+ *
+ * @return array{int, list<string>, string} exit code, stdout lines, stderr
+ */
+function runCapturingStderr(string $command): array
+{
+    $errors = tmpfile();
+    if ($errors === false) {
+        abortGate('Could not create a temporary file for: ' . $command);
+    }
+    $process = proc_open($command, [1 => ['pipe', 'w'], 2 => $errors], $pipes);
+    if (!is_resource($process)) {
+        abortGate('Could not start: ' . $command);
+    }
+    $stdout = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $code = proc_close($process);
+    rewind($errors);
+    $stderr = (string) stream_get_contents($errors);
+    fclose($errors);
+    $lines = $stdout === '' ? [] : explode("\n", rtrim($stdout, "\n"));
+
+    return [$code, $lines, $stderr];
+}
+
+/** A file's content in the working tree, or at a tag; null when it cannot be read. */
+function readAtRevision(string $dir, ?string $tag, string $path): ?string
+{
+    if ($tag === null) {
+        $content = is_file($dir . '/' . $path) ? @file_get_contents($dir . '/' . $path) : false;
+
+        return is_string($content) ? $content : null;
+    }
+
+    exec(sprintf('git -C %s show %s 2>/dev/null', escapeshellarg($dir), escapeshellarg($tag . ':' . $path)), $lines, $code);
+
+    return $code === 0 ? implode("\n", $lines) : null;
 }
 
 /**
