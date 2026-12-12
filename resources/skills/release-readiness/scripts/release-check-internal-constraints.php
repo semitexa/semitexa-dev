@@ -949,18 +949,31 @@ function declaredClasses(string $dir, ?string $tag, array $psr4): array
     }
 
     $command = sprintf(
-        'git -C %s grep -nE %s %s--%s 2>/dev/null',
+        'git -C %s grep -nE %s %s--%s',
         escapeshellarg($dir),
         escapeshellarg('^ *(namespace |(final |abstract |readonly |final readonly )*(class|interface|trait|enum) )'),
         $tag === null ? '' : escapeshellarg($tag) . ' ',
         $paths === [] ? '' : ' ' . implode(' ', $paths),
     );
 
-    exec($command, $lines, $code);
-    if ($code !== 0) {
-        // No declaration under the PSR-4 roots: names kept by an alias map
-        // are still declared (a compatibility package with only a placeholder).
+    [$code, $lines, $stderr] = runCapturingStderr($command);
+    if ($code === 1 && trim($stderr) === '') {
+        // `git grep` exits 1 for "no match": no declaration under the PSR-4
+        // roots. Names kept by an alias map are still declared (a
+        // compatibility package with only a placeholder).
         return aliasedClasses($dir, $tag);
+    }
+    if ($code !== 0) {
+        // Anything else (128: a bad revision, an unreadable tree) means the
+        // declarations were never read; reading that as "none" would let an
+        // alias-only import pass unchecked.
+        abortGate(sprintf(
+            "Could not scan the class declarations of %s%s (git grep exit %d).\n%s",
+            $dir,
+            $tag === null ? '' : ' at ' . $tag,
+            $code,
+            trim($stderr),
+        ));
     }
 
     $declared = [];
@@ -1011,10 +1024,13 @@ function declaredClasses(string $dir, ?string $tag, array $psr4): array
  * attribute name) failed the gate: the class has no file, it is declared by the
  * alias (11.12, preflight of the release after 2026.12.11.0646).
  *
- * Only a pair of class names counts, and only in a file that registers aliases,
- * so a configuration key (`'Some\\Name' => true`) is not a declaration. A
- * listed file that cannot be read stops the gate: reading it as empty would
- * report every kept name as missing without saying why.
+ * Only a pair of class names counts, and only inside an array literal that the
+ * alias registration reads: assigned to a variable that is subscripted or
+ * iterated in the same function scope as a class_alias() call. A configuration
+ * key (`'Some\\Name' => true`), or a class-string entry of an unrelated array
+ * in the same file, is not a declaration. A listed file that cannot be read
+ * stops the gate: reading it as empty would report every kept name as missing
+ * without saying why.
  *
  * @return array<string, true>
  */
@@ -1044,13 +1060,169 @@ function aliasedClasses(string $dir, ?string $tag): array
         if (!str_contains($source, 'class_alias(')) {
             continue;
         }
-        preg_match_all("/'([A-Za-z_][A-Za-z0-9_]*(?:\\\\\\\\[A-Za-z_][A-Za-z0-9_]*)+)'\\s*=>\\s*'[A-Za-z_][A-Za-z0-9_]*(?:\\\\\\\\[A-Za-z_][A-Za-z0-9_]*)+'/", $source, $matches);
-        foreach ($matches[1] as $name) {
-            $aliased[str_replace('\\\\', '\\', $name)] = true;
+        foreach (aliasMapLiterals($source) as $literal) {
+            preg_match_all("/'([A-Za-z_][A-Za-z0-9_]*(?:\\\\\\\\[A-Za-z_][A-Za-z0-9_]*)+)'\\s*=>\\s*'[A-Za-z_][A-Za-z0-9_]*(?:\\\\\\\\[A-Za-z_][A-Za-z0-9_]*)+'/", $literal, $matches);
+            foreach ($matches[1] as $name) {
+                $aliased[str_replace('\\\\', '\\', $name)] = true;
+            }
         }
     }
 
     return $aliased;
+}
+
+/**
+ * The source of every array literal an alias registration reads: `$v = [...]`
+ * (or `static $v = [...]`) whose `$v` is subscripted (`$v[`) or iterated
+ * (`foreach ($v as`) in the same function scope as a class_alias() call, or
+ * in a closure that captures it with `use ($v)` from the literal's scope.
+ * A shape it does not follow (a constant, `array(...)`) is reported missing,
+ * loudly, never passed: the safe direction for a release gate.
+ *
+ * @return list<string>
+ */
+function aliasMapLiterals(string $source): array
+{
+    $tokens = token_get_all($source);
+    $count = count($tokens);
+    $text = static fn (int $i): string => is_array($tokens[$i]) ? $tokens[$i][1] : $tokens[$i];
+    $next = static function (int $i) use ($tokens, $count): int {
+        for ($i++; $i < $count; $i++) {
+            if (!is_array($tokens[$i]) || !in_array($tokens[$i][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+                return $i;
+            }
+        }
+
+        return $count;
+    };
+
+    // Scope of every token: the index of the `{` that opens its function body,
+    // or -1 for the file. A `function` marks the next `{` as a new scope; an
+    // arrow `fn` has no braces and reads its enclosing scope, so it is not one.
+    $scopes = [];
+    $stack = [-1];
+    $braces = [];
+    $parents = [];
+    $captures = [];
+    $pendingCaptures = [];
+    $functionPending = false;
+    for ($i = 0; $i < $count; $i++) {
+        $scopes[$i] = end($stack);
+        $t = $text($i);
+        if (is_array($tokens[$i]) && $tokens[$i][0] === T_FUNCTION) {
+            $functionPending = true;
+            $pendingCaptures = [];
+        } elseif ($functionPending && is_array($tokens[$i]) && $tokens[$i][0] === T_USE) {
+            for ($j = $i + 1; $j < $count && $text($j) !== ')'; $j++) {
+                if (is_array($tokens[$j]) && $tokens[$j][0] === T_VARIABLE) {
+                    $pendingCaptures[$tokens[$j][1]] = true;
+                }
+            }
+        } elseif ($t === '{' || (is_array($tokens[$i]) && in_array($tokens[$i][0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))) {
+            $opensScope = $functionPending && $t === '{';
+            $braces[] = $opensScope;
+            if ($opensScope) {
+                $parents[$i] = end($stack);
+                $captures[$i] = $pendingCaptures;
+                $stack[] = $i;
+                $functionPending = false;
+            }
+        } elseif ($t === '}') {
+            if (array_pop($braces) === true) {
+                array_pop($stack);
+            }
+        } elseif ($t === ';') {
+            $functionPending = false;
+        }
+    }
+
+    $aliasScopes = [];
+    $reads = [];
+    $literals = [];
+    for ($i = 0; $i < $count; $i++) {
+        if (is_array($tokens[$i]) && $tokens[$i][0] === T_STRING && strtolower($tokens[$i][1]) === 'class_alias'
+            && $text($next($i)) === '(') {
+            $aliasScopes[$scopes[$i]] = true;
+            continue;
+        }
+        if (is_array($tokens[$i]) && $tokens[$i][0] === T_FOREACH) {
+            $open = $next($i);
+            $var = $next($open);
+            if ($text($open) === '(' && $var < $count && is_array($tokens[$var]) && $tokens[$var][0] === T_VARIABLE) {
+                $reads[$scopes[$i]][$tokens[$var][1]] = true;
+            }
+            continue;
+        }
+        if (!is_array($tokens[$i]) || $tokens[$i][0] !== T_VARIABLE) {
+            continue;
+        }
+        $after = $next($i);
+        if ($text($after) === '[') {
+            $reads[$scopes[$i]][$tokens[$i][1]] = true;
+            continue;
+        }
+        if ($text($after) !== '=') {
+            continue;
+        }
+        $open = $next($after);
+        if ($text($open) !== '[') {
+            continue;
+        }
+        $depth = 0;
+        $literal = '';
+        for ($j = $open; $j < $count; $j++) {
+            $t = $text($j);
+            $literal .= $t;
+            if ($t === '[') {
+                $depth++;
+            } elseif ($t === ']' && --$depth === 0) {
+                break;
+            }
+        }
+        $literals[] = [$scopes[$i], $tokens[$i][1], $literal];
+    }
+
+    $read = [];
+    foreach ($literals as [$scope, $var, $literal]) {
+        foreach (array_keys($aliasScopes) as $aliasScope) {
+            $reachable = $aliasScope === $scope
+                || (($parents[$aliasScope] ?? null) === $scope && isset($captures[$aliasScope][$var]));
+            if ($reachable && isset($reads[$aliasScope][$var])) {
+                $read[] = $literal;
+                break;
+            }
+        }
+    }
+
+    return $read;
+}
+
+/**
+ * Run a command and keep its stderr apart from its output. Stderr goes to a
+ * temporary file, not a second pipe: reading two pipes one after the other
+ * blocks both sides once the unread one fills.
+ *
+ * @return array{int, list<string>, string} exit code, stdout lines, stderr
+ */
+function runCapturingStderr(string $command): array
+{
+    $errors = tmpfile();
+    if ($errors === false) {
+        abortGate('Could not create a temporary file for: ' . $command);
+    }
+    $process = proc_open($command, [1 => ['pipe', 'w'], 2 => $errors], $pipes);
+    if (!is_resource($process)) {
+        abortGate('Could not start: ' . $command);
+    }
+    $stdout = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $code = proc_close($process);
+    rewind($errors);
+    $stderr = (string) stream_get_contents($errors);
+    fclose($errors);
+    $lines = $stdout === '' ? [] : explode("\n", rtrim($stdout, "\n"));
+
+    return [$code, $lines, $stderr];
 }
 
 /** A file's content in the working tree, or at a tag; null when it cannot be read. */

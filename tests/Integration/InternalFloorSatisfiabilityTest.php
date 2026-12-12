@@ -459,6 +459,81 @@ final class InternalFloorSatisfiabilityTest extends TestCase
     }
 
     #[Test]
+    public function a_class_string_value_beside_the_alias_map_is_not_a_kept_name(): void
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            aliasFile: <<<'PHP'
+                <?php
+
+                $config = [
+                    'Semitexa\\Core\\Attribute\\Configured' => 'App\\Config\\Handler',
+                ];
+
+                spl_autoload_register(static function (string $class): void {
+                    static $moved = [
+                        'Semitexa\\Core\\Attribute\\OldName' => 'Semitexa\\Core\\Attribute\\NewName',
+                    ];
+                    if (isset($moved[$class])) {
+                        class_alias($moved[$class], $class);
+                    }
+                });
+
+                PHP,
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\Configured');
+
+        $gate = $this->gate();
+        self::assertSame(1, $gate['exit'], $gate['output']);
+        self::assertStringContainsString('Semitexa\\Core\\Attribute\\Configured', $gate['output']);
+    }
+
+    #[Test]
+    public function a_map_a_closure_captures_with_use_keeps_its_names(): void
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            declaresClasses: false,
+            aliasFile: <<<'PHP'
+                <?php
+
+                $moved = [
+                    'Semitexa\\Core\\Attribute\\OldName' => 'Semitexa\\Core\\Attribute\\NewName',
+                ];
+                spl_autoload_register(static function (string $class) use ($moved): void {
+                    $keys = array_filter(array_keys($moved), fn (string $k): bool => $k === $class);
+                    if (isset($moved[$class])) {
+                        class_alias($moved[$class], $class);
+                    }
+                });
+
+                PHP,
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+
+        $gate = $this->gate();
+        self::assertSame(0, $gate['exit'], $gate['output']);
+    }
+
+    #[Test]
+    public function a_declaration_scan_that_fails_stops_the_gate(): void
+    {
+        $this->aliasingProvider('2026.12.11.0646');
+        $dir = $this->root . '/packages/semitexa-core';
+        $q = escapeshellarg($dir);
+        // Drop the blob of the one declared class from the object store, so
+        // `git grep <tag>` dies (exit 128) instead of reporting "no match".
+        $blob = trim((string) shell_exec("git -C {$q} -c safe.directory={$q} rev-parse '2026.12.11.0646:src/Attribute/NewName.php'"));
+        self::assertMatchesRegularExpression('/^[0-9a-f]{40}$/', $blob);
+        unlink($dir . '/.git/objects/' . substr($blob, 0, 2) . '/' . substr($blob, 2));
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+
+        $gate = $this->gate();
+        self::assertNotSame(0, $gate['exit'], $gate['output']);
+        self::assertStringContainsString('Could not scan the class declarations', $gate['output']);
+    }
+
+    #[Test]
     public function an_autoloaded_file_that_cannot_be_read_stops_the_gate(): void
     {
         $this->aliasingProvider('2026.12.11.0646', aliasFile: null);
