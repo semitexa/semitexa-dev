@@ -1290,10 +1290,12 @@ function aliasMapLiterals(string $source): array
                 continue;
             }
             $t = $text($j);
-            $literal .= $t;
-            if ($t === '[') {
-                $depth++;
-            } elseif ($t === ']' && --$depth === 0) {
+            $before = $depth;
+            $depth += $t === '[' ? 1 : ($t === ']' ? -1 : 0);
+            // Only the map's own entries: the pairs of a nested array (configuration
+            // under a key) are not names the alias loop registers.
+            $literal .= max($before, $depth) <= 1 ? $t : ' ';
+            if ($depth === 0) {
                 break;
             }
         }

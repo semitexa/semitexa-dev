@@ -642,6 +642,16 @@ final class InternalFloorSatisfiabilityTest extends TestCase
     }
 
     #[Test]
+    public function a_pair_nested_under_a_key_of_the_map_keeps_no_name(): void
+    {
+        // Configuration under a key: the loop registers 'metadata', never the pair inside it.
+        self::assertNotSame(0, $this->gateOverAliasUse(
+            "\$target = \$moved[\$class] ?? null;\n    if (\$target !== null) {\n        class_alias(\$target, \$class);\n    }",
+            "'metadata' => [\n            'Semitexa\\\\Core\\\\Attribute\\\\OldName' => 'Semitexa\\\\Core\\\\Attribute\\\\NewName',\n        ]",
+        ));
+    }
+
+    #[Test]
     public function an_unbraced_loop_body_reaches_the_call(): void
     {
         self::assertSame(0, $this->gateOverAliasUse(
