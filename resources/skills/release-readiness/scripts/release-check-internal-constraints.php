@@ -1148,11 +1148,18 @@ function aliasMapLiterals(string $source): array
     $calls = [];
     $derived = [];
     $literals = [];
+    // `$map[$key]` reads: map => the key variables. Only a bare variable key
+    // counts: it is what has to reach the alias argument; `$map['Old']` or
+    // `$map[$a . $b]` keeps no name.
     $subscriptedIn = static function (int $from, int $to) use ($tokens, $next, $text): array {
         $vars = [];
         for ($k = $from; $k < $to; $k++) {
-            if (is_array($tokens[$k]) && $tokens[$k][0] === T_VARIABLE && $text($next($k)) === '[') {
-                $vars[$tokens[$k][1]] = true;
+            if (!is_array($tokens[$k]) || $tokens[$k][0] !== T_VARIABLE || $text($next($k)) !== '[') {
+                continue;
+            }
+            $key = $next($next($k));
+            if ($key < $to && is_array($tokens[$key]) && $tokens[$key][0] === T_VARIABLE && $text($next($key)) === ']') {
+                $vars[$tokens[$k][1]][$tokens[$key][1]] = true;
             }
         }
 
@@ -1260,8 +1267,8 @@ function aliasMapLiterals(string $source): array
                     break;
                 }
             }
-            foreach (array_keys($subscriptedIn($open, $end)) as $map) {
-                $derived[$scope][$tokens[$i][1]][] = ['map' => $map, 'from' => $end, 'to' => $count, 'key' => false];
+            foreach ($subscriptedIn($open, $end) as $map => $keys) {
+                $derived[$scope][$tokens[$i][1]][] = ['map' => $map, 'from' => $end, 'to' => $count, 'key' => false, 'keys' => $keys];
             }
             // Any other value replaces a map of that name: it keeps no names.
             $literals[] = [$scope, $tokens[$i][1], '', $i];
@@ -1291,10 +1298,21 @@ function aliasMapLiterals(string $source): array
     $feeds = [];
     foreach ($calls as $call) {
         $scope = $call['scope'];
-        $maps = $call['direct'];
+        // A map's keys count only when the key it is read by is the alias
+        // (second) argument: `class_alias($map[$class], $class)`, not
+        // `class_alias($map['Old'], 'App\\Alias')`.
+        $maps = [];
+        foreach ($call['direct'] as $map => $keys) {
+            if (array_intersect_key($keys, $call['second']) !== []) {
+                $maps[$map] = true;
+            }
+        }
         foreach (array_keys($call['args']) as $var) {
             foreach ($derived[$scope][$var] ?? [] as $link) {
                 if ($link['key'] && !isset($call['second'][$var])) {
+                    continue;
+                }
+                if (!$link['key'] && array_intersect_key($link['keys'], $call['second']) === []) {
                     continue;
                 }
                 // Inclusive at the start: an unbraced loop body is the call itself.

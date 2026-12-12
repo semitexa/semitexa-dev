@@ -601,6 +601,18 @@ final class InternalFloorSatisfiabilityTest extends TestCase
         yield 'the key in the first argument' => ["foreach (\$moved as \$old => \$new) {\n        class_alias(\$old, 'App\\\\Alias');\n    }"];
         yield 'the map emptied before the loop' => ["\$moved = [];\n    foreach (\$moved as \$old => \$new) {\n        \\class_alias(\$new, \$old);\n    }"];
         yield 'the map replaced by a call' => ["\$moved = load();\n    foreach (\$moved as \$old => \$new) class_alias(\$new, \$old);"];
+        yield 'a direct read by a literal key' => ["class_alias(\$moved['Semitexa\\\\Core\\\\Attribute\\\\OldName'], 'App\\\\Alias');"];
+        yield 'a read by a literal key, assigned first' => ["\$target = \$moved['Semitexa\\\\Core\\\\Attribute\\\\OldName'];\n    class_alias(\$target, 'App\\\\Alias');"];
+        yield 'a read by a key that is not the alias' => ["\$target = \$moved[\$class] ?? null;\n    class_alias(\$target, 'App\\\\Alias');"];
+    }
+
+    #[Test]
+    public function a_read_by_the_class_being_loaded_keeps_the_names(): void
+    {
+        // semitexa/llm's shape: the key is the class asked for, and it is the alias.
+        self::assertSame(0, $this->gateOverAliasUse(
+            "\$target = \$moved[\$class] ?? null;\n    if (\$target !== null) {\n        class_alias(\$target, \$class);\n    }",
+        ));
     }
 
     #[Test]
