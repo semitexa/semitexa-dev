@@ -31,8 +31,8 @@ final class OwnerScopeEscapeAllowlistTest extends TestCase
     {
         $root = self::projectRoot();
         $trees = self::sourceTrees($root);
-        // An empty glob (packages/ that cannot be listed) would read as clean.
-        self::assertGreaterThan(20, count($trees), 'the scan sees almost no package: packages/ could not be listed');
+        // A workspace whose packages/ is empty (or gone) would read as clean.
+        self::assertGreaterThan(20, count($trees), 'the scan sees almost no package');
         $unlisted = [];
         foreach ((new OwnerScopeEscapes())->find($trees) as $escape) {
             $path = str_replace($root . '/', '', $escape['file']);
@@ -74,9 +74,21 @@ final class OwnerScopeEscapeAllowlistTest extends TestCase
     /** @return list<string> the app and every package's sources */
     private static function sourceTrees(string $root): array
     {
+        // Listed entry by entry, not globbed: glob() drops a directory it
+        // cannot enter, and a package it drops would read as clean.
+        $packages = scandir($root . '/packages');
+        self::assertIsArray($packages, 'packages/ cannot be listed');
         $trees = [$root . '/src'];
-        foreach (glob($root . '/packages/*/src') ?: [] as $tree) {
-            $trees[] = $tree;
+        foreach ($packages as $name) {
+            $package = $root . '/packages/' . $name;
+            if ($name === '.' || $name === '..' || !is_dir($package)) {
+                continue;
+            }
+            self::assertIsArray(@scandir($package), "packages/{$name} cannot be listed");
+            if (is_dir($package . '/src')) {
+                self::assertIsArray(@scandir($package . '/src'), "packages/{$name}/src cannot be listed");
+                $trees[] = $package . '/src';
+            }
         }
 
         return $trees;
