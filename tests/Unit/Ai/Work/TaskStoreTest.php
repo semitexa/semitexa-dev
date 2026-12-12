@@ -121,12 +121,7 @@ class TaskStoreTest extends TestCase
         // run gets that container: AiCommandsDeclareOutputsTest then found no
         // ai:* command of this package.
         $logger = new CapturingLogger();
-        StaticLoggerBridge::set($logger);
-        try {
-            self::assertCount(1, $store->list());
-        } finally {
-            StaticLoggerBridge::reset();
-        }
+        self::withLogger($logger, static fn () => self::assertCount(1, $store->list()));
         self::assertCount(1, $logger->warnings, 'the record passed over is named in the log');
 
         $this->expectException(\InvalidArgumentException::class);
@@ -260,12 +255,7 @@ class TaskStoreTest extends TestCase
         file_put_contents($this->root . '/' . TaskStore::SUBDIR . '/tk-bad.json', '{ this is not json');
 
         $logger = new CapturingLogger();
-        StaticLoggerBridge::set($logger);
-        try {
-            $tasks = $store->list();
-        } finally {
-            StaticLoggerBridge::reset();
-        }
+        $tasks = self::withLogger($logger, static fn (): array => $store->list());
 
         // The listing stays resilient — the good task is still returned...
         $this->assertSame(['tk-ok'], array_map(static fn(Task $t) => $t->id, $tasks));
@@ -274,5 +264,26 @@ class TaskStoreTest extends TestCase
         [$message, $context] = $logger->warnings[0];
         $this->assertSame('Skipping unreadable task record', $message);
         $this->assertStringContainsString('tk-bad.json', (string) $context['file']);
+    }
+
+    /**
+     * Runs $work with $logger on the bridge, then puts back whatever was
+     * there before, null included: reset() would clear a logger installed
+     * earlier in the run.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    private static function withLogger(CapturingLogger $logger, callable $work): mixed
+    {
+        $slot = new \ReflectionProperty(StaticLoggerBridge::class, 'logger');
+        $before = $slot->getValue();
+        StaticLoggerBridge::set($logger);
+        try {
+            return $work();
+        } finally {
+            $slot->setValue(null, $before);
+        }
     }
 }
