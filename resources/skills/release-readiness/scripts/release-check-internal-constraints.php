@@ -1064,8 +1064,15 @@ function aliasedClasses(string $dir, ?string $tag): array
         }
         foreach (aliasMapLiterals($source) as $literal) {
             preg_match_all("/'([A-Za-z_][A-Za-z0-9_]*(?:\\\\{1,2}[A-Za-z_][A-Za-z0-9_]*)+)'\\s*=>\\s*'[A-Za-z_][A-Za-z0-9_]*(?:\\\\{1,2}[A-Za-z_][A-Za-z0-9_]*)+'/", $literal, $matches);
+            // Every top-level key, whatever its value: PHP keeps the last entry of a
+            // repeated key, so a name keyed twice is credited to no one (the safe side).
+            preg_match_all("/'([A-Za-z_][A-Za-z0-9_\\\\]*)'\\s*=>/", $literal, $keys);
+            $keyCount = array_count_values(array_map(static fn (string $k): string => str_replace('\\\\', '\\', $k), $keys[1]));
             foreach ($matches[1] as $name) {
-                $aliased[str_replace('\\\\', '\\', $name)] = true;
+                $name = str_replace('\\\\', '\\', $name);
+                if (($keyCount[$name] ?? 0) === 1) {
+                    $aliased[$name] = true;
+                }
             }
         }
     }

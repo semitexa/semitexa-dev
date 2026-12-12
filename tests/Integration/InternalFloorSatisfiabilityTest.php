@@ -652,6 +652,16 @@ final class InternalFloorSatisfiabilityTest extends TestCase
     }
 
     #[Test]
+    public function a_name_keyed_twice_keeps_nothing(): void
+    {
+        // PHP keeps the last entry of a repeated key: here null, so nothing is registered.
+        self::assertNotSame(0, $this->gateOverAliasUse(
+            "\$target = \$moved[\$class] ?? null;\n    if (\$target !== null) {\n        class_alias(\$target, \$class);\n    }",
+            "'Semitexa\\\\Core\\\\Attribute\\\\OldName' => 'Semitexa\\\\Core\\\\Attribute\\\\NewName',\n        'Semitexa\\\\Core\\\\Attribute\\\\OldName' => null",
+        ));
+    }
+
+    #[Test]
     public function an_unbraced_loop_body_reaches_the_call(): void
     {
         self::assertSame(0, $this->gateOverAliasUse(
