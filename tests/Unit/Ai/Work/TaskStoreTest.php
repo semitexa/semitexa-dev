@@ -116,7 +116,18 @@ class TaskStoreTest extends TestCase
         $store->save(new Task('tk-a', 'ep-a', 't', TaskStatus::NEW, 'r', 'low', [], null, 'tk-a', $now, $now));
         file_put_contents($store->pathFor('tk-b'), (string) json_encode(['id' => 'tk-b', 'status' => 'bogus']));
 
-        self::assertCount(1, $store->list());
+        // The skipped record is logged. With no logger set, the bridge builds the
+        // container here, inside the fixture root, and every later test of the
+        // run gets that container: AiCommandsDeclareOutputsTest then found no
+        // ai:* command of this package.
+        $logger = new CapturingLogger();
+        StaticLoggerBridge::set($logger);
+        try {
+            self::assertCount(1, $store->list());
+        } finally {
+            StaticLoggerBridge::reset();
+        }
+        self::assertCount(1, $logger->warnings, 'the record passed over is named in the log');
 
         $this->expectException(\InvalidArgumentException::class);
         $store->list(strict: true);
