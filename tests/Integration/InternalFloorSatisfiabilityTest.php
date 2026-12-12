@@ -556,6 +556,36 @@ final class InternalFloorSatisfiabilityTest extends TestCase
         ));
     }
 
+    #[Test]
+    public function an_unrelated_loop_reusing_the_calls_variable_name_is_not_kept(): void
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            aliasFile: <<<'PHP'
+                <?php
+
+                spl_autoload_register(static function (string $class): void {
+                    static $moved = [
+                        'Semitexa\\Core\\Attribute\\OldName' => 'Semitexa\\Core\\Attribute\\NewName',
+                    ];
+                    $handlers = ['Semitexa\\Core\\Attribute\\Handled' => 'App\\Handler'];
+                    foreach ($handlers as $class => $impl) {
+                        $impl;
+                    }
+                    if (isset($moved[$class])) {
+                        class_alias($moved[$class], $class);
+                    }
+                });
+
+                PHP,
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\Handled');
+
+        $gate = $this->gate();
+        self::assertSame(1, $gate['exit'], $gate['output']);
+        self::assertStringContainsString('Semitexa\\Core\\Attribute\\Handled', $gate['output']);
+    }
+
     /** The gate's exit for a consumer of OldName, over a `static $moved` map used by $use. */
     private function gateOverAliasUse(string $use): int
     {

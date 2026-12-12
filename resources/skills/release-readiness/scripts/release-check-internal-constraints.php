@@ -1140,11 +1140,12 @@ function aliasMapLiterals(string $source): array
         }
     }
 
-    // What reaches a class_alias() argument, per scope: a map subscripted in
+    // What reaches a class_alias() argument, per call: a map subscripted in
     // the argument list itself, or through a variable the arguments use that
-    // was assigned from `$map[...]` or is a key or value of `foreach ($map as`.
-    $aliasArgs = [];
-    $direct = [];
+    // was assigned from `$map[...]` BEFORE the call, or is a key or value of a
+    // `foreach ($map as` whose body holds the call. A same-named variable of
+    // an unrelated loop or a later assignment does not link a map to it.
+    $calls = [];
     $derived = [];
     $literals = [];
     $subscriptedIn = static function (int $from, int $to) use ($tokens, $next, $text): array {
@@ -1176,12 +1177,13 @@ function aliasMapLiterals(string $source): array
             && $text($next($i)) === '(') {
             $open = $next($i);
             $close = $closing($open);
+            $args = [];
             for ($k = $open; $k < $close; $k++) {
                 if (is_array($tokens[$k]) && $tokens[$k][0] === T_VARIABLE) {
-                    $aliasArgs[$scope][$tokens[$k][1]] = true;
+                    $args[$tokens[$k][1]] = true;
                 }
             }
-            $direct[$scope] = ($direct[$scope] ?? []) + $subscriptedIn($open, $close);
+            $calls[] = ['at' => $i, 'scope' => $scope, 'args' => $args, 'direct' => $subscriptedIn($open, $close)];
             continue;
         }
         if (is_array($tokens[$i]) && $tokens[$i][0] === T_FOREACH) {
@@ -1191,9 +1193,19 @@ function aliasMapLiterals(string $source): array
                 continue;
             }
             $close = $closing($open);
+            // The body: a braced block, or the one statement up to `;`.
+            $bodyStart = $next($close);
+            $bodyEnd = $bodyStart;
+            if ($text($bodyStart) === '{') {
+                $bodyEnd = $closing($bodyStart);
+            } else {
+                while ($bodyEnd < $count && $text($bodyEnd) !== ';') {
+                    $bodyEnd++;
+                }
+            }
             for ($k = $next($map); $k < $close; $k++) {
                 if (is_array($tokens[$k]) && $tokens[$k][0] === T_VARIABLE) {
-                    $derived[$scope][$tokens[$k][1]][$tokens[$map][1]] = true;
+                    $derived[$scope][$tokens[$k][1]][] = ['map' => $tokens[$map][1], 'from' => $bodyStart, 'to' => $bodyEnd];
                 }
             }
             continue;
@@ -1220,7 +1232,7 @@ function aliasMapLiterals(string $source): array
                 }
             }
             foreach (array_keys($subscriptedIn($open, $end)) as $map) {
-                $derived[$scope][$tokens[$i][1]][$map] = true;
+                $derived[$scope][$tokens[$i][1]][] = ['map' => $map, 'from' => $end, 'to' => $count];
             }
             continue;
         }
@@ -1244,10 +1256,16 @@ function aliasMapLiterals(string $source): array
         $literals[] = [$scope, $tokens[$i][1], $literal];
     }
 
-    $feeds = $direct;
-    foreach ($aliasArgs as $scope => $vars) {
-        foreach (array_keys($vars) as $var) {
-            $feeds[$scope] = ($feeds[$scope] ?? []) + ($derived[$scope][$var] ?? []);
+    $feeds = [];
+    foreach ($calls as $call) {
+        $scope = $call['scope'];
+        $feeds[$scope] = ($feeds[$scope] ?? []) + $call['direct'];
+        foreach (array_keys($call['args']) as $var) {
+            foreach ($derived[$scope][$var] ?? [] as $link) {
+                if ($call['at'] > $link['from'] && $call['at'] < $link['to']) {
+                    $feeds[$scope][$link['map']] = true;
+                }
+            }
         }
     }
 
