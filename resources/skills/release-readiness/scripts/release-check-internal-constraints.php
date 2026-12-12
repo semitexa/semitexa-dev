@@ -1057,7 +1057,9 @@ function aliasedClasses(string $dir, ?string $tag): array
                 $tag === null ? '' : ' at ' . $tag,
             ));
         }
-        if (!str_contains($source, 'class_alias(')) {
+        // A cheap prefilter only; aliasMapLiterals() finds the real call, also
+        // written `class_alias (`.
+        if (stripos($source, 'class_alias') === false) {
             continue;
         }
         foreach (aliasMapLiterals($source) as $literal) {
@@ -1171,6 +1173,12 @@ function aliasMapLiterals(string $source): array
         $depth = 0;
         $literal = '';
         for ($j = $open; $j < $count; $j++) {
+            // A comment inside the map is not an entry: a commented-out pair
+            // would otherwise read as a name the map still keeps.
+            if (is_array($tokens[$j]) && in_array($tokens[$j][0], [T_COMMENT, T_DOC_COMMENT], true)) {
+                $literal .= ' ';
+                continue;
+            }
             $t = $text($j);
             $literal .= $t;
             if ($t === '[') {

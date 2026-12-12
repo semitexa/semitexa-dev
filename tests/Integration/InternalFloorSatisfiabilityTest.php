@@ -516,6 +516,48 @@ final class InternalFloorSatisfiabilityTest extends TestCase
     }
 
     #[Test]
+    public function a_commented_out_pair_is_not_a_kept_name(): void
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            aliasFile: <<<'PHP'
+                <?php
+
+                spl_autoload_register(static function (string $class): void {
+                    static $moved = [
+                        'Semitexa\\Core\\Attribute\\OldName' => 'Semitexa\\Core\\Attribute\\NewName',
+                        // 'Semitexa\\Core\\Attribute\\Removed' => 'Semitexa\\Core\\Attribute\\NewName',
+                        /* 'Semitexa\\Core\\Attribute\\Dropped' => 'Semitexa\\Core\\Attribute\\NewName', */
+                    ];
+                    if (isset($moved[$class])) {
+                        class_alias($moved[$class], $class);
+                    }
+                });
+
+                PHP,
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\Removed');
+
+        $gate = $this->gate();
+        self::assertSame(1, $gate['exit'], $gate['output']);
+        self::assertStringContainsString('Semitexa\\Core\\Attribute\\Removed', $gate['output']);
+    }
+
+    #[Test]
+    public function a_call_written_with_a_space_before_its_arguments_is_read(): void
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            declaresClasses: false,
+            aliasFile: str_replace('class_alias(', 'class_alias (', self::ALIAS_MAP),
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+
+        $gate = $this->gate();
+        self::assertSame(0, $gate['exit'], $gate['output']);
+    }
+
+    #[Test]
     public function a_declaration_scan_that_fails_stops_the_gate(): void
     {
         $this->aliasingProvider('2026.12.11.0646');
