@@ -1067,6 +1067,11 @@ function aliasedClasses(string $dir, ?string $tag): array
             // Every top-level key, whatever its value: PHP keeps the last entry of a
             // repeated key, so a name keyed twice is credited to no one (the safe side).
             preg_match_all("/'([A-Za-z_][A-Za-z0-9_\\\\]*)'\\s*=>/", $literal, $keys);
+            // A key written any other way ("...", X::class, a constant) could repeat one
+            // of these unseen: such a map keeps nothing.
+            if (substr_count($literal, '=>') !== count($keys[1])) {
+                continue;
+            }
             $keyCount = array_count_values(array_map(static fn (string $k): string => str_replace('\\\\', '\\', $k), $keys[1]));
             foreach ($matches[1] as $name) {
                 $name = str_replace('\\\\', '\\', $name);

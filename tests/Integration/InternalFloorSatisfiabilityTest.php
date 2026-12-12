@@ -662,6 +662,16 @@ final class InternalFloorSatisfiabilityTest extends TestCase
     }
 
     #[Test]
+    public function a_key_not_written_in_single_quotes_keeps_nothing(): void
+    {
+        // A double-quoted repeat is the same PHP key: the map cannot be read safely.
+        self::assertNotSame(0, $this->gateOverAliasUse(
+            "\$target = \$moved[\$class] ?? null;\n    if (\$target !== null) {\n        class_alias(\$target, \$class);\n    }",
+            "'Semitexa\\\\Core\\\\Attribute\\\\OldName' => 'Semitexa\\\\Core\\\\Attribute\\\\NewName',\n        \"Semitexa\\\\Core\\\\Attribute\\\\OldName\" => null",
+        ));
+    }
+
+    #[Test]
     public function an_unbraced_loop_body_reaches_the_call(): void
     {
         self::assertSame(0, $this->gateOverAliasUse(
