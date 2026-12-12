@@ -38,7 +38,7 @@
     "extra": {
         "semitexa": {
             "floors": {
-                "semitexa/orm": "2026.12.09.0946",
+                "semitexa/orm": "next",
                 "semitexa/ssr": "2026.09.27.0404",
                 "semitexa/project-graph": "2026.11.19.0527",
                 "semitexa/platform-ui": "2026.10.19.0811",
