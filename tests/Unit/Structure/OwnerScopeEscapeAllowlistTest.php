@@ -84,8 +84,11 @@ final class OwnerScopeEscapeAllowlistTest extends TestCase
             if ($name === '.' || $name === '..' || !is_dir($package)) {
                 continue;
             }
-            self::assertIsArray(@scandir($package), "packages/{$name} cannot be listed");
-            if (is_dir($package . '/src')) {
+            $entries = @scandir($package);
+            self::assertIsArray($entries, "packages/{$name} cannot be listed");
+            // From the listing, not is_dir(): a package directory that can be
+            // listed but not entered hides its src/ from is_dir().
+            if (in_array('src', $entries, true)) {
                 self::assertIsArray(@scandir($package . '/src'), "packages/{$name}/src cannot be listed");
                 $trees[] = $package . '/src';
             }
