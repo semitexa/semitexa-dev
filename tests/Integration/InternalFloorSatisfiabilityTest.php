@@ -594,6 +594,22 @@ final class InternalFloorSatisfiabilityTest extends TestCase
         ));
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function usesThatKeepNoNames(): iterable
+    {
+        yield 'a loop over the values' => ["foreach (\$moved as \$target) {\n        \\class_alias(\$target, 'App\\\\Alias');\n    }"];
+        yield 'the key in the first argument' => ["foreach (\$moved as \$old => \$new) {\n        class_alias(\$old, 'App\\\\Alias');\n    }"];
+        yield 'the map emptied before the loop' => ["\$moved = [];\n    foreach (\$moved as \$old => \$new) {\n        \\class_alias(\$new, \$old);\n    }"];
+        yield 'the map replaced by a call' => ["\$moved = load();\n    foreach (\$moved as \$old => \$new) class_alias(\$new, \$old);"];
+    }
+
+    #[Test]
+    #[DataProvider('usesThatKeepNoNames')]
+    public function a_map_whose_keys_do_not_reach_the_alias_keeps_no_names(string $use): void
+    {
+        self::assertNotSame(0, $this->gateOverAliasUse($use));
+    }
+
     #[Test]
     public function a_method_named_class_alias_is_not_the_builtin(): void
     {

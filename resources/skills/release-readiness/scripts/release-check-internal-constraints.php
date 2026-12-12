@@ -1192,12 +1192,25 @@ function aliasMapLiterals(string $source): array
             $open = $next($i);
             $close = $closing($open);
             $args = [];
-            for ($k = $open; $k < $close; $k++) {
+            $second = [];
+            $argument = 0;
+            for ($k = $open + 1, $depth = 0; $k < $close; $k++) {
+                $t = $text($k);
+                if ($t === '(' || $t === '[' || $t === '{') {
+                    $depth++;
+                } elseif ($t === ')' || $t === ']' || $t === '}') {
+                    $depth--;
+                } elseif ($t === ',' && $depth === 0) {
+                    $argument++;
+                }
                 if (is_array($tokens[$k]) && $tokens[$k][0] === T_VARIABLE) {
                     $args[$tokens[$k][1]] = true;
+                    if ($argument === 1) {
+                        $second[$tokens[$k][1]] = true;
+                    }
                 }
             }
-            $calls[] = ['at' => $i, 'scope' => $scope, 'args' => $args, 'direct' => $subscriptedIn($open, $close)];
+            $calls[] = ['at' => $i, 'scope' => $scope, 'args' => $args, 'second' => $second, 'direct' => $subscriptedIn($open, $close)];
             continue;
         }
         if (is_array($tokens[$i]) && $tokens[$i][0] === T_FOREACH) {
@@ -1217,9 +1230,11 @@ function aliasMapLiterals(string $source): array
                     $bodyEnd++;
                 }
             }
+            // Only the key variable carries the map's keys, the names kept; it
+            // has to reach the alias (second) argument. `as $value` alone has none.
             for ($k = $next($map); $k < $close; $k++) {
-                if (is_array($tokens[$k]) && $tokens[$k][0] === T_VARIABLE) {
-                    $derived[$scope][$tokens[$k][1]][] = ['map' => $tokens[$map][1], 'from' => $bodyStart, 'to' => $bodyEnd];
+                if (is_array($tokens[$k]) && $tokens[$k][0] === T_VARIABLE && $text($next($k)) === '=>') {
+                    $derived[$scope][$tokens[$k][1]][] = ['map' => $tokens[$map][1], 'from' => $bodyStart, 'to' => $bodyEnd, 'key' => true];
                 }
             }
             continue;
@@ -1246,8 +1261,10 @@ function aliasMapLiterals(string $source): array
                 }
             }
             foreach (array_keys($subscriptedIn($open, $end)) as $map) {
-                $derived[$scope][$tokens[$i][1]][] = ['map' => $map, 'from' => $end, 'to' => $count];
+                $derived[$scope][$tokens[$i][1]][] = ['map' => $map, 'from' => $end, 'to' => $count, 'key' => false];
             }
+            // Any other value replaces a map of that name: it keeps no names.
+            $literals[] = [$scope, $tokens[$i][1], '', $i];
             continue;
         }
         $depth = 0;
@@ -1267,36 +1284,55 @@ function aliasMapLiterals(string $source): array
                 break;
             }
         }
-        $literals[] = [$scope, $tokens[$i][1], $literal];
+        $literals[] = [$scope, $tokens[$i][1], $literal, $i];
     }
 
+    // Which map variables each call reads, and where the call is.
     $feeds = [];
     foreach ($calls as $call) {
         $scope = $call['scope'];
-        $feeds[$scope] = ($feeds[$scope] ?? []) + $call['direct'];
+        $maps = $call['direct'];
         foreach (array_keys($call['args']) as $var) {
             foreach ($derived[$scope][$var] ?? [] as $link) {
+                if ($link['key'] && !isset($call['second'][$var])) {
+                    continue;
+                }
                 // Inclusive at the start: an unbraced loop body is the call itself.
                 if ($call['at'] >= $link['from'] && $call['at'] < $link['to']) {
-                    $feeds[$scope][$link['map']] = true;
+                    $maps[$link['map']] = true;
                 }
             }
         }
+        foreach (array_keys($maps) as $map) {
+            $feeds[] = [$scope, $map, $call['at']];
+        }
     }
 
+    // A literal counts when it is the last value given to that variable
+    // before the call reads it: before the call in its own scope, before the
+    // closure that captures it with `use` in the parent scope. A map
+    // replaced before the loop (`$moved = [];`) keeps nothing.
     $read = [];
-    foreach ($literals as [$scope, $var, $literal]) {
-        foreach ($feeds as $aliasScope => $maps) {
-            $reachable = $aliasScope === $scope
-                || (($parents[$aliasScope] ?? null) === $scope && isset($captures[$aliasScope][$var]));
-            if ($reachable && isset($maps[$var])) {
-                $read[] = $literal;
+    foreach ($feeds as [$aliasScope, $var, $at]) {
+        foreach ([$aliasScope, $parents[$aliasScope] ?? null] as $scope) {
+            if ($scope === null || ($scope !== $aliasScope && !isset($captures[$aliasScope][$var]))) {
+                continue;
+            }
+            $cutoff = $scope === $aliasScope ? $at : $aliasScope;
+            $last = null;
+            foreach ($literals as $index => [$literalScope, $literalVar, , $position]) {
+                if ($literalScope === $scope && $literalVar === $var && $position < $cutoff) {
+                    $last = $index;
+                }
+            }
+            if ($last !== null) {
+                $read[$last] = $literals[$last][2];
                 break;
             }
         }
     }
 
-    return $read;
+    return array_values($read);
 }
 
 /**
