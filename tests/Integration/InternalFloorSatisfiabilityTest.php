@@ -516,6 +516,62 @@ final class InternalFloorSatisfiabilityTest extends TestCase
     }
 
     #[Test]
+    public function a_map_read_beside_the_call_but_not_passed_to_it_is_not_kept(): void
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            aliasFile: <<<'PHP'
+                <?php
+
+                $config = [
+                    'Semitexa\\Core\\Attribute\\Configured' => 'App\\Config\\Handler',
+                ];
+                $handler = $config['Semitexa\\Core\\Attribute\\Configured'];
+
+                class_alias(\stdClass::class, 'App\\Alias');
+
+                PHP,
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\Configured');
+
+        $gate = $this->gate();
+        self::assertSame(1, $gate['exit'], $gate['output']);
+        self::assertStringContainsString('Semitexa\\Core\\Attribute\\Configured', $gate['output']);
+    }
+
+    #[Test]
+    public function a_variable_assigned_from_the_map_reaches_the_call(): void
+    {
+        // The shape of semitexa/llm's map.
+        self::assertSame(0, $this->gateOverAliasUse(
+            "\$target = \$moved[\$class] ?? null;\n    if (\$target !== null) {\n        class_alias(\$target, \$class);\n    }",
+        ));
+    }
+
+    #[Test]
+    public function a_foreach_over_the_map_reaches_the_call(): void
+    {
+        self::assertSame(0, $this->gateOverAliasUse(
+            "foreach (\$moved as \$old => \$new) {\n        class_alias(\$new, \$old);\n    }",
+        ));
+    }
+
+    /** The gate's exit for a consumer of OldName, over a `static $moved` map used by $use. */
+    private function gateOverAliasUse(string $use): int
+    {
+        $this->aliasingProvider(
+            '2026.12.11.0646',
+            declaresClasses: false,
+            aliasFile: "<?php\n\nspl_autoload_register(static function (string \$class): void {\n    static \$moved = [\n        'Semitexa\\\\Core\\\\Attribute\\\\OldName' => 'Semitexa\\\\Core\\\\Attribute\\\\NewName',\n    ];\n    {$use}\n});\n",
+        );
+        $this->consumer('>=2026.12.11.0646 || dev-master', 'Semitexa\\Core\\Attribute\\OldName');
+        $gate = $this->gate();
+        self::assertIsInt($gate['exit'], $gate['output']);
+
+        return $gate['exit'];
+    }
+
+    #[Test]
     public function a_commented_out_pair_is_not_a_kept_name(): void
     {
         $this->aliasingProvider(

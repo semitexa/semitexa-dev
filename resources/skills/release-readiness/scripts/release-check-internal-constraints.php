@@ -1075,9 +1075,11 @@ function aliasedClasses(string $dir, ?string $tag): array
 
 /**
  * The source of every array literal an alias registration reads: `$v = [...]`
- * (or `static $v = [...]`) whose `$v` is subscripted (`$v[`) or iterated
- * (`foreach ($v as`) in the same function scope as a class_alias() call, or
- * in a closure that captures it with `use ($v)` from the literal's scope.
+ * (or `static $v = [...]`) whose entries reach a class_alias() argument in
+ * the same function scope (or a closure that captures `$v` with `use`):
+ * `class_alias($v[$c], $c)`, an argument assigned from `$v[...]`, or a key or
+ * value of `foreach ($v as ...)`. A map that is only read beside the call,
+ * such as configuration, declares nothing.
  * A shape it does not follow (a constant, `array(...)`) is reported missing,
  * loudly, never passed: the safe direction for a release gate.
  *
@@ -1138,20 +1140,61 @@ function aliasMapLiterals(string $source): array
         }
     }
 
-    $aliasScopes = [];
-    $reads = [];
+    // What reaches a class_alias() argument, per scope: a map subscripted in
+    // the argument list itself, or through a variable the arguments use that
+    // was assigned from `$map[...]` or is a key or value of `foreach ($map as`.
+    $aliasArgs = [];
+    $direct = [];
+    $derived = [];
     $literals = [];
+    $subscriptedIn = static function (int $from, int $to) use ($tokens, $next, $text): array {
+        $vars = [];
+        for ($k = $from; $k < $to; $k++) {
+            if (is_array($tokens[$k]) && $tokens[$k][0] === T_VARIABLE && $text($next($k)) === '[') {
+                $vars[$tokens[$k][1]] = true;
+            }
+        }
+
+        return $vars;
+    };
+    $closing = static function (int $open) use ($count, $text): int {
+        $depth = 0;
+        for ($k = $open; $k < $count; $k++) {
+            $t = $text($k);
+            if ($t === '(' || $t === '[' || $t === '{') {
+                $depth++;
+            } elseif (($t === ')' || $t === ']' || $t === '}') && --$depth === 0) {
+                return $k;
+            }
+        }
+
+        return $count;
+    };
     for ($i = 0; $i < $count; $i++) {
+        $scope = $scopes[$i];
         if (is_array($tokens[$i]) && $tokens[$i][0] === T_STRING && strtolower($tokens[$i][1]) === 'class_alias'
             && $text($next($i)) === '(') {
-            $aliasScopes[$scopes[$i]] = true;
+            $open = $next($i);
+            $close = $closing($open);
+            for ($k = $open; $k < $close; $k++) {
+                if (is_array($tokens[$k]) && $tokens[$k][0] === T_VARIABLE) {
+                    $aliasArgs[$scope][$tokens[$k][1]] = true;
+                }
+            }
+            $direct[$scope] = ($direct[$scope] ?? []) + $subscriptedIn($open, $close);
             continue;
         }
         if (is_array($tokens[$i]) && $tokens[$i][0] === T_FOREACH) {
             $open = $next($i);
-            $var = $next($open);
-            if ($text($open) === '(' && $var < $count && is_array($tokens[$var]) && $tokens[$var][0] === T_VARIABLE) {
-                $reads[$scopes[$i]][$tokens[$var][1]] = true;
+            $map = $next($open);
+            if ($text($open) !== '(' || $map >= $count || !is_array($tokens[$map]) || $tokens[$map][0] !== T_VARIABLE) {
+                continue;
+            }
+            $close = $closing($open);
+            for ($k = $next($map); $k < $close; $k++) {
+                if (is_array($tokens[$k]) && $tokens[$k][0] === T_VARIABLE) {
+                    $derived[$scope][$tokens[$k][1]][$tokens[$map][1]] = true;
+                }
             }
             continue;
         }
@@ -1159,15 +1202,26 @@ function aliasMapLiterals(string $source): array
             continue;
         }
         $after = $next($i);
-        if ($text($after) === '[') {
-            $reads[$scopes[$i]][$tokens[$i][1]] = true;
-            continue;
-        }
         if ($text($after) !== '=') {
             continue;
         }
         $open = $next($after);
         if ($text($open) !== '[') {
+            // `$t = <expression>;`: every map subscripted on the right reaches $t.
+            $end = $open;
+            for ($depth = 0; $end < $count; $end++) {
+                $t = $text($end);
+                if ($t === '(' || $t === '[' || $t === '{') {
+                    $depth++;
+                } elseif ($t === ')' || $t === ']' || $t === '}') {
+                    $depth--;
+                } elseif (($t === ';' || $t === ',') && $depth <= 0) {
+                    break;
+                }
+            }
+            foreach (array_keys($subscriptedIn($open, $end)) as $map) {
+                $derived[$scope][$tokens[$i][1]][$map] = true;
+            }
             continue;
         }
         $depth = 0;
@@ -1187,15 +1241,22 @@ function aliasMapLiterals(string $source): array
                 break;
             }
         }
-        $literals[] = [$scopes[$i], $tokens[$i][1], $literal];
+        $literals[] = [$scope, $tokens[$i][1], $literal];
+    }
+
+    $feeds = $direct;
+    foreach ($aliasArgs as $scope => $vars) {
+        foreach (array_keys($vars) as $var) {
+            $feeds[$scope] = ($feeds[$scope] ?? []) + ($derived[$scope][$var] ?? []);
+        }
     }
 
     $read = [];
     foreach ($literals as [$scope, $var, $literal]) {
-        foreach (array_keys($aliasScopes) as $aliasScope) {
+        foreach ($feeds as $aliasScope => $maps) {
             $reachable = $aliasScope === $scope
                 || (($parents[$aliasScope] ?? null) === $scope && isset($captures[$aliasScope][$var]));
-            if ($reachable && isset($reads[$aliasScope][$var])) {
+            if ($reachable && isset($maps[$var])) {
                 $read[] = $literal;
                 break;
             }
