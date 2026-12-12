@@ -1173,8 +1173,14 @@ function aliasMapLiterals(string $source): array
     };
     for ($i = 0; $i < $count; $i++) {
         $scope = $scopes[$i];
-        if (is_array($tokens[$i]) && $tokens[$i][0] === T_STRING && strtolower($tokens[$i][1]) === 'class_alias'
-            && $text($next($i)) === '(') {
+        // `class_alias(` or the fully qualified `\class_alias(`; a method or
+        // a namespaced function of that name is not the builtin.
+        $isAliasCall = is_array($tokens[$i])
+            && (($tokens[$i][0] === T_STRING && strtolower($tokens[$i][1]) === 'class_alias')
+                || ($tokens[$i][0] === T_NAME_FULLY_QUALIFIED && strtolower($tokens[$i][1]) === '\\class_alias'))
+            && $text($next($i)) === '(';
+        $previous = $i > 0 ? $tokens[$i - 1] : null;
+        if ($isAliasCall && !(is_array($previous) && in_array($previous[0], [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION], true))) {
             $open = $next($i);
             $close = $closing($open);
             $args = [];
@@ -1262,7 +1268,8 @@ function aliasMapLiterals(string $source): array
         $feeds[$scope] = ($feeds[$scope] ?? []) + $call['direct'];
         foreach (array_keys($call['args']) as $var) {
             foreach ($derived[$scope][$var] ?? [] as $link) {
-                if ($call['at'] > $link['from'] && $call['at'] < $link['to']) {
+                // Inclusive at the start: an unbraced loop body is the call itself.
+                if ($call['at'] >= $link['from'] && $call['at'] < $link['to']) {
                     $feeds[$scope][$link['map']] = true;
                 }
             }

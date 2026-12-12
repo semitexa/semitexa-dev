@@ -586,6 +586,22 @@ final class InternalFloorSatisfiabilityTest extends TestCase
         self::assertStringContainsString('Semitexa\\Core\\Attribute\\Handled', $gate['output']);
     }
 
+    #[Test]
+    public function a_fully_qualified_call_is_read(): void
+    {
+        self::assertSame(0, $this->gateOverAliasUse(
+            "foreach (\$moved as \$old => \$new) {\n        \\class_alias(\$new, \$old);\n    }",
+        ));
+    }
+
+    #[Test]
+    public function an_unbraced_loop_body_reaches_the_call(): void
+    {
+        self::assertSame(0, $this->gateOverAliasUse(
+            "foreach (\$moved as \$old => \$new) class_alias(\$new, \$old);",
+        ));
+    }
+
     /** The gate's exit for a consumer of OldName, over a `static $moved` map used by $use. */
     private function gateOverAliasUse(string $use): int
     {
