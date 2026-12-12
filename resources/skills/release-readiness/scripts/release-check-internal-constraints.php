@@ -1179,7 +1179,15 @@ function aliasMapLiterals(string $source): array
             && (($tokens[$i][0] === T_STRING && strtolower($tokens[$i][1]) === 'class_alias')
                 || ($tokens[$i][0] === T_NAME_FULLY_QUALIFIED && strtolower($tokens[$i][1]) === '\\class_alias'))
             && $text($next($i)) === '(';
-        $previous = $i > 0 ? $tokens[$i - 1] : null;
+        // The token before the name, past whitespace and comments: `$r-> class_alias(`
+        // is still a method call.
+        $previous = null;
+        for ($p = $i - 1; $p >= 0; $p--) {
+            if (!(is_array($tokens[$p]) && in_array($tokens[$p][0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true))) {
+                $previous = $tokens[$p];
+                break;
+            }
+        }
         if ($isAliasCall && !(is_array($previous) && in_array($previous[0], [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION], true))) {
             $open = $next($i);
             $close = $closing($open);

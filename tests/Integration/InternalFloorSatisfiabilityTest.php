@@ -595,6 +595,14 @@ final class InternalFloorSatisfiabilityTest extends TestCase
     }
 
     #[Test]
+    public function a_method_named_class_alias_is_not_the_builtin(): void
+    {
+        self::assertNotSame(0, $this->gateOverAliasUse(
+            "foreach (\$moved as \$old => \$new) {\n        \$registrar-> class_alias(\$new, \$old);\n        \$registrar /* x */ ?->class_alias(\$new, \$old);\n        Registrar::  class_alias(\$new, \$old);\n    }",
+        ));
+    }
+
+    #[Test]
     public function an_unbraced_loop_body_reaches_the_call(): void
     {
         self::assertSame(0, $this->gateOverAliasUse(
