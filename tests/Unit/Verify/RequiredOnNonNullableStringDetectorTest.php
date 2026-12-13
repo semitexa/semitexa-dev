@@ -81,6 +81,19 @@ final class RequiredOnNonNullableStringDetectorTest extends TestCase
     }
 
     #[Test]
+    public function an_implicitly_nullable_promoted_string_is_left_alone(): void
+    {
+        // `string $name = null` is ?string to PHP: validateRequired can fail on it.
+        self::assertSame([], self::detect(['    public function __construct(public string $name = null) {}']));
+    }
+
+    #[Test]
+    public function another_objects_validate_required_is_left_alone(): void
+    {
+        self::assertSame([], self::detect(["    protected string \$name = '';"], "        \$this->rules->validateRequired(\$errors, 'name', \$this->name);"));
+    }
+
+    #[Test]
     public function a_nullable_or_union_typed_property_is_left_alone(): void
     {
         self::assertSame([], self::detect(['    protected ?string $name = null;']));

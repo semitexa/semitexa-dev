@@ -14,7 +14,7 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify\Mechanism;
  *
  * The shape, both halves in one class body:
  *
- *  1. a call `->validateRequired($errors, '<field>', $this-><prop>)`, on one
+ *  1. a call `$this->validateRequired($errors, '<field>', $this-><prop>)`, on one
  *     line or spread over several;
  *  2. `<prop>` declared in that same class as `string $<prop>`: a property or
  *     a promoted constructor parameter, after a modifier, without `?` and
@@ -96,11 +96,11 @@ final class RequiredOnNonNullableStringDetector implements MechanismDetectorInte
             }
             $class = $classes[count($classes) - 1]['id'];
 
-            // modifier, `string`, $name, and no `|` after the name
+            // modifier, `string`, $name; `string $name = null` is an implicit ?string
             if ($id === T_STRING && strtolower($token[1]) === 'string'
                 && in_array($tokens[$i - 1][0] ?? null, self::MODIFIERS, true)
                 && ($tokens[$i + 1][0] ?? null) === T_VARIABLE
-                && ($tokens[$i + 2][0] ?? null) !== '|'
+                && !(($tokens[$i + 2][0] ?? null) === '=' && strtolower($tokens[$i + 3][1] ?? '') === 'null')
             ) {
                 $strings[$class][substr($tokens[$i + 1][1], 1)] ??= $token[2];
                 continue;
@@ -135,7 +135,7 @@ final class RequiredOnNonNullableStringDetector implements MechanismDetectorInte
     }
 
     /**
-     * `->validateRequired( $var , '<field>' , $this -> <prop> [,] )` starting at $i.
+     * `$this->validateRequired( $var , '<field>' , $this -> <prop> [,] )` with `->` at $i.
      *
      * @param list<array{0: int|string, 1: string, 2: int}> $tokens
      * @return array{line: int, field: string, prop: string}|null
@@ -143,7 +143,8 @@ final class RequiredOnNonNullableStringDetector implements MechanismDetectorInte
     private static function requiredCall(array $tokens, int $i): ?array
     {
         $at = static fn (int $k): int|string|null => $tokens[$i + $k][0] ?? null;
-        if (!in_array($at(0), [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR], true)
+        if (($tokens[$i - 1][1] ?? null) !== '$this'
+            || !in_array($at(0), [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR], true)
             || $at(1) !== T_STRING || $tokens[$i + 1][1] !== 'validateRequired'
             || $at(2) !== '(' || $at(3) !== T_VARIABLE || $at(4) !== ','
             || $at(5) !== T_CONSTANT_ENCAPSED_STRING || $at(6) !== ','
@@ -156,7 +157,7 @@ final class RequiredOnNonNullableStringDetector implements MechanismDetectorInte
 
         return [
             // the receiver's line: where the call starts, even when `->` opens the next line
-            'line' => ($tokens[$i - 1] ?? $tokens[$i])[2],
+            'line' => $tokens[$i - 1][2],
             'field' => substr($tokens[$i + 5][1], 1, -1),
             'prop' => $tokens[$i + 9][1],
         ];
