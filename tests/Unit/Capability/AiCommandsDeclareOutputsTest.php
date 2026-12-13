@@ -52,6 +52,7 @@ final class AiCommandsDeclareOutputsTest extends TestCase
         'ai:verify' => [['--files' => 'composer.json', '--json' => true, self::SCRATCH => true]],
         'ai:verify:covers' => [['--json' => true]],
         'ai:verify:receipt' => [['--unread' => true, '--json' => true]],
+        'ai:verify:hook' => [['--json' => true, self::SCRATCH => true]],
         'ai:invoke' => [['--handler' => ContractProbeHandler::class, '--preview' => true, '--json' => true]],
         // Both shapes: a project with no log (the note alone), and one whose log holds an error.
         'ai:work:intake' => [['--json' => true, self::SCRATCH => true], ['--json' => true, self::SCRATCH => true, self::LOG => true]],
