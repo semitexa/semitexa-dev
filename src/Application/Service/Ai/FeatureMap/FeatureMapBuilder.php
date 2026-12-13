@@ -101,7 +101,8 @@ final class FeatureMapBuilder
         if (preg_match('/#\[([A-Z][A-Za-z0-9]*)\]/', $summary, $m) === 1) {
             return $m[1];
         }
-        $namespace = substr($declaredBy, 0, max(0, strlen($declaredBy) - strlen($short)));
+        // Without the trailing backslash: `grep Semitexa\\Cache\\` fails on it.
+        $namespace = rtrim(substr($declaredBy, 0, max(0, strlen($declaredBy) - strlen($short))), '\\');
 
         return $namespace !== '' ? $namespace : $declaredBy;
     }

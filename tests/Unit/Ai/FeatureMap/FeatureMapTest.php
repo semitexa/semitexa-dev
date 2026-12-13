@@ -53,7 +53,7 @@ final class FeatureMapTest extends TestCase
 
         self::assertStringContainsString("ssr.deferred — Renders a slot after the main page | AsSlotResource | a fetch() to a JSON route\n", $map);
         self::assertStringContainsString("api.external — An external API surface | ExternalApi | a parallel set of controllers\n", $map);
-        self::assertStringContainsString("cache.store — A tenant-aware cache | Semitexa\\Cache\\ | a hand-rolled Redis client\n", $map);
+        self::assertStringContainsString("cache.store — A tenant-aware cache | Semitexa\\Cache | a hand-rolled Redis client\n", $map);
         self::assertLessThan(strpos($map, 'api.external'), strpos($map, 'ssr.deferred'), 'mechanisms come first');
     }
 

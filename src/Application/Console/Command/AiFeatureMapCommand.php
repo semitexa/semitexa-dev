@@ -56,7 +56,15 @@ final class AiFeatureMapCommand extends BaseCommand
         $capabilities = array_values(array_filter($index['capabilities'], 'is_array'));
         $map = FeatureMapBuilder::build(
             $capabilities,
-            static fn (string $class): bool => class_exists($class) || interface_exists($class),
+            static function (string $class): bool {
+                // A declaring class whose parent is gone throws from the autoloader:
+                // that entry is not installed, not a reason to die.
+                try {
+                    return class_exists($class) || interface_exists($class);
+                } catch (\Throwable) {
+                    return false;
+                }
+            },
         );
 
         if ((bool) $input->getOption('stdout')) {
