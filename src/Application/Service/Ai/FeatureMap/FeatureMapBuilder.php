@@ -55,7 +55,7 @@ final class FeatureMapBuilder
             $lines++;
         }
         if ($omitted > 0) {
-            $text .= sprintf("\n%d more: bin/semitexa ai:ask capabilities\n", $omitted);
+            $text .= sprintf("\n%d more: bin/semitexa ai:ask mechanisms\n", $omitted);
         }
 
         return ['text' => $text, 'lines' => $lines, 'omitted' => $omitted];

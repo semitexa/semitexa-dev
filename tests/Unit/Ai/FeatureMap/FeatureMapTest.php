@@ -86,7 +86,7 @@ final class FeatureMapTest extends TestCase
         self::assertLessThanOrEqual(FeatureMapBuilder::BUDGET_BYTES, strlen($map['text']));
         self::assertGreaterThan(20, $map['lines']);
         self::assertSame(120 - $map['lines'], $map['omitted']);
-        self::assertStringContainsString(sprintf("%d more: bin/semitexa ai:ask capabilities\n", $map['omitted']), $map['text']);
+        self::assertStringContainsString(sprintf("%d more: bin/semitexa ai:ask mechanisms\n", $map['omitted']), $map['text']);
     }
 
     /** Written under var/, a second run changes nothing, and --check tells a current file from a stale or missing one. */
@@ -101,8 +101,16 @@ final class FeatureMapTest extends TestCase
         self::assertFileDoesNotExist($file);
 
         self::assertSame(Command::SUCCESS, $tester->execute(['--json' => true]));
-        self::assertStringContainsString('"result": "written"', $tester->getDisplay());
+        $envelope = json_decode($tester->getDisplay(), true);
+        self::assertIsArray($envelope);
         $written = (string) file_get_contents($file);
+        self::assertSame('semitexa-dev.feature-map/v1', $envelope['artifact'] ?? null);
+        self::assertSame(AiFeatureMapCommand::RELATIVE_PATH, $envelope['file'] ?? null);
+        self::assertSame('written', $envelope['result'] ?? null);
+        self::assertSame(strlen($written), $envelope['bytes'] ?? null);
+        self::assertSame(substr_count($written, ' — ') - substr_count(FeatureMapBuilder::HEADER, ' — '), $envelope['lines'] ?? null);
+        self::assertIsInt($envelope['omitted'] ?? null);
+        self::assertNotSame('', $envelope['message'] ?? '');
         self::assertStringStartsWith(FeatureMapBuilder::HEADER, $written);
         self::assertStringContainsString(' | AsSlotResource | ', $written, 'built from the shipped capability index');
         self::assertLessThanOrEqual(FeatureMapBuilder::BUDGET_BYTES, strlen($written));
@@ -116,6 +124,32 @@ final class FeatureMapTest extends TestCase
         self::assertSame(Command::FAILURE, $tester->execute(['--check' => true, '--json' => true]));
         self::assertStringContainsString('"result": "stale"', $tester->getDisplay());
         self::assertStringEndsWith("edited by hand\n", (string) file_get_contents($file), '--check writes nothing');
+    }
+
+    /** An index it cannot read never yields an empty map: nothing is written, and --check fails. */
+    #[Test]
+    public function an_unreadable_capability_index_is_refused_not_mapped_empty(): void
+    {
+        mkdir($this->root . '/packages/semitexa-dev/resources', 0777, true);
+        file_put_contents($this->root . '/packages/semitexa-dev/resources/capability-index.json', 'not json');
+        $file = $this->root . '/' . AiFeatureMapCommand::RELATIVE_PATH;
+        mkdir(dirname($file), 0777, true);
+        file_put_contents($file, "an earlier map\n");
+
+        $tester = new CommandTester(new AiFeatureMapCommand());
+        foreach ([[], ['--check' => true], ['--stdout' => true]] as $options) {
+            self::assertSame(Command::FAILURE, $tester->execute($options + ['--json' => true]), (string) json_encode($options));
+            self::assertStringContainsString('"result": "refused"', $tester->getDisplay());
+        }
+        self::assertSame("an earlier map\n", file_get_contents($file));
+    }
+
+    #[Test]
+    public function check_with_stdout_is_refused(): void
+    {
+        $tester = new CommandTester(new AiFeatureMapCommand());
+        self::assertSame(Command::INVALID, $tester->execute(['--check' => true, '--stdout' => true]));
+        self::assertFileDoesNotExist($this->root . '/' . AiFeatureMapCommand::RELATIVE_PATH);
     }
 
     /** @return array<string, mixed> */

@@ -41,10 +41,19 @@ final class AiFeatureMapCommand extends BaseCommand
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
+        $empty = ['text' => '', 'lines' => 0, 'omitted' => 0];
+        if ((bool) $input->getOption('check') && (bool) $input->getOption('stdout')) {
+            return $this->report($input, $output, 'refused', $empty, '--check and --stdout do not go together: --check compares the file on disk and prints no map.', self::INVALID);
+        }
         $root = $this->getProjectRoot();
         $index = CapabilityIndex::read(CapabilityIndex::path($root));
+        // An index it cannot read is no reason to write an empty map, or to call
+        // the one on disk fresh against it.
+        if (!is_array($index['capabilities'] ?? null) || $index['capabilities'] === []) {
+            return $this->report($input, $output, 'refused', $empty, sprintf('The capability index (%s) is missing or unreadable; nothing written.', CapabilityIndex::RELATIVE_PATH), self::FAILURE);
+        }
         /** @var list<array<string, mixed>> $capabilities */
-        $capabilities = array_values(array_filter((array) ($index['capabilities'] ?? []), 'is_array'));
+        $capabilities = array_values(array_filter($index['capabilities'], 'is_array'));
         $map = FeatureMapBuilder::build(
             $capabilities,
             static fn (string $class): bool => class_exists($class) || interface_exists($class),
