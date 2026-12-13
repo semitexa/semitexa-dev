@@ -63,6 +63,88 @@ final class RequiredOnNonNullableStringDetectorTest extends TestCase
     }
 
     #[Test]
+    public function a_call_spread_over_lines_is_reported_at_its_first_line(): void
+    {
+        $findings = (new RequiredOnNonNullableStringDetector())->detect('Payload.php', [
+            '<?php',
+            'final class SignUpPayload',
+            '{',
+            "    protected string \$name = '';",
+            '    public function validate(array $errors): array',
+            '    {',
+            '        $this->validateRequired(',
+            '            $errors,',
+            "            'name',",
+            '            $this->name,',
+            '        );',
+            '        return $errors;',
+            '    }',
+            '}',
+        ]);
+
+        // A trailing comma after the last argument is the same call.
+        self::assertCount(1, $findings);
+        self::assertSame(7, $findings[0]->line);
+
+        $findings = (new RequiredOnNonNullableStringDetector())->detect('Payload.php', [
+            '<?php',
+            'final class SignUpPayload',
+            '{',
+            "    protected string \$name = '';",
+            '    public function validate(array $errors): array',
+            '    {',
+            '        $this->validateRequired(',
+            "            \$errors, 'name',",
+            '            $this->name',
+            '        );',
+            '        return $errors;',
+            '    }',
+            '}',
+        ]);
+        self::assertCount(1, $findings);
+        self::assertSame(7, $findings[0]->line);
+    }
+
+    #[Test]
+    public function a_call_or_a_declaration_in_a_comment_or_a_string_is_no_match(): void
+    {
+        self::assertSame([], self::detect(["    protected string \$name = '';"], "        // \$this->validateRequired(\$errors, 'name', \$this->name);"));
+        self::assertSame([], self::detect(["    protected ?string \$name = null; // was: protected string \$name"]));
+        self::assertSame([], self::detect(["    protected string \$name = '';"], "        \$doc = '\$this->validateRequired(\$errors, \"name\", \$this->name)';"));
+    }
+
+    #[Test]
+    public function a_property_belongs_to_the_class_that_declares_it(): void
+    {
+        /** @param list<string> $lines */
+        $detect = static fn (array $lines): array => (new RequiredOnNonNullableStringDetector())->detect('Two.php', $lines);
+        $body = [
+            '    public function validate(array $errors): array',
+            '    {',
+            "        \$this->validateRequired(\$errors, 'name', \$this->name);",
+            '        return $errors;',
+            '    }',
+        ];
+
+        $findings = $detect([
+            '<?php',
+            'final class A',
+            '{',
+            "    public string \$name = '';",
+            ...$body,
+            '}',
+            'final class B',
+            '{',
+            '    public ?string $name = null;',
+            ...$body,
+            '}',
+        ]);
+
+        self::assertCount(1, $findings, "only A's call is reported");
+        self::assertSame(7, $findings[0]->line);
+    }
+
+    #[Test]
     public function a_property_the_file_does_not_declare_or_another_argument_is_left_alone(): void
     {
         self::assertSame([], self::detect(['    protected ?string $title = null;']));

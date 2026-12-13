@@ -12,19 +12,24 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify\Mechanism;
  * What a text field that must be filled wants is validateNotBlank(), which
  * refuses '', whitespace and Unicode spaces.
  *
- * The shape, both halves in one file:
+ * The shape, both halves in one class body:
  *
- *  1. a call `validateRequired($errors, '<field>', $this-><prop>)`;
- *  2. `<prop>` declared in the same file as `string $<prop>`: a property or
- *     a promoted constructor parameter, without `?` and without a union.
+ *  1. a call `->validateRequired($errors, '<field>', $this-><prop>)`, on one
+ *     line or spread over several;
+ *  2. `<prop>` declared in that same class as `string $<prop>`: a property or
+ *     a promoted constructor parameter, after a modifier, without `?` and
+ *     without a union.
  *
- * Quiet on `?string`, on a union (`string|int`), on a property the file does
- * not declare (a parent's: nothing here says its type), and on any argument
- * that is not `$this-><prop>`.
+ * The source is read as PHP tokens, so a call or a declaration inside a
+ * comment or a string is no match. Quiet on `?string`, on a union, on a
+ * property its class does not declare (a parent's, or another class's in the
+ * same file), and on any argument that is not `$this-><prop>`.
  */
 final class RequiredOnNonNullableStringDetector implements MechanismDetectorInterface
 {
     private const CAPABILITY = 'validation.not-blank';
+
+    private const MODIFIERS = [T_PUBLIC, T_PROTECTED, T_PRIVATE, T_READONLY];
 
     /** @return non-empty-list<string> */
     public function extensions(): array
@@ -38,28 +43,79 @@ final class RequiredOnNonNullableStringDetector implements MechanismDetectorInte
      */
     public function detect(string $file, array $lines): array
     {
-        $strings = self::nonNullableStringProperties(implode("\n", $lines));
-        if ($strings === []) {
-            return [];
+        $tokens = self::codeTokens(implode("\n", $lines));
+
+        /** @var array<int, array<string, int>> $strings class body => property => declaration line */
+        $strings = [];
+        /** @var list<array{class: int, line: int, field: string, prop: string}> $calls */
+        $calls = [];
+
+        $depth = 0;
+        $classCount = 0;
+        $pendingClass = false;
+        /** @var list<array{id: int, depth: int}> $classes */
+        $classes = [];
+
+        $count = count($tokens);
+        for ($i = 0; $i < $count; $i++) {
+            $token = $tokens[$i];
+            $id = $token[0];
+
+            if (in_array($id, [T_CLASS, T_TRAIT, T_ENUM], true) && ($tokens[$i - 1][0] ?? null) !== T_DOUBLE_COLON) {
+                $pendingClass = true;
+                continue;
+            }
+            if ($id === '{' || $id === T_CURLY_OPEN || $id === T_DOLLAR_OPEN_CURLY_BRACES) {
+                $depth++;
+                if ($pendingClass) {
+                    $classes[] = ['id' => ++$classCount, 'depth' => $depth];
+                    $pendingClass = false;
+                }
+                continue;
+            }
+            if ($id === '}') {
+                if ($classes !== [] && $classes[count($classes) - 1]['depth'] === $depth) {
+                    array_pop($classes);
+                }
+                $depth--;
+                continue;
+            }
+            if ($classes === []) {
+                continue;
+            }
+            $class = $classes[count($classes) - 1]['id'];
+
+            // modifier, `string`, $name, and no `|` after the name
+            if ($id === T_STRING && strtolower($token[1]) === 'string'
+                && in_array($tokens[$i - 1][0] ?? null, self::MODIFIERS, true)
+                && ($tokens[$i + 1][0] ?? null) === T_VARIABLE
+                && ($tokens[$i + 2][0] ?? null) !== '|'
+            ) {
+                $strings[$class][substr($tokens[$i + 1][1], 1)] ??= $token[2];
+                continue;
+            }
+
+            $call = self::requiredCall($tokens, $i);
+            if ($call !== null) {
+                $calls[] = ['class' => $class] + $call;
+            }
         }
 
         $findings = [];
-        foreach ($lines as $index => $line) {
-            if (preg_match('/->validateRequired\(\s*\$\w+\s*,\s*[\'"]([^\'"]*)[\'"]\s*,\s*\$this->(\w+)\s*\)/', $line, $m) !== 1) {
-                continue;
-            }
-            if (!isset($strings[$m[2]])) {
+        foreach ($calls as $call) {
+            $declared = $strings[$call['class']][$call['prop']] ?? null;
+            if ($declared === null) {
                 continue;
             }
             $findings[] = new MechanismFinding(
                 file: $file,
-                line: $index + 1,
+                line: $call['line'],
                 capabilityId: self::CAPABILITY,
                 evidence: sprintf(
                     "validateRequired() on '%s' can never fail: \$%s is a non-nullable string (line %d), and validateRequired refuses only null. A text field that must be filled is validateNotBlank().",
-                    $m[1],
-                    $m[2],
-                    $strings[$m[2]],
+                    $call['field'],
+                    $call['prop'],
+                    $declared,
                 ),
             );
         }
@@ -68,22 +124,59 @@ final class RequiredOnNonNullableStringDetector implements MechanismDetectorInte
     }
 
     /**
-     * Property name => line of its `string $name` declaration.
+     * `->validateRequired( $var , '<field>' , $this -> <prop> [,] )` starting at $i.
      *
-     * @return array<string, int>
+     * @param list<array{0: int|string, 1: string, 2: int}> $tokens
+     * @return array{line: int, field: string, prop: string}|null
      */
-    private static function nonNullableStringProperties(string $source): array
+    private static function requiredCall(array $tokens, int $i): ?array
     {
-        // A modifier, then the bare type `string` (no ?, no union on either side), then the name.
-        $pattern = '/\b(?:public|protected|private|readonly)\s+(?:(?:public|protected|private|readonly)\s+)*(?<![|?])string\s+\$(\w+)(?!\s*\|)/';
-        if (preg_match_all($pattern, $source, $matches, PREG_OFFSET_CAPTURE) === false) {
-            return [];
-        }
-        $properties = [];
-        foreach ($matches[1] as [$name, $offset]) {
-            $properties[$name] ??= substr_count(substr($source, 0, $offset), "\n") + 1;
+        $at = static fn (int $k): int|string|null => $tokens[$i + $k][0] ?? null;
+        if (!in_array($at(0), [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR], true)
+            || $at(1) !== T_STRING || $tokens[$i + 1][1] !== 'validateRequired'
+            || $at(2) !== '(' || $at(3) !== T_VARIABLE || $at(4) !== ','
+            || $at(5) !== T_CONSTANT_ENCAPSED_STRING || $at(6) !== ','
+            || $at(7) !== T_VARIABLE || $tokens[$i + 7][1] !== '$this'
+            || $at(8) !== T_OBJECT_OPERATOR || $at(9) !== T_STRING
+            || !($at(10) === ')' || ($at(10) === ',' && $at(11) === ')'))
+        ) {
+            return null;
         }
 
-        return $properties;
+        return [
+            'line' => $tokens[$i + 1][2],
+            'field' => substr($tokens[$i + 5][1], 1, -1),
+            'prop' => $tokens[$i + 9][1],
+        ];
+    }
+
+    /**
+     * The source as tokens, without whitespace and comments; a one-character
+     * token becomes [char, char, line] so every entry has the same shape.
+     *
+     * @return list<array{0: int|string, 1: string, 2: int}>
+     */
+    private static function codeTokens(string $source): array
+    {
+        try {
+            $raw = token_get_all($source);
+        } catch (\Throwable) {
+            return [];
+        }
+        $tokens = [];
+        $line = 1;
+        foreach ($raw as $token) {
+            if (is_array($token)) {
+                $line = $token[2];
+                if (in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+                    continue;
+                }
+                $tokens[] = [$token[0], $token[1], $token[2]];
+                continue;
+            }
+            $tokens[] = [$token, $token, $line];
+        }
+
+        return $tokens;
     }
 }
