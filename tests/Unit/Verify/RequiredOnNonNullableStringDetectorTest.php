@@ -55,6 +55,32 @@ final class RequiredOnNonNullableStringDetectorTest extends TestCase
     }
 
     #[Test]
+    public function an_asymmetric_visibility_string_is_reported(): void
+    {
+        self::assertCount(1, self::detect(["    public private(set) string \$name = '';"]));
+    }
+
+    #[Test]
+    public function an_anonymous_class_that_takes_a_closure_keeps_its_own_body(): void
+    {
+        $findings = (new RequiredOnNonNullableStringDetector())->detect('Anon.php', [
+            '<?php',
+            '$form = new class(static function (): void {}) {',
+            "    public string \$name = '';",
+            '    public function __construct(\Closure $callback) {}',
+            '    public function validate(array $errors): array',
+            '    {',
+            "        \$this->validateRequired(\$errors, 'name', \$this->name);",
+            '        return $errors;',
+            '    }',
+            '};',
+        ]);
+
+        self::assertCount(1, $findings);
+        self::assertSame(7, $findings[0]->line);
+    }
+
+    #[Test]
     public function a_nullable_or_union_typed_property_is_left_alone(): void
     {
         self::assertSame([], self::detect(['    protected ?string $name = null;']));

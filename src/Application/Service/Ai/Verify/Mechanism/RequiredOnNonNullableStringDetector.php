@@ -24,12 +24,17 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify\Mechanism;
  * comment or a string is no match. Quiet on `?string`, on a union, on a
  * property its class does not declare (a parent's, or another class's in the
  * same file), and on any argument that is not `$this-><prop>`.
+ *
+ * Known gap, kept on purpose: in `public string $a = '', $b = '';` only `$a`
+ * is seen. A missed finding costs nothing here; telling a property list from
+ * the commas inside default values would cost a parser.
  */
 final class RequiredOnNonNullableStringDetector implements MechanismDetectorInterface
 {
     private const CAPABILITY = 'validation.not-blank';
 
-    private const MODIFIERS = [T_PUBLIC, T_PROTECTED, T_PRIVATE, T_READONLY];
+    /** A modifier right before the type; `private(set)` and its kin are one token since PHP 8.4. */
+    private const MODIFIERS = [T_PUBLIC, T_PROTECTED, T_PRIVATE, T_READONLY, T_PUBLIC_SET, T_PROTECTED_SET, T_PRIVATE_SET];
 
     /** @return non-empty-list<string> */
     public function extensions(): array
@@ -53,6 +58,8 @@ final class RequiredOnNonNullableStringDetector implements MechanismDetectorInte
         $depth = 0;
         $classCount = 0;
         $pendingClass = false;
+        // `new class(fn () {...}) {`: braces inside the constructor arguments are not the body.
+        $pendingParens = 0;
         /** @var list<array{id: int, depth: int}> $classes */
         $classes = [];
 
@@ -63,11 +70,15 @@ final class RequiredOnNonNullableStringDetector implements MechanismDetectorInte
 
             if (in_array($id, [T_CLASS, T_TRAIT, T_ENUM], true) && ($tokens[$i - 1][0] ?? null) !== T_DOUBLE_COLON) {
                 $pendingClass = true;
+                $pendingParens = 0;
                 continue;
+            }
+            if ($pendingClass && ($id === '(' || $id === ')')) {
+                $pendingParens += $id === '(' ? 1 : -1;
             }
             if ($id === '{' || $id === T_CURLY_OPEN || $id === T_DOLLAR_OPEN_CURLY_BRACES) {
                 $depth++;
-                if ($pendingClass) {
+                if ($pendingClass && $pendingParens === 0) {
                     $classes[] = ['id' => ++$classCount, 'depth' => $depth];
                     $pendingClass = false;
                 }
