@@ -106,6 +106,15 @@ final class RequiredOnNonNullableStringDetectorTest extends TestCase
     }
 
     #[Test]
+    public function a_call_whose_method_name_opens_the_next_line_is_reported_where_it_starts(): void
+    {
+        $findings = self::detect(["    protected string \$name = '';"], "        \$this->\n            validateRequired(\$errors, 'name', \$this->name);");
+
+        self::assertCount(1, $findings);
+        self::assertSame(8, $findings[0]->line);
+    }
+
+    #[Test]
     public function a_call_or_a_declaration_in_a_comment_or_a_string_is_no_match(): void
     {
         self::assertSame([], self::detect(["    protected string \$name = '';"], "        // \$this->validateRequired(\$errors, 'name', \$this->name);"));

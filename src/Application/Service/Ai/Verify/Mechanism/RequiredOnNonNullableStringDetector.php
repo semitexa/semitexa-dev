@@ -144,7 +144,8 @@ final class RequiredOnNonNullableStringDetector implements MechanismDetectorInte
         }
 
         return [
-            'line' => $tokens[$i + 1][2],
+            // the receiver's line: where the call starts, even when `->` opens the next line
+            'line' => ($tokens[$i - 1] ?? $tokens[$i])[2],
             'field' => substr($tokens[$i + 5][1], 1, -1),
             'prop' => $tokens[$i + 9][1],
         ];
