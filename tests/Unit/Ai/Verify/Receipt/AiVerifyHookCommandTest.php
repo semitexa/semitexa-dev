@@ -148,21 +148,91 @@ final class AiVerifyHookCommandTest extends TestCase
         self::assertStringContainsString('Could not record the refusal', $reply['systemMessage']);
     }
 
-    /** A file no check reads (no target at all) cannot ever pass; refusing it would be a refusal nothing satisfies. */
+    /**
+     * A file no check reads cannot ever pass; refusing it would be a refusal nothing satisfies.
+     * The receipt has the production shape: the project guards ran and skipped, and the
+     * coverage gap made the run incomplete.
+     */
     #[Test]
-    public function a_run_with_no_check_for_the_file_covers_it_but_an_unfinished_check_does_not(): void
+    public function a_run_no_check_could_read_covers_it_but_an_unfinished_check_does_not(): void
     {
-        file_put_contents($this->root . '/README.md', "# changed\n");
-        $this->receipt('incomplete', ['README.md']);
+        $guards = [['id' => 'skill_copies:project', 'status' => 'skipped'], ['id' => 'phpstan_copies:project', 'status' => 'skipped']];
+        file_put_contents($this->root . '/composer.lock', "{}\n");
+        $this->receipt('incomplete', ['composer.lock'], null, $guards);
         $tester = new CommandTester(new AiVerifyHookCommand());
         self::assertSame(Command::SUCCESS, $tester->execute([]), $tester->getDisplay());
 
         file_put_contents($this->root . '/src/A.php', "<?php\n// half checked\n");
-        $this->receipt('incomplete', ['src/A.php'], null, [['id' => 'phpunit', 'status' => 'incomplete']]);
+        $this->receipt('incomplete', ['src/A.php'], null, [...$guards, ['id' => 'phpunit', 'status' => 'incomplete']]);
         self::assertSame(Command::FAILURE, $tester->execute(['--json' => true]));
         $data = json_decode($tester->getDisplay(), true);
         self::assertIsArray($data);
         self::assertSame(['src/A.php'], $data['uncovered'] ?? null);
+    }
+
+    /**
+     * A newer receipt that cannot be read, or was edited, may be the newest word on a path:
+     * the gate cannot let an older pass decide, so it fails open saying which receipt.
+     */
+    #[Test]
+    public function an_unreadable_or_edited_receipt_stops_the_answer_instead_of_an_older_pass_deciding(): void
+    {
+        file_put_contents($this->root . '/src/A.php', "<?php\n// passed once\n");
+        $this->receipt('pass', ['src/A.php'], time() - 60);
+        $dir = $this->root . '/' . VerifyReceipts::DIR;
+
+        foreach (['truncated' => '{"tree": {"src/A.php"', 'edited' => null] as $case => $bytes) {
+            $newer = $dir . '/rcpt-29991231-235959-' . $case . '.json';
+            if ($bytes === null) {
+                // A failing run, then its time moved back: the digest no longer matches.
+                $this->receipt('fail', ['src/A.php']);
+                $files = glob($dir . '/rcpt-*.json') ?: [];
+                rsort($files);
+                $receipt = json_decode((string) file_get_contents($files[0]), true);
+                self::assertIsArray($receipt);
+                $receipt['generated_at'] = '2000-01-01T00:00:00+00:00';
+                unlink($files[0]);
+                $bytes = (string) json_encode($receipt);
+            }
+            file_put_contents($newer, $bytes);
+
+            $tester = new CommandTester(new AiVerifyHookCommand());
+            self::assertSame(Command::SUCCESS, $tester->execute(['--json' => true]), $case);
+            $data = json_decode($tester->getDisplay(), true);
+            self::assertIsArray($data, $case);
+            self::assertSame('error', $data['verdict'] ?? null, $case . ': never verified by the older pass');
+            self::assertIsString($data['reason'] ?? null);
+            self::assertStringContainsString(basename($newer), $data['reason'], $case);
+            unlink($newer);
+        }
+    }
+
+    /** --files splits on commas and trims: a path it cannot carry gets --dirty. */
+    #[Test]
+    public function a_path_with_a_comma_suggests_the_dirty_run(): void
+    {
+        file_put_contents($this->root . '/src/A,B.php', "<?php\n");
+        $tester = new CommandTester(new AiVerifyHookCommand());
+        self::assertSame(Command::FAILURE, $tester->execute([]));
+        self::assertStringContainsString('Run bin/semitexa ai:verify --dirty', $tester->getDisplay());
+    }
+
+    /** A producer that writes the event and keeps the pipe open must not hold the gate. */
+    #[Test]
+    public function the_event_read_stops_at_the_first_complete_json_on_an_open_pipe(): void
+    {
+        $process = proc_open(['sh', '-c', 'printf \'{"session_id":"s"}\'; sleep 10'], [1 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($process);
+        try {
+            $read = new \ReflectionMethod(AiVerifyHookCommand::class, 'readWithin');
+            $started = microtime(true);
+            self::assertSame('{"session_id":"s"}', $read->invoke(null, $pipes[1], 5));
+            self::assertLessThan(3.0, microtime(true) - $started);
+        } finally {
+            proc_terminate($process, 9);
+            fclose($pipes[1]);
+            proc_close($process);
+        }
     }
 
     #[Test]

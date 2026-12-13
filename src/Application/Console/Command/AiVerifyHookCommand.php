@@ -119,16 +119,43 @@ final class AiVerifyHookCommand extends BaseCommand
     {
         $stream = $input instanceof StreamableInputInterface ? $input->getStream() : null;
         if ($stream === null && !stream_isatty(STDIN)) {
-            // A hook writes its event at once; a pipe left open with nothing in it must not hang the gate.
-            $read = [STDIN];
-            $none = [];
-            $stream = @stream_select($read, $none, $none, self::EVENT_WAIT_SECONDS) > 0 ? STDIN : null;
+            $stream = STDIN;
         }
-        $raw = is_resource($stream) ? (string) stream_get_contents($stream) : '';
+        $raw = is_resource($stream) ? self::readWithin($stream, self::EVENT_WAIT_SECONDS) : '';
         $event = $raw === '' ? null : json_decode($raw, true);
 
         /** @var array<string, mixed> */
         return is_array($event) ? $event : [];
+    }
+
+    /**
+     * The event as far as it came within the deadline. A hook writes it at
+     * once, but a pipe left open would hold a plain read until the agent's own
+     * timeout: stop at EOF, at the first complete JSON, or at the deadline.
+     *
+     * @param resource $stream
+     */
+    private static function readWithin($stream, int $seconds): string
+    {
+        $deadline = microtime(true) + $seconds;
+        @stream_set_blocking($stream, false);
+        $raw = '';
+        while (microtime(true) < $deadline) {
+            $chunk = @fread($stream, 8192);
+            if (is_string($chunk) && $chunk !== '') {
+                $raw .= $chunk;
+                if (is_array(json_decode($raw, true))) {
+                    break;
+                }
+                continue;
+            }
+            if (feof($stream)) {
+                break;
+            }
+            usleep(10000);
+        }
+
+        return $raw;
     }
 
     /**

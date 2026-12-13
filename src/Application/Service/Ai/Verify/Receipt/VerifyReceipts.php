@@ -267,10 +267,8 @@ final class VerifyReceipts
      * the same second the one that does not hold decides. A path is covered
      * when that receipt is intact, the file did not change while it ran, the
      * bytes on disk are still the bytes it checked, and its verdict cleared
-     * them: a pass, a run where every check skipped, or a run with no check at
-     * all for them (a README, a lockfile: nothing reads them, so no run could
-     * ever pass on them, and refusing would be a refusal nothing satisfies).
-     * A run that left a check unfinished clears nothing.
+     * them ({@see clears()}). A receipt that cannot be read or is not as
+     * written stops the answer: it throws, and the gate fails open saying why.
      *
      * @param list<string> $paths workspace-relative
      * @return list<string>
@@ -285,8 +283,11 @@ final class VerifyReceipts
         $runs = [];
         foreach (glob($this->projectRoot . '/' . self::DIR . '/rcpt-*.json') ?: [] as $file) {
             $receipt = json_decode((string) @file_get_contents($file), true);
-            if (!is_array($receipt) || !is_array($receipt['tree'] ?? null)) {
-                continue;
+            // A receipt that cannot be read, or is not as written, may be the newest
+            // word on a path; skipping it would let an older pass decide. Its claimed
+            // time cannot order it either, since the edit may have moved it back.
+            if (!is_array($receipt) || !is_array($receipt['tree'] ?? null) || !self::intact($receipt)) {
+                throw new \RuntimeException(sprintf('the receipt %s cannot be read or is not as written; remove it, or run ai:verify again', self::DIR . '/' . basename($file)));
             }
             /** @var array<string, mixed> $receipt */
             $runs[] = ['at' => is_string($receipt['generated_at'] ?? null) ? (int) strtotime($receipt['generated_at']) : 0, 'holds' => self::clears($receipt), 'name' => basename($file), 'receipt' => $receipt];
@@ -319,17 +320,40 @@ final class VerifyReceipts
         return $uncovered;
     }
 
-    /** @param array<string, mixed> $receipt */
-    private static function clears(array $receipt): bool
+    /** @param array<array-key, mixed> $receipt */
+    private static function intact(array $receipt): bool
     {
         $unsigned = $receipt;
         unset($unsigned['digest']);
-        if (!is_string($receipt['digest'] ?? null) || !hash_equals($receipt['digest'], self::digest($unsigned))) {
+
+        /** @var array<string, mixed> $unsigned */
+        return is_string($receipt['digest'] ?? null) && hash_equals($receipt['digest'], self::digest($unsigned));
+    }
+
+    /**
+     * A pass or an all-skipped run clears its paths. So does a run made
+     * incomplete only because no check reads some of its files (a README, a
+     * lockfile: CoverageGap): every target it ran finished or skipped, so no
+     * run could ever do better on them. A target left unfinished clears nothing.
+     *
+     * @param array<string, mixed> $receipt
+     */
+    private static function clears(array $receipt): bool
+    {
+        $verdict = $receipt['verdict'] ?? null;
+        if ($verdict === 'pass' || $verdict === 'skipped') {
+            return true;
+        }
+        if ($verdict !== 'incomplete') {
             return false;
         }
-        $verdict = $receipt['verdict'] ?? null;
+        foreach ((array) ($receipt['targets'] ?? []) as $target) {
+            if (!is_array($target) || !in_array($target['status'] ?? null, ['pass', 'skipped'], true)) {
+                return false;
+            }
+        }
 
-        return $verdict === 'pass' || $verdict === 'skipped' || ($verdict === 'incomplete' && ($receipt['targets'] ?? null) === []);
+        return true;
     }
 
     /**

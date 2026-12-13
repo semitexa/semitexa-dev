@@ -61,7 +61,9 @@ final class VerifyHookGate
             // A counter that cannot be kept is no cap: refusing without one could loop forever.
             return $this->released($uncovered, $listed, $more, $strikes, 'Could not record the refusal under ' . self::DIR . ', so the stop goes through');
         }
-        $run = count($uncovered) > self::LISTED ? 'bin/semitexa ai:verify --dirty' : 'bin/semitexa ai:verify --files=' . self::shellArg($listed);
+        // --files splits on commas and trims each item: a path it cannot carry gets --dirty.
+        $carried = array_filter(array_slice($uncovered, 0, self::LISTED), static fn (string $p): bool => !str_contains($p, ',') && trim($p) === $p);
+        $run = count($uncovered) > self::LISTED || count($carried) < min(count($uncovered), self::LISTED) ? 'bin/semitexa ai:verify --dirty' : 'bin/semitexa ai:verify --files=' . self::shellArg($listed);
 
         return [
             'verdict'   => 'not_verified',
