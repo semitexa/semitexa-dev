@@ -260,6 +260,79 @@ final class VerifyReceipts
     }
 
     /**
+     * The paths no passing run vouches for as they are now.
+     *
+     * Each path is judged by the newest receipt that checked it: an older
+     * pass does not cover a file a later run failed on, and of two runs in
+     * the same second the one that does not hold decides. A path is covered
+     * when that receipt is intact, the file did not change while it ran, the
+     * bytes on disk are still the bytes it checked, and its verdict cleared
+     * them: a pass, a run where every check skipped, or a run with no check at
+     * all for them (a README, a lockfile: nothing reads them, so no run could
+     * ever pass on them, and refusing would be a refusal nothing satisfies).
+     * A run that left a check unfinished clears nothing.
+     *
+     * @param list<string> $paths workspace-relative
+     * @return list<string>
+     */
+    public function uncovered(array $paths): array
+    {
+        $pending = array_fill_keys(array_values(array_filter(array_unique($paths), static fn (string $p): bool => $p !== '')), true);
+        if ($pending === []) {
+            return [];
+        }
+        $now = $this->fingerprint(array_map('strval', array_keys($pending)));
+        $runs = [];
+        foreach (glob($this->projectRoot . '/' . self::DIR . '/rcpt-*.json') ?: [] as $file) {
+            $receipt = json_decode((string) @file_get_contents($file), true);
+            if (!is_array($receipt) || !is_array($receipt['tree'] ?? null)) {
+                continue;
+            }
+            /** @var array<string, mixed> $receipt */
+            $runs[] = ['at' => is_string($receipt['generated_at'] ?? null) ? (int) strtotime($receipt['generated_at']) : 0, 'holds' => self::clears($receipt), 'name' => basename($file), 'receipt' => $receipt];
+        }
+        // Newest first; within one second, a run that does not hold before one that does.
+        usort($runs, static fn (array $x, array $y): int => [$y['at'], $x['holds'], $y['name']] <=> [$x['at'], $y['holds'], $x['name']]);
+        $uncovered = [];
+        foreach ($runs as $run) {
+            $receipt = $run['receipt'];
+            $during = array_flip(array_values(array_filter((array) ($receipt['changed_during_run'] ?? []), is_string(...))));
+            $tree = is_array($receipt['tree'] ?? null) ? $receipt['tree'] : [];
+            foreach ($tree as $path => $hash) {
+                $path = (string) $path;
+                if (!isset($pending[$path])) {
+                    continue;
+                }
+                unset($pending[$path]);
+                $current = $now[$path] ?? null;
+                if (!$run['holds'] || isset($during[$path]) || $current !== $hash || $current === self::UNREADABLE) {
+                    $uncovered[] = $path;
+                }
+            }
+            if ($pending === []) {
+                break;
+            }
+        }
+        $uncovered = array_merge($uncovered, array_map('strval', array_keys($pending)));
+        sort($uncovered);
+
+        return $uncovered;
+    }
+
+    /** @param array<string, mixed> $receipt */
+    private static function clears(array $receipt): bool
+    {
+        $unsigned = $receipt;
+        unset($unsigned['digest']);
+        if (!is_string($receipt['digest'] ?? null) || !hash_equals($receipt['digest'], self::digest($unsigned))) {
+            return false;
+        }
+        $verdict = $receipt['verdict'] ?? null;
+
+        return $verdict === 'pass' || $verdict === 'skipped' || ($verdict === 'incomplete' && ($receipt['targets'] ?? null) === []);
+    }
+
+    /**
      * @param list<string> $paths
      * @return array<string, ?string> path => sha256 of its content, null when it does not exist, 'unreadable' when it cannot be read
      */

@@ -494,6 +494,16 @@ final class AiCommandContracts
                     'unread' => 'Each unread receipt: id, when, verdict and who ran it (agent session, trace)',
                 ],
             ],
+            'ai:verify:hook' => [
+                'use_when' => 'Gating an agent\'s "done": refuses while an uncommitted change has no passing ai:verify run as its bytes stand now, three times per session at most, and fails open. --agent=claude reads Claude Code\'s Stop event on stdin and answers in its hook shape; without --agent the exit code (1 = not verified) serves a git hook or any agent. The outputs below are those of `--json` without --agent.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa-dev.verify-hook/v1',
+                    'verdict' => 'verified, not_verified, released (the stop let through after three refusals) or error (fail open)',
+                    'reason' => 'What to do next: the ai:verify run to make, or why the stop went through',
+                    'uncovered' => 'The changed paths no passing run covers',
+                    'strikes' => 'How many times in a row this session was refused',
+                ],
+            ],
             'ai:verify:rules' => [
                 'use_when' => 'Pruning or auditing ai:verify\'s rules: how often each fired over the recorded runs, and which never did.',
                 'outputs' => [
