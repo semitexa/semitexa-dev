@@ -504,6 +504,18 @@ final class AiCommandContracts
                     'strikes' => 'How many times in a row this session was refused',
                 ],
             ],
+            'ai:feature-map' => [
+                'use_when' => 'Giving an agent a short map of Semitexa\'s non-obvious mechanisms to grep from instead of loading tools: writes var/ai/feature-map.md (id, what, grep anchor, what it replaces), filtered to the installed packages and kept under 3 KB; --check exits 1 when the file is missing or stale. The outputs below are those of `--json` (--check prints the same envelope).',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa-dev.feature-map/v1',
+                    'file' => 'The map file, project-relative',
+                    'result' => 'written, unchanged, fresh or stale (--check), or refused',
+                    'lines' => 'How many entries the map holds',
+                    'bytes' => 'Its size in bytes',
+                    'omitted' => 'Entries left out over the byte budget',
+                    'message' => 'What happened, in one sentence',
+                ],
+            ],
             'ai:verify:install' => [
                 'use_when' => 'Wiring the turn-end gate into an agent: --hook=claude merges a Stop hook that runs ai:verify:hook into .claude/settings.json, keeping every key and hook already there; a file it cannot read is refused untouched, a second run changes nothing. The outputs below are those of `--hook=claude --dry-run --json`.',
                 'outputs' => [
