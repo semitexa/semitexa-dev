@@ -1,8 +1,8 @@
 {
     "artifact": "semitexa.dev.capability-index/v1",
-    "generated_at": "2026-12-11T02:39:47+00:00",
+    "generated_at": "2026-12-13T01:43:59+00:00",
     "source_version": "dev-master@f2123f4",
-    "count": 86,
+    "count": 87,
     "packages": [
         "semitexa/api",
         "semitexa/assistant",
@@ -56,7 +56,7 @@
     "not_packages": {
         "semitexa-companion": "browser extension"
     },
-    "content_hash": "7a2ad4805e695b32c8223c31af09f6ffb41aad8e2bd06ca47e4218a3b4f4b17b",
+    "content_hash": "82ea40ff031a7669a228056dd7bfc6fa9f96a9f6377f3b27155b7e7484745fd0",
     "capabilities": [
         {
             "id": "api.external",
@@ -1342,6 +1342,22 @@
             "declared_by": "Semitexa\\Update\\Capabilities",
             "declared_by_short": "Capabilities",
             "package": "semitexa/update"
+        },
+        {
+            "id": "validation.not-blank",
+            "summary": "validateNotBlank() refuses null, an empty string, a string of only whitespace (Unicode spaces such as U+00A0 included) and an empty array.",
+            "use_when": "A text field must be filled: a name, a title, a message. A non-nullable string is never null, so validateRequired() cannot fail on it.",
+            "avoid_when": "The field may be left empty (validateOptional() or a nullable property), or the value is not text: validateRequired() is the null check for an int, a bool or an object.",
+            "replaces": [
+                "validateRequired() on a non-nullable string property",
+                "trim($value) === '' checked by hand"
+            ],
+            "usage": "$this->validateNotBlank($errors, 'name', $this->name);",
+            "see_also": "",
+            "kind": "package",
+            "declared_by": "Semitexa\\Core\\Capabilities",
+            "declared_by_short": "Capabilities",
+            "package": "semitexa/core"
         },
         {
             "id": "weave.graph",
