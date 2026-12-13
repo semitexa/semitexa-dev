@@ -93,13 +93,19 @@ final class AiVerifyInstallCommand extends BaseCommand
     private static function replaceAtomically(string $file, string $bytes): bool
     {
         $temp = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
-        if (@file_put_contents($temp, $bytes) !== strlen($bytes)) {
+        // Created readable by the owner only: settings may hold secrets, and the
+        // temporary file must not be readable by others before its mode is set.
+        $umask = umask(0077);
+        try {
+            $written = @file_put_contents($temp, $bytes);
+        } finally {
+            umask($umask);
+        }
+        $mode = is_file($file) ? (@fileperms($file) & 0777) : (0666 & ~$umask);
+        if ($written !== strlen($bytes) || !@chmod($temp, $mode)) {
             @unlink($temp);
 
             return false;
-        }
-        if (is_file($file)) {
-            @chmod($temp, fileperms($file) & 0777);
         }
         if (!@rename($temp, $file)) {
             @unlink($temp);
@@ -116,7 +122,9 @@ final class AiVerifyInstallCommand extends BaseCommand
         return $entry instanceof \stdClass
             && ($entry->type ?? null) === 'command'
             && is_string($entry->command ?? null)
-            && preg_match('~(^|[\s"\'/])bin/semitexa["\']?\s+ai:verify:hook(\s.*)?\s--agent=claude(\s|$)~', $entry->command) === 1;
+            // The command itself must be bin/semitexa (optionally under a quoted
+            // project dir), not an echo or a script that only names it.
+            && preg_match('~^\s*(?:"?\$CLAUDE_PROJECT_DIR"?/|\./)?bin/semitexa\s+ai:verify:hook(?:\s+\S+)*?\s+--agent=claude(?:\s+\S+)*\s*$~', $entry->command) === 1;
     }
 
     private static function hasGate(\stdClass $settings): bool

@@ -125,12 +125,36 @@ final class AiVerifyInstallCommandTest extends TestCase
     public function a_command_that_only_mentions_the_gate_does_not_count_as_installed(): void
     {
         mkdir($this->root . '/.claude');
-        file_put_contents($this->file(), (string) json_encode(['hooks' => ['Stop' => [['hooks' => [['type' => 'command', 'command' => 'echo ai:verify:hook']]]]]]));
+        foreach (['echo ai:verify:hook', 'echo bin/semitexa ai:verify:hook --agent=claude', 'bin/semitexa ai:verify:hook --agent=claude-not'] as $command) {
+            file_put_contents($this->file(), (string) json_encode(['hooks' => ['Stop' => [['hooks' => [['type' => 'command', 'command' => $command]]]]]]));
+
+            $tester = new CommandTester(new AiVerifyInstallCommand());
+            self::assertSame(Command::SUCCESS, $tester->execute(['--hook' => 'claude', '--json' => true]), $command);
+            self::assertStringContainsString('"result": "installed"', $tester->getDisplay(), $command);
+            self::assertSame(AiVerifyInstallCommand::CLAUDE_COMMAND, self::dig($this->settings(), 'hooks', 'Stop', 1, 'hooks', 0, 'command'), $command);
+        }
+        // The canonical command, and the same with a plain relative path, do count.
+        foreach ([AiVerifyInstallCommand::CLAUDE_COMMAND, 'bin/semitexa ai:verify:hook --agent=claude'] as $command) {
+            file_put_contents($this->file(), (string) json_encode(['hooks' => ['Stop' => [['hooks' => [['type' => 'command', 'command' => $command]]]]]]));
+            $tester = new CommandTester(new AiVerifyInstallCommand());
+            $tester->execute(['--hook' => 'claude', '--json' => true]);
+            self::assertStringContainsString('"result": "already"', $tester->getDisplay(), $command);
+        }
+    }
+
+    /** The replaced file keeps its mode; a 0600 settings file never becomes readable by others. */
+    #[Test]
+    public function the_settings_file_keeps_its_mode(): void
+    {
+        mkdir($this->root . '/.claude');
+        file_put_contents($this->file(), '{}');
+        chmod($this->file(), 0600);
 
         $tester = new CommandTester(new AiVerifyInstallCommand());
-        self::assertSame(Command::SUCCESS, $tester->execute(['--hook' => 'claude', '--json' => true]));
-        self::assertStringContainsString('"result": "installed"', $tester->getDisplay());
-        self::assertSame(AiVerifyInstallCommand::CLAUDE_COMMAND, self::dig($this->settings(), 'hooks', 'Stop', 1, 'hooks', 0, 'command'));
+        self::assertSame(Command::SUCCESS, $tester->execute(['--hook' => 'claude']));
+        clearstatcache();
+        self::assertSame(0600, fileperms($this->file()) & 0777);
+        self::assertSame([], glob($this->root . '/.claude/*.tmp') ?: [], 'no temporary file is left behind');
     }
 
     #[Test]
