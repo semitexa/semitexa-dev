@@ -110,7 +110,8 @@ final class FeatureMapTest extends TestCase
         self::assertSame(strlen($written), $envelope['bytes'] ?? null);
         self::assertSame(substr_count($written, ' — ') - substr_count(FeatureMapBuilder::HEADER, ' — '), $envelope['lines'] ?? null);
         self::assertIsInt($envelope['omitted'] ?? null);
-        self::assertNotSame('', $envelope['message'] ?? '');
+        self::assertIsString($envelope['message'] ?? null);
+        self::assertNotSame('', $envelope['message']);
         self::assertStringStartsWith(FeatureMapBuilder::HEADER, $written);
         self::assertStringContainsString(' | AsSlotResource | ', $written, 'built from the shipped capability index');
         self::assertLessThanOrEqual(FeatureMapBuilder::BUDGET_BYTES, strlen($written));
