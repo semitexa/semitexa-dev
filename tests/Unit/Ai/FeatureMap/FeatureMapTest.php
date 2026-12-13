@@ -138,18 +138,22 @@ final class FeatureMapTest extends TestCase
         file_put_contents($file, "an earlier map\n");
 
         $tester = new CommandTester(new AiFeatureMapCommand());
-        foreach ([[], ['--check' => true], ['--stdout' => true]] as $options) {
-            self::assertSame(Command::FAILURE, $tester->execute($options + ['--json' => true]), (string) json_encode($options));
-            self::assertStringContainsString('"result": "refused"', $tester->getDisplay());
+        foreach ([['--json' => true], ['--check' => true, '--json' => true], ['--stdout' => true]] as $options) {
+            self::assertSame(Command::FAILURE, $tester->execute($options), (string) json_encode($options));
+            self::assertStringContainsString('missing or unreadable; nothing written', $tester->getDisplay());
         }
         self::assertSame("an earlier map\n", file_get_contents($file));
     }
 
     #[Test]
-    public function check_with_stdout_is_refused(): void
+    public function stdout_with_check_or_json_is_refused(): void
     {
         $tester = new CommandTester(new AiFeatureMapCommand());
         self::assertSame(Command::INVALID, $tester->execute(['--check' => true, '--stdout' => true]));
+        self::assertSame(Command::INVALID, $tester->execute(['--stdout' => true, '--json' => true]));
+        self::assertIsArray(json_decode($tester->getDisplay(), true), 'the refusal under --json is a JSON envelope');
+        self::assertSame(Command::SUCCESS, $tester->execute(['--stdout' => true]));
+        self::assertStringStartsWith(FeatureMapBuilder::HEADER, $tester->getDisplay());
         self::assertFileDoesNotExist($this->root . '/' . AiFeatureMapCommand::RELATIVE_PATH);
     }
 

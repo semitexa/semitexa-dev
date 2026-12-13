@@ -42,8 +42,8 @@ final class AiFeatureMapCommand extends BaseCommand
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $empty = ['text' => '', 'lines' => 0, 'omitted' => 0];
-        if ((bool) $input->getOption('check') && (bool) $input->getOption('stdout')) {
-            return $this->report($input, $output, 'refused', $empty, '--check and --stdout do not go together: --check compares the file on disk and prints no map.', self::INVALID);
+        if ((bool) $input->getOption('stdout') && ((bool) $input->getOption('check') || (bool) $input->getOption('json'))) {
+            return $this->report($input, $output, 'refused', $empty, '--stdout prints the map itself, so it goes with neither --check nor --json.', self::INVALID);
         }
         $root = $this->getProjectRoot();
         $index = CapabilityIndex::read(CapabilityIndex::path($root));
