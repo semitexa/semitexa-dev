@@ -116,8 +116,6 @@ final class RequiredOnNonNullableStringDetectorTest extends TestCase
     #[Test]
     public function a_property_belongs_to_the_class_that_declares_it(): void
     {
-        /** @param list<string> $lines */
-        $detect = static fn (array $lines): array => (new RequiredOnNonNullableStringDetector())->detect('Two.php', $lines);
         $body = [
             '    public function validate(array $errors): array',
             '    {',
@@ -126,7 +124,7 @@ final class RequiredOnNonNullableStringDetectorTest extends TestCase
             '    }',
         ];
 
-        $findings = $detect([
+        $findings = (new RequiredOnNonNullableStringDetector())->detect('Two.php', [
             '<?php',
             'final class A',
             '{',
