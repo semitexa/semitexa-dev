@@ -125,7 +125,7 @@ final class AiVerifyInstallCommandTest extends TestCase
     public function a_command_that_only_mentions_the_gate_does_not_count_as_installed(): void
     {
         mkdir($this->root . '/.claude');
-        foreach (['echo ai:verify:hook', 'echo bin/semitexa ai:verify:hook --agent=claude', 'bin/semitexa ai:verify:hook --agent=claude-not', 'bin/semitexa ai:verify:hook # --agent=claude'] as $command) {
+        foreach (['echo ai:verify:hook', 'echo bin/semitexa ai:verify:hook --agent=claude', 'bin/semitexa ai:verify:hook --agent=claude-not', 'bin/semitexa ai:verify:hook # --agent=claude', 'bin/semitexa ai:verify:hook --agent=claude ; exit 0', 'bin/semitexa ai:verify:hook --agent=claude || true'] as $command) {
             file_put_contents($this->file(), (string) json_encode(['hooks' => ['Stop' => [['hooks' => [['type' => 'command', 'command' => $command]]]]]]));
 
             $tester = new CommandTester(new AiVerifyInstallCommand());

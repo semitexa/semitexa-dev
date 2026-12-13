@@ -135,8 +135,9 @@ final class AiVerifyInstallCommand extends BaseCommand
             && is_string($entry->command ?? null)
             // The command itself must be bin/semitexa (optionally under a quoted
             // project dir), not an echo or a script that only names it.
-            // A '#' would make the rest a shell comment, the adapter flag included.
-            && !str_contains($entry->command, '#')
+            // A '#' would make the rest a shell comment, the adapter flag included;
+            // `; exit 0` or `|| true` would swallow the gate's verdict.
+            && strpbrk($entry->command, '#;&|<>`') === false
             && preg_match('~^\s*(?:"?\$CLAUDE_PROJECT_DIR"?/|\./)?bin/semitexa\s+ai:verify:hook(?:\s+\S+)*?\s+--agent=claude(?:\s+\S+)*\s*$~', $entry->command) === 1;
     }
 
