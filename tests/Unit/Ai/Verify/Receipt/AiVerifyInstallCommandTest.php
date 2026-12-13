@@ -125,7 +125,7 @@ final class AiVerifyInstallCommandTest extends TestCase
     public function a_command_that_only_mentions_the_gate_does_not_count_as_installed(): void
     {
         mkdir($this->root . '/.claude');
-        foreach (['echo ai:verify:hook', 'echo bin/semitexa ai:verify:hook --agent=claude', 'bin/semitexa ai:verify:hook --agent=claude-not'] as $command) {
+        foreach (['echo ai:verify:hook', 'echo bin/semitexa ai:verify:hook --agent=claude', 'bin/semitexa ai:verify:hook --agent=claude-not', 'bin/semitexa ai:verify:hook # --agent=claude'] as $command) {
             file_put_contents($this->file(), (string) json_encode(['hooks' => ['Stop' => [['hooks' => [['type' => 'command', 'command' => $command]]]]]]));
 
             $tester = new CommandTester(new AiVerifyInstallCommand());
@@ -142,6 +142,21 @@ final class AiVerifyInstallCommandTest extends TestCase
         }
     }
 
+    /** A symlinked settings file is refused untouched: replacing it would cut the link to the shared target. */
+    #[Test]
+    public function a_symlinked_settings_file_is_refused_untouched(): void
+    {
+        mkdir($this->root . '/.claude');
+        file_put_contents($this->root . '/shared.json', '{"keep":true}');
+        symlink($this->root . '/shared.json', $this->file());
+
+        $tester = new CommandTester(new AiVerifyInstallCommand());
+        self::assertSame(Command::FAILURE, $tester->execute(['--hook' => 'claude', '--json' => true]));
+        self::assertStringContainsString('"result": "refused"', $tester->getDisplay());
+        self::assertTrue(is_link($this->file()));
+        self::assertSame('{"keep":true}', file_get_contents($this->root . '/shared.json'));
+    }
+
     /** The replaced file keeps its mode; a 0600 settings file never becomes readable by others. */
     #[Test]
     public function the_settings_file_keeps_its_mode(): void
@@ -154,7 +169,9 @@ final class AiVerifyInstallCommandTest extends TestCase
         self::assertSame(Command::SUCCESS, $tester->execute(['--hook' => 'claude']));
         clearstatcache();
         self::assertSame(0600, fileperms($this->file()) & 0777);
-        self::assertSame([], glob($this->root . '/.claude/*.tmp') ?: [], 'no temporary file is left behind');
+        $left = glob($this->root . '/.claude/.settings.*');
+        self::assertNotFalse($left);
+        self::assertSame([], $left, 'no temporary file is left behind');
     }
 
     #[Test]

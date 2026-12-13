@@ -53,6 +53,11 @@ final class AiVerifyInstallCommand extends BaseCommand
         $dryRun = (bool) $input->getOption('dry-run');
 
         $settings = new \stdClass();
+        // A link to shared settings: the atomic rename would replace the link with a
+        // file and the shared target would never see the hook. Left to the owner.
+        if (is_link($file)) {
+            return $this->report($output, $input, $hook, $relative, 'refused', sprintf('%s is a symbolic link; add the hook to its target by hand. Left untouched.', $relative), self::FAILURE);
+        }
         if (is_file($file)) {
             $raw = @file_get_contents($file);
             // A file it cannot read is not one it can merge into: an empty string here
@@ -92,15 +97,21 @@ final class AiVerifyInstallCommand extends BaseCommand
     /** Write beside the file, then rename over it: a write that fails midway never leaves half a settings file. */
     private static function replaceAtomically(string $file, string $bytes): bool
     {
-        $temp = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
-        // Created readable by the owner only: settings may hold secrets, and the
-        // temporary file must not be readable by others before its mode is set.
-        $umask = umask(0077);
-        try {
-            $written = @file_put_contents($temp, $bytes);
-        } finally {
-            umask($umask);
+        // tempnam() creates the file with mode 0600 (a default ACL cannot widen
+        // that): settings may hold secrets and must not be readable by others
+        // before the original's mode is applied. It must land beside the target,
+        // or the rename would not be atomic.
+        $dir = dirname($file);
+        $temp = @tempnam($dir, '.settings.');
+        if ($temp === false || realpath(dirname($temp)) !== realpath($dir)) {
+            if (is_string($temp)) {
+                @unlink($temp);
+            }
+
+            return false;
         }
+        $written = @file_put_contents($temp, $bytes);
+        $umask = umask();
         $mode = is_file($file) ? (@fileperms($file) & 0777) : (0666 & ~$umask);
         if ($written !== strlen($bytes) || !@chmod($temp, $mode)) {
             @unlink($temp);
@@ -124,6 +135,8 @@ final class AiVerifyInstallCommand extends BaseCommand
             && is_string($entry->command ?? null)
             // The command itself must be bin/semitexa (optionally under a quoted
             // project dir), not an echo or a script that only names it.
+            // A '#' would make the rest a shell comment, the adapter flag included.
+            && !str_contains($entry->command, '#')
             && preg_match('~^\s*(?:"?\$CLAUDE_PROJECT_DIR"?/|\./)?bin/semitexa\s+ai:verify:hook(?:\s+\S+)*?\s+--agent=claude(?:\s+\S+)*\s*$~', $entry->command) === 1;
     }
 
