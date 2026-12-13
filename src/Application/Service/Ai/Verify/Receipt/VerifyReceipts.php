@@ -263,8 +263,8 @@ final class VerifyReceipts
      * The paths no passing run vouches for as they are now.
      *
      * Each path is judged by the newest receipt that checked it: an older
-     * pass does not cover a file a later run failed on, and of two runs in
-     * the same second the one that does not hold decides. A path is covered
+     * pass does not cover a file a later run failed on, and of runs in the
+     * same second every one that checked the path must cover it. A path is covered
      * when that receipt is intact, the file did not change while it ran, the
      * bytes on disk are still the bytes it checked, and its verdict cleared
      * them ({@see clears()}). A receipt that cannot be read or is not as
@@ -292,22 +292,34 @@ final class VerifyReceipts
             /** @var array<string, mixed> $receipt */
             $runs[] = ['at' => is_string($receipt['generated_at'] ?? null) ? (int) strtotime($receipt['generated_at']) : 0, 'holds' => self::clears($receipt), 'name' => basename($file), 'receipt' => $receipt];
         }
-        // Newest first; within one second, a run that does not hold before one that does.
-        usort($runs, static fn (array $x, array $y): int => [$y['at'], $x['holds'], $y['name']] <=> [$x['at'], $y['holds'], $x['name']]);
-        $uncovered = [];
+        // Newest first. Runs of one second form one group, and a path a group checked
+        // is covered only if every run in it that checked the path covers it.
+        usort($runs, static fn (array $x, array $y): int => [$y['at'], $y['name']] <=> [$x['at'], $x['name']]);
+        $groups = [];
         foreach ($runs as $run) {
-            $receipt = $run['receipt'];
-            $during = array_flip(array_values(array_filter((array) ($receipt['changed_during_run'] ?? []), is_string(...))));
-            $tree = is_array($receipt['tree'] ?? null) ? $receipt['tree'] : [];
-            foreach ($tree as $path => $hash) {
-                $path = (string) $path;
-                if (!isset($pending[$path])) {
-                    continue;
+            $groups[$run['at']][] = $run;
+        }
+        $uncovered = [];
+        foreach ($groups as $group) {
+            $verdicts = [];
+            foreach ($group as $run) {
+                $receipt = $run['receipt'];
+                $during = array_flip(array_values(array_filter((array) ($receipt['changed_during_run'] ?? []), is_string(...))));
+                $tree = is_array($receipt['tree'] ?? null) ? $receipt['tree'] : [];
+                foreach ($tree as $path => $hash) {
+                    $path = (string) $path;
+                    if (!isset($pending[$path])) {
+                        continue;
+                    }
+                    $current = $now[$path] ?? null;
+                    $covers = $run['holds'] && !isset($during[$path]) && $current === $hash && $current !== self::UNREADABLE;
+                    $verdicts[$path] = ($verdicts[$path] ?? true) && $covers;
                 }
+            }
+            foreach ($verdicts as $path => $covered) {
                 unset($pending[$path]);
-                $current = $now[$path] ?? null;
-                if (!$run['holds'] || isset($during[$path]) || $current !== $hash || $current === self::UNREADABLE) {
-                    $uncovered[] = $path;
+                if (!$covered) {
+                    $uncovered[] = (string) $path;
                 }
             }
             if ($pending === []) {

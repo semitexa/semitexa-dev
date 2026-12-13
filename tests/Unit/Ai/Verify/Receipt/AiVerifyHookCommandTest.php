@@ -235,6 +235,37 @@ final class AiVerifyHookCommandTest extends TestCase
         }
     }
 
+    /** Same second, both pass: the one that saw the file change while it ran still decides. */
+    #[Test]
+    public function of_two_passing_runs_in_one_second_one_that_saw_the_file_change_decides(): void
+    {
+        file_put_contents($this->root . '/src/A.php', "<?php\n// same bytes\n");
+        $at = time();
+        $receipts = new VerifyReceipts($this->root);
+        $receipts->attach(['generated_at' => gmdate(DATE_ATOM, $at), 'verdict' => 'pass', 'results' => [], 'changed_files' => [['path' => 'src/A.php']]], []);
+        // treeBefore differs from now: the receipt records the file as changed during its run.
+        $receipts->attach(['generated_at' => gmdate(DATE_ATOM, $at), 'verdict' => 'pass', 'results' => [], 'changed_files' => [['path' => 'src/A.php']]], [], ['src/A.php' => str_repeat('0', 64)]);
+
+        $tester = new CommandTester(new AiVerifyHookCommand());
+        self::assertSame(Command::FAILURE, $tester->execute(['--json' => true]));
+        $data = json_decode($tester->getDisplay(), true);
+        self::assertIsArray($data);
+        self::assertSame(['src/A.php'], $data['uncovered'] ?? null);
+    }
+
+    /** A filename that is not UTF-8 must not empty the reply: the block decision survives. */
+    #[Test]
+    public function a_non_utf8_filename_keeps_the_block_reply(): void
+    {
+        file_put_contents($this->root . "/src/A\xff.php", "<?php\n");
+        $tester = new CommandTester(new AiVerifyHookCommand());
+        $tester->setInputs([(string) json_encode(['session_id' => 'sess-5'])]);
+        self::assertSame(Command::SUCCESS, $tester->execute(['--agent' => 'claude']));
+        $reply = json_decode(trim($tester->getDisplay()), true);
+        self::assertIsArray($reply, 'stdout is JSON, not a bare newline');
+        self::assertSame('block', $reply['decision'] ?? null);
+    }
+
     #[Test]
     public function more_changes_than_it_lists_suggest_the_dirty_run(): void
     {
