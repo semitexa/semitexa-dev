@@ -504,6 +504,16 @@ final class AiCommandContracts
                     'strikes' => 'How many times in a row this session was refused',
                 ],
             ],
+            'ai:verify:install' => [
+                'use_when' => 'Wiring the turn-end gate into an agent: --hook=claude merges a Stop hook that runs ai:verify:hook into .claude/settings.json, keeping every key and hook already there; a file it cannot read is refused untouched, a second run changes nothing. The outputs below are those of `--hook=claude --dry-run --json`.',
+                'outputs' => [
+                    'artifact' => 'Envelope id, semitexa-dev.verify-install/v1',
+                    'hook' => 'The agent whose hook was asked for',
+                    'file' => 'The settings file, project-relative',
+                    'result' => 'installed, already, would_install (--dry-run) or refused',
+                    'message' => 'What changed, or why nothing did',
+                ],
+            ],
             'ai:verify:rules' => [
                 'use_when' => 'Pruning or auditing ai:verify\'s rules: how often each fired over the recorded runs, and which never did.',
                 'outputs' => [
