@@ -17,8 +17,13 @@ final class AiVerifyInstallCommandTest extends TestCase
     private string $root;
     private string|false $cwd;
 
+    /** What ProjectRoot held before this test: put back as it was. */
+    private ?string $rootBefore = null;
+
     protected function setUp(): void
     {
+        $before = (new \ReflectionProperty(ProjectRoot::class, 'root'))->getValue();
+        $this->rootBefore = is_string($before) ? $before : null;
         $this->root = sys_get_temp_dir() . '/verify-install-cmd-' . bin2hex(random_bytes(4));
         mkdir($this->root . '/src/modules', 0777, true);
         file_put_contents($this->root . '/composer.json', '{}');
@@ -32,7 +37,7 @@ final class AiVerifyInstallCommandTest extends TestCase
         if ($this->cwd !== false) {
             chdir($this->cwd);
         }
-        ProjectRoot::reset();
+        (new \ReflectionProperty(ProjectRoot::class, 'root'))->setValue(null, $this->rootBefore);
         exec('rm -rf ' . escapeshellarg($this->root));
     }
 
@@ -79,13 +84,63 @@ final class AiVerifyInstallCommandTest extends TestCase
     public function a_file_it_cannot_read_as_a_json_object_is_refused_untouched(): void
     {
         mkdir($this->root . '/.claude');
-        foreach (['{"hooks": ', '["a list"]', '{"hooks": {"Stop": "not a list"}}'] as $bytes) {
+        foreach (['{"hooks": ', '["a list"]', '{"hooks": {"Stop": "not a list"}}', '{"hooks": null}', '{"hooks": {"Stop": null}}'] as $bytes) {
             file_put_contents($this->file(), $bytes);
             $tester = new CommandTester(new AiVerifyInstallCommand());
             self::assertSame(Command::FAILURE, $tester->execute(['--hook' => 'claude']), $bytes);
             self::assertStringContainsString('left untouched', $tester->getDisplay());
             self::assertSame($bytes, (string) file_get_contents($this->file()), $bytes);
         }
+    }
+
+    /** A file it cannot read would read as "no settings"; the write would then replace them all. */
+    #[Test]
+    public function an_unreadable_settings_file_is_refused_untouched(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            // root reads a mode-0200 file anyway; a directory in its place is unreadable as a file for everyone.
+            mkdir($this->file(), 0777, true);
+            $tester = new CommandTester(new AiVerifyInstallCommand());
+            self::assertSame(Command::FAILURE, $tester->execute(['--hook' => 'claude']));
+            self::assertStringContainsString('left', $tester->getDisplay());
+            self::assertDirectoryExists($this->file());
+
+            return;
+        }
+        mkdir($this->root . '/.claude');
+        file_put_contents($this->file(), '{"permissions": {"allow": ["Bash(ls)"]}}');
+        chmod($this->file(), 0200);
+        try {
+            $tester = new CommandTester(new AiVerifyInstallCommand());
+            self::assertSame(Command::FAILURE, $tester->execute(['--hook' => 'claude']));
+            self::assertStringContainsString('Could not read', $tester->getDisplay());
+        } finally {
+            chmod($this->file(), 0600);
+        }
+        self::assertSame('{"permissions": {"allow": ["Bash(ls)"]}}', (string) file_get_contents($this->file()));
+    }
+
+    /** A Stop command that only names the gate is not the gate: the adapter is still added. */
+    #[Test]
+    public function a_command_that_only_mentions_the_gate_does_not_count_as_installed(): void
+    {
+        mkdir($this->root . '/.claude');
+        file_put_contents($this->file(), (string) json_encode(['hooks' => ['Stop' => [['hooks' => [['type' => 'command', 'command' => 'echo ai:verify:hook']]]]]]));
+
+        $tester = new CommandTester(new AiVerifyInstallCommand());
+        self::assertSame(Command::SUCCESS, $tester->execute(['--hook' => 'claude', '--json' => true]));
+        self::assertStringContainsString('"result": "installed"', $tester->getDisplay());
+        self::assertSame(AiVerifyInstallCommand::CLAUDE_COMMAND, self::dig($this->settings(), 'hooks', 'Stop', 1, 'hooks', 0, 'command'));
+    }
+
+    #[Test]
+    public function an_unknown_agent_under_json_is_a_json_refusal(): void
+    {
+        $tester = new CommandTester(new AiVerifyInstallCommand());
+        self::assertSame(Command::INVALID, $tester->execute(['--hook' => 'nobody', '--json' => true]));
+        $data = json_decode($tester->getDisplay(), true);
+        self::assertIsArray($data);
+        self::assertSame('refused', $data['result'] ?? null);
     }
 
     #[Test]

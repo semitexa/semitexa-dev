@@ -46,9 +46,7 @@ final class AiVerifyInstallCommand extends BaseCommand
     {
         $hook = $input->getOption('hook');
         if (!is_string($hook) || !in_array($hook, self::HOOKS, true)) {
-            $output->writeln(sprintf('--hook takes one of: %s.', implode(', ', self::HOOKS)));
-
-            return self::INVALID;
+            return $this->report($output, $input, is_string($hook) ? $hook : '', '.claude/settings.json', 'refused', sprintf('--hook takes one of: %s.', implode(', ', self::HOOKS)), self::INVALID);
         }
         $relative = '.claude/settings.json';
         $file = $this->getProjectRoot() . '/' . $relative;
@@ -56,7 +54,12 @@ final class AiVerifyInstallCommand extends BaseCommand
 
         $settings = new \stdClass();
         if (is_file($file)) {
-            $raw = (string) @file_get_contents($file);
+            $raw = @file_get_contents($file);
+            // A file it cannot read is not one it can merge into: an empty string here
+            // would read as "no settings" and the write would replace them all.
+            if ($raw === false) {
+                return $this->report($output, $input, $hook, $relative, 'refused', sprintf('Could not read %s; left untouched.', $relative), self::FAILURE);
+            }
             $decoded = trim($raw) === '' ? new \stdClass() : json_decode($raw, false);
             if (!$decoded instanceof \stdClass) {
                 return $this->report($output, $input, $hook, $relative, 'refused', sprintf('%s is not a JSON object; left untouched. Fix it, or add the Stop hook by hand: %s', $relative, self::CLAUDE_COMMAND), self::FAILURE);
@@ -79,11 +82,41 @@ final class AiVerifyInstallCommand extends BaseCommand
         if (!is_dir(dirname($file))) {
             @mkdir(dirname($file), 0775, true);
         }
-        if ($encoded === false || @file_put_contents($file, $encoded . "\n") === false) {
-            return $this->report($output, $input, $hook, $relative, 'refused', sprintf('Could not write %s.', $relative), self::FAILURE);
+        if ($encoded === false || !self::replaceAtomically($file, $encoded . "\n")) {
+            return $this->report($output, $input, $hook, $relative, 'refused', sprintf('Could not write %s; left as it was.', $relative), self::FAILURE);
         }
 
         return $this->report($output, $input, $hook, $relative, 'installed', sprintf('Added a Stop hook to %s: %s. Claude Code asks to trust a changed hook on the next session.', $relative, self::CLAUDE_COMMAND), self::SUCCESS);
+    }
+
+    /** Write beside the file, then rename over it: a write that fails midway never leaves half a settings file. */
+    private static function replaceAtomically(string $file, string $bytes): bool
+    {
+        $temp = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (@file_put_contents($temp, $bytes) !== strlen($bytes)) {
+            @unlink($temp);
+
+            return false;
+        }
+        if (is_file($file)) {
+            @chmod($temp, fileperms($file) & 0777);
+        }
+        if (!@rename($temp, $file)) {
+            @unlink($temp);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /** A command hook that runs the Claude adapter of the gate, not just any text that names it. */
+    private static function isGateCommand(mixed $entry): bool
+    {
+        return $entry instanceof \stdClass
+            && ($entry->type ?? null) === 'command'
+            && is_string($entry->command ?? null)
+            && preg_match('~(^|[\s"\'/])bin/semitexa["\']?\s+ai:verify:hook(\s.*)?\s--agent=claude(\s|$)~', $entry->command) === 1;
     }
 
     private static function hasGate(\stdClass $settings): bool
@@ -91,7 +124,7 @@ final class AiVerifyInstallCommand extends BaseCommand
         $stop = isset($settings->hooks) && $settings->hooks instanceof \stdClass ? ($settings->hooks->Stop ?? null) : null;
         foreach (is_array($stop) ? $stop : [] as $group) {
             foreach ($group instanceof \stdClass && is_array($group->hooks ?? null) ? $group->hooks : [] as $entry) {
-                if ($entry instanceof \stdClass && is_string($entry->command ?? null) && str_contains($entry->command, 'ai:verify:hook')) {
+                if (self::isGateCommand($entry)) {
                     return true;
                 }
             }
@@ -104,12 +137,13 @@ final class AiVerifyInstallCommand extends BaseCommand
     private static function withGate(\stdClass $settings): ?\stdClass
     {
         $merged = clone $settings;
-        $hooks = $merged->hooks ?? new \stdClass();
+        // Absent takes the default; present but null, or any other shape, is refused.
+        $hooks = property_exists($merged, 'hooks') ? $merged->hooks : new \stdClass();
         if (!$hooks instanceof \stdClass) {
             return null;
         }
         $hooks = clone $hooks;
-        $stop = $hooks->Stop ?? [];
+        $stop = property_exists($hooks, 'Stop') ? $hooks->Stop : [];
         if (!is_array($stop)) {
             return null;
         }
