@@ -48,4 +48,13 @@ final class SignalTextTest extends TestCase
         self::assertSame('at Foo.php:12', SignalText::lastLine("Error: boom\n  at Foo.php:12\n"));
         self::assertSame('', SignalText::lastLine("\n\n"));
     }
+
+    /** CodeRabbit on #384: a last tag line is its own signal, and an indent that is not the block's is no continuation. */
+    #[Test]
+    public function only_a_line_wrapped_under_a_tag_joins_it(): void
+    {
+        self::assertSame('final', SignalText::lastLine(" [OK] earlier\n [ERROR] final\n"));
+        self::assertSame('detail', SignalText::lastLine("[INFO] context\n    detail\n"));
+        self::assertSame('a long note that wraps', SignalText::lastLine(" [NOTE] a long note\n        that wraps\n"));
+    }
 }

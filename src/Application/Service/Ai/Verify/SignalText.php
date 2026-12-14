@@ -46,25 +46,41 @@ final class SignalText
      * Where the console block that line $last continues starts, or null when
      * $last is a line of its own.
      *
+     * A block line is ` [TAG] text`; its wrapped lines are indented to where
+     * the text starts, which is how SymfonyStyle writes them. An indented
+     * line under anything else (`[INFO] context` then `    detail`), or a
+     * last line that is itself a tag line, is not a continuation.
+     *
      * @param list<string> $lines
      */
     private static function blockStart(array $lines, int $last): ?int
     {
-        if (preg_match('/^\s/', $lines[$last]) !== 1) {
+        if (self::tagWidth($lines[$last]) !== null) {
+            return null;
+        }
+        $indent = strspn($lines[$last], ' ');
+        if ($indent === 0) {
             return null;
         }
         for ($j = $last - 1; $j >= 0; $j--) {
             if (trim($lines[$j]) === '') {
                 return null;
             }
-            if (preg_match('/^\s*\[[A-Z]+\]\s/', $lines[$j]) === 1) {
-                return $j;
+            $width = self::tagWidth($lines[$j]);
+            if ($width !== null) {
+                return $width === $indent ? $j : null;
             }
-            if (preg_match('/^\s/', $lines[$j]) !== 1) {
+            if (strspn($lines[$j], ' ') !== $indent) {
                 return null;
             }
         }
 
         return null;
+    }
+
+    /** Where the text of a ` [TAG] text` line starts, or null for any other line. */
+    private static function tagWidth(string $line): ?int
+    {
+        return preg_match('/^( ?\[[A-Z]+\] )\S/', $line, $m) === 1 ? strlen($m[1]) : null;
     }
 }
