@@ -84,7 +84,7 @@ final class OwnerScopeEscapeAllowlistTest extends TestCase
                 '{',
                 '    public function report(): array',
                 '    {',
-                '        return array_map(function ($row) { return $row; }, $this->all->acrossOwners($t)->findBy([]));',
+                '        return array_map(function ($row) { return $this->all->acrossOwners($t)->findById($row); }, $ids);',
                 '    }',
                 '',
                 '    public function used(): int',
