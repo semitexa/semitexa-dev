@@ -89,11 +89,33 @@ final class OsAppPlanBuilderTest extends TestCase
         self::assertStringContainsString("{% block title %}{{ 'O\\'Brien\\'s {{ list }}' }}{% endblock %}", $files['src/modules/Shelf/src/Application/View/templates/pages/reading-app.html.twig']);
     }
 
+    /** CodeRabbit, dev#387: a title is free text, and three comment syntaxes and a JS string hold it. */
+    #[Test]
+    public function a_title_that_would_close_a_comment_or_break_a_line_still_parses(): void
+    {
+        $files = $this->plan(['module' => 'Shelf', 'name' => 'Reading', 'title' => "A */ B #} {# C\nD", 'dryRun' => true]);
+
+        foreach ($files as $path => $content) {
+            if (str_ends_with($path, '.php')) {
+                self::assertNotEmpty(token_get_all($content, TOKEN_PARSE), $path); // throws \ParseError on a comment closed early
+            }
+        }
+        $page = $files['src/modules/Shelf/src/Application/View/templates/pages/reading-app.html.twig'];
+        self::assertSame(1, substr_count(explode('{% extends', $page)[0], '#}'), 'the page comment is closed once, by the template');
+        $spec = $files['src/modules/Shelf/tests/E2E/reading-app.spec.ts'];
+        self::assertStringContainsString('test("A */ B #} {# C\\nD: an item added with the form appears in the grid", async', $spec, 'the test name is a JSON string literal, newline escaped');
+        $specComment = explode('test(', $spec)[0];
+        self::assertStringContainsString('A B', $specComment, 'the title is in the spec\'s comment, its closer taken out');
+        self::assertStringNotContainsString('*/ B', $specComment);
+    }
+
     #[Test]
     public function without_tests_it_writes_none(): void
     {
         $paths = array_keys($this->plan(['module' => 'Shelf', 'name' => 'Reading', 'noTest' => true, 'dryRun' => true]));
 
+        self::assertCount(11, $paths, 'the app itself is still planned');
+        self::assertContains('src/modules/Shelf/src/Application/Service/ReadingApp.php', $paths);
         self::assertSame([], array_values(array_filter($paths, static fn (string $p): bool => str_contains($p, '/tests/'))));
     }
 

@@ -33,6 +33,9 @@ final class MakeOsAppCommand extends BaseCommand
     /** {@see MakeServiceCommand::REQUIRED_OPTIONS} */
     public const REQUIRED_OPTIONS = ['module', 'name'];
 
+    /** The --json rejection reason when a package the app stands on is not installed. */
+    public const REASON_MISSING_PACKAGE = 'missing_package';
+
     /**
      * What the generated code stands on, by name: semitexa/dev must not
      * require them, a project without them is told what to install.
@@ -66,11 +69,19 @@ final class MakeOsAppCommand extends BaseCommand
         if ($rejected !== null) {
             return $rejected;
         }
-        $missing = array_keys(array_filter(self::NEEDS, static fn (string $class): bool => !class_exists($class) && !interface_exists($class) && !trait_exists($class)));
+        $needs = self::NEEDS;
+        if ($input->getOption('no-test')) {
+            unset($needs['semitexa/testing']); // only the isolation test stands on it
+        }
+        $missing = array_keys(array_filter($needs, static fn (string $class): bool => !class_exists($class) && !interface_exists($class) && !trait_exists($class)));
         if ($missing !== []) {
-            $io->error(sprintf('An OS app is built on %s, which this project does not have. Install it first: composer require %s', implode(', ', $missing), implode(' ', $missing)));
-
-            return self::FAILURE;
+            return GenerationPreflight::reject(
+                $input,
+                $output,
+                'make:os-app',
+                self::REASON_MISSING_PACKAGE,
+                sprintf('An OS app is built on %s, which this project does not have. Install it first: composer require %s', implode(', ', $missing), implode(' ', $missing)),
+            );
         }
 
         try {
@@ -84,14 +95,14 @@ final class MakeOsAppCommand extends BaseCommand
                 'dryRun' => $input->getOption('dry-run') || !$input->getOption('write'),
             ]);
         } catch (\InvalidArgumentException $e) {
-            $io->error($e->getMessage());
+            GenerationPreflight::reject($input, $output, 'make:os-app', GenerationPreflight::REASON_INVALID_OPTION, $e->getMessage());
 
             return self::INVALID;
         }
 
         $inflector = new NameInflector();
         $entry = '/os/app/' . $inflector->toKebab($inflector->toStudly(self::option($input, 'name') ?? ''));
-        $replayArgs = ReplayArgBuilder::fromInput($input, ['module', 'name', 'item', 'title', 'icon']);
+        $replayArgs = ReplayArgBuilder::fromInput($input, ['module', 'name', 'item', 'title', 'icon'], ['no-test']);
         $steps = [
             'bin/semitexa orm:sync (creates the table), then bin/semitexa server:restart',
             "Open the console and the app's tile, or {$entry} in a signed-in browser",

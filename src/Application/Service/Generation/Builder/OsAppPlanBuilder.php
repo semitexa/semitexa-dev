@@ -63,10 +63,10 @@ final class OsAppPlanBuilder
             'module' => $module,
             'moduleNs' => $moduleNs,
             'appClass' => $app,
-            'appTitle' => $appTitle,
+            'appTitle' => self::commentSafe($appTitle), // only ever inside a comment
             'appTitlePhp' => GenerationInput::phpString($appTitle),
             'appTitleTwig' => GenerationInput::twigString($appTitle),
-            'appTitleJs' => strtr($appTitle, ["\\" => '', "'" => '', '`' => '', '$' => '']),
+            'testNameJs' => (string) json_encode(sprintf('%s: %s %s added with the form appears in the grid', $appTitle, self::article($itemLabel), $itemLabel), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
             'iconPhp' => GenerationInput::phpString($icon),
             'appSummary' => GenerationInput::phpString(sprintf('Open %s: your %s, and a form to add one.', $appTitle, $itemsLabel)),
             'appUseWhen' => GenerationInput::phpString(sprintf('The person wants to open %s or see their %s.', $appTitle, $itemsLabel)),
@@ -117,6 +117,17 @@ final class OsAppPlanBuilder
         }
 
         return new GenerationPlan(command: 'make:os-app', files: $files, dryRun: $params['dryRun']);
+    }
+
+    /**
+     * Free text placed in a PHP, Twig or JS comment: no line break and no
+     * sequence that would end or open a comment early.
+     */
+    private static function commentSafe(string $text): string
+    {
+        $text = (string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $text);
+
+        return trim((string) preg_replace('/\s+/u', ' ', str_replace(['*/', '/*', '#}', '{#'], ' ', $text)));
     }
 
     private static function article(string $noun): string

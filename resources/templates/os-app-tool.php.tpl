@@ -13,7 +13,7 @@ use Semitexa\Core\Tool\ToolInterface;
 use Semitexa\Core\Tool\ToolResult;
 
 /**
- * Adds a {{itemLabel}} for whoever calls it: the assistant in the console. It
+ * Adds one {{itemLabel}} for whoever calls it: the assistant in the console. It
  * runs {{itemsClass}}::add(), the call behind the form's button, so both
  * create the same row, owned by the caller.
  *
