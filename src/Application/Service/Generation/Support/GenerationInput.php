@@ -143,6 +143,7 @@ final class GenerationInput
     private const OPTION_RULES = [
         'module' => self::NAME,
         'name' => self::NAME,
+        'item' => self::NAME,
         'implementation' => self::NAME,
         'payload' => self::NAME,
         'resource' => self::NAME,

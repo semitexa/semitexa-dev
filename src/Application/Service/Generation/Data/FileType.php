@@ -12,4 +12,5 @@ enum FileType: string
     case CssFile = 'css_file';
     case JsFile = 'js_file';
     case YamlFile = 'yaml_file';
+    case TsFile = 'ts_file';
 }

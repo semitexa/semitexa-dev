@@ -1,0 +1,129 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Semitexa\Dev\Tests\Unit\Generation\Builder;
+
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Semitexa\Dev\Application\Service\Generation\Builder\OsAppPlanBuilder;
+use Semitexa\Dev\Application\Service\Generation\Data\PlannedFile;
+use Semitexa\Dev\Application\Service\Generation\Support\NameInflector;
+use Semitexa\Dev\Application\Service\Generation\Support\TemplateRenderer;
+use Semitexa\Dev\Application\Service\Generation\Support\TemplateResolver;
+
+/**
+ * tk-osbase-make-os-app: the safe shape is what is generated. The data is
+ * owner-scoped, the app, the tool and the window are for members, the window
+ * and its feed are console surfaces members may open, one call sits behind
+ * the button and the tool, and the isolation test and page check come along.
+ */
+final class OsAppPlanBuilderTest extends TestCase
+{
+    #[Test]
+    public function it_plans_an_app_isolated_per_account(): void
+    {
+        $files = $this->plan(['module' => 'Shelf', 'name' => 'Reading', 'item' => 'Book', 'title' => 'Reading list', 'dryRun' => true]);
+
+        self::assertSame([
+            'src/modules/Shelf/src/Application/Db/MySQL/Model/ReadingBookResource.php',
+            'src/modules/Shelf/src/Application/Service/ReadingBooks.php',
+            'src/modules/Shelf/src/Application/Ui/Form/AddReadingBookForm.php',
+            'src/modules/Shelf/src/Application/Service/AddReadingBookTool.php',
+            'src/modules/Shelf/src/Application/Service/ReadingApp.php',
+            'src/modules/Shelf/src/Application/Payload/Request/ReadingAppPayload.php',
+            'src/modules/Shelf/src/Application/Payload/Request/ReadingBooksFeed.php',
+            'src/modules/Shelf/src/Application/Handler/PayloadHandler/ReadingAppHandler.php',
+            'src/modules/Shelf/src/Application/Resource/Response/ReadingAppResponse.php',
+            'src/modules/Shelf/src/Application/View/templates/pages/reading-app.html.twig',
+            'src/modules/Shelf/src/Application/View/templates/partials/add-reading-book-form.html.twig',
+            'src/modules/Shelf/tests/Unit/ReadingIsolationTest.php',
+            'src/modules/Shelf/tests/E2E/reading-app.spec.ts',
+        ], array_keys($files));
+
+        self::assertStringContainsString("#[OwnerScoped(column: 'owner_id')]", $files['src/modules/Shelf/src/Application/Db/MySQL/Model/ReadingBookResource.php']);
+        self::assertStringContainsString("#[FromTable(name: 'reading_books')]", $files['src/modules/Shelf/src/Application/Db/MySQL/Model/ReadingBookResource.php']);
+        foreach (['ReadingApp.php', 'AddReadingBookTool.php'] as $declared) {
+            self::assertStringContainsString('audience: ToolAudience::Members', $files['src/modules/Shelf/src/Application/Service/' . $declared], $declared);
+        }
+        foreach (['ReadingAppPayload.php', 'ReadingBooksFeed.php'] as $surface) {
+            self::assertStringContainsString('implements OsContentSurfaceInterface, OsMemberSurfaceInterface', $files['src/modules/Shelf/src/Application/Payload/Request/' . $surface], $surface);
+        }
+        self::assertStringContainsString("entry: '/os/app/reading'", $files['src/modules/Shelf/src/Application/Service/ReadingApp.php']);
+        self::assertStringContainsString("title: 'Reading list'", $files['src/modules/Shelf/src/Application/Service/ReadingApp.php']);
+        self::assertStringContainsString("path: '/os/app/reading/books'", $files['src/modules/Shelf/src/Application/Payload/Request/ReadingBooksFeed.php']);
+    }
+
+    #[Test]
+    public function the_button_and_the_tool_make_one_call(): void
+    {
+        $files = $this->plan(['module' => 'Shelf', 'name' => 'Reading', 'item' => 'Book', 'dryRun' => true]);
+
+        self::assertStringContainsString('$this->items->add(', $files['src/modules/Shelf/src/Application/Ui/Form/AddReadingBookForm.php']);
+        self::assertStringContainsString('$this->items->add(', $files['src/modules/Shelf/src/Application/Service/AddReadingBookTool.php']);
+        self::assertStringContainsString("surfaces: ['web'],", $files['src/modules/Shelf/src/Application/Service/AddReadingBookTool.php'], 'not mcp: a machine credential binds no account, so every call would fail closed');
+        self::assertStringContainsString("submitAction: 'shelf.reading.add-book'", $files['src/modules/Shelf/src/Application/View/templates/partials/add-reading-book-form.html.twig']);
+        self::assertStringContainsString("public const NAME = 'shelf.reading.add-book';", $files['src/modules/Shelf/src/Application/Ui/Form/AddReadingBookForm.php']);
+    }
+
+    #[Test]
+    public function the_window_is_built_from_the_ui_kit_with_no_fetch_of_its_own(): void
+    {
+        $page = $this->plan(['module' => 'Shelf', 'name' => 'Reading', 'dryRun' => true])['src/modules/Shelf/src/Application/View/templates/pages/reading-app.html.twig'];
+
+        self::assertStringContainsString("{% extends '@project-layouts-Os/layouts/window.html.twig' %}", $page);
+        self::assertStringContainsString("component('platform.grid', {endpoint: '/os/app/reading/items'", $page);
+        self::assertStringContainsString("{% include '@project-layouts-Shelf/partials/add-reading-item-form.html.twig' %}", $page);
+        self::assertStringNotContainsString('fetch(', $page);
+        self::assertStringNotContainsString('<script', $page);
+    }
+
+    #[Test]
+    public function free_text_is_written_as_the_string_it_is(): void
+    {
+        $files = $this->plan(['module' => 'Shelf', 'name' => 'Reading', 'title' => "O'Brien's {{ list }}", 'icon' => "x'); evil('", 'dryRun' => true]);
+
+        $app = $files['src/modules/Shelf/src/Application/Service/ReadingApp.php'];
+        self::assertStringContainsString("title: 'O\\'Brien\\'s {{ list }}'", $app);
+        self::assertStringContainsString("icon: 'x\\'); evil(\\''", $app);
+        self::assertStringContainsString("{% block title %}{{ 'O\\'Brien\\'s {{ list }}' }}{% endblock %}", $files['src/modules/Shelf/src/Application/View/templates/pages/reading-app.html.twig']);
+    }
+
+    #[Test]
+    public function without_tests_it_writes_none(): void
+    {
+        $paths = array_keys($this->plan(['module' => 'Shelf', 'name' => 'Reading', 'noTest' => true, 'dryRun' => true]));
+
+        self::assertSame([], array_values(array_filter($paths, static fn (string $p): bool => str_contains($p, '/tests/'))));
+    }
+
+    #[Test]
+    public function a_name_that_is_not_an_identifier_is_refused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->plan(['module' => 'Shelf', 'name' => 'Reading', 'item' => 'Book; drop', 'dryRun' => true]);
+    }
+
+    #[Test]
+    public function a_table_too_long_for_its_index_is_refused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('too long');
+        $this->plan(['module' => 'Shelf', 'name' => str_repeat('Reading', 8), 'item' => 'Book', 'dryRun' => true]);
+    }
+
+    /**
+     * @param array{module: string, name: string, item?: ?string, title?: ?string, icon?: ?string, noTest?: bool, dryRun: bool} $params
+     * @return array<string, string> path => content
+     */
+    private function plan(array $params): array
+    {
+        $plan = (new OsAppPlanBuilder(new NameInflector(), new TemplateResolver(), new TemplateRenderer()))->build($params);
+        self::assertTrue($plan->dryRun);
+
+        return array_combine(
+            array_map(static fn (PlannedFile $f): string => $f->path, $plan->files),
+            array_map(static fn (PlannedFile $f): string => $f->content, $plan->files),
+        );
+    }
+}
