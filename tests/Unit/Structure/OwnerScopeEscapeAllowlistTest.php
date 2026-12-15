@@ -24,7 +24,9 @@ final class OwnerScopeEscapeAllowlistTest extends TestCase
     public const RATIONALE = 'Why: an acrossOwners() call reads the rows of every account of an owner-scoped model, so each one is operator code someone reviewed and listed here; no incident on record (a guard from the start of the owner scope, 2026-12-12).';
 
     /** path relative to the project root => why this file may see every owner. */
-    private const ALLOWED = [];
+    private const ALLOWED = [
+        'packages/semitexa-platform-user/src/Application/Service/AccountUsage.php' => 'report(): the operator\'s usage view (usage:show) sums every account\'s entries; record() and used() stay in the signed-in account\'s scope.',
+    ];
 
     #[Test]
     public function every_escape_from_the_owner_scope_is_on_the_list(): void
