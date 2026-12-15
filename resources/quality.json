@@ -2,7 +2,7 @@
     "_": "This package's share of the Semitexa quality ledger: lower is better. Written only by `bin/semitexa ai:quality`; do not edit by hand.",
     "metrics": {
         "tests.skip-calls": {
-            "count": 29,
+            "count": 30,
             "accepted": [
                 {
                     "at": "2026-11-20",
@@ -15,6 +15,12 @@
                     "from": 28,
                     "to": 29,
                     "reason": "AiCommandsDeclareOutputsTest marks incomplete when the project graph is not built: ai:review-graph:capabilities cannot be compared there, and saying so beats passing (CodeRabbit, dev#350)"
+                },
+                {
+                    "at": "2026-12-15",
+                    "from": 29,
+                    "to": 30,
+                    "reason": "dev#387: MakeOsAppCommandTest skips when semitexa/os, crud or platform-ui is absent; semitexa/dev does not require them, and without them make:os-app refuses before the branches it covers"
                 }
             ]
         }

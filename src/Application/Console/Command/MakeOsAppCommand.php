@@ -40,7 +40,8 @@ final class MakeOsAppCommand extends BaseCommand
      * What the generated code stands on, by name: semitexa/dev must not
      * require them, a project without them is told what to install.
      */
-    private const NEEDS = [
+    /** The package each generated app stands on, and a class that shows it is installed. */
+    public const NEEDS = [
         'semitexa/os' => 'Semitexa\\Os\\Domain\\Contract\\OsMemberSurfaceInterface',
         'semitexa/crud' => 'Semitexa\\Crud\\Attribute\\AsCollectionFeed',
         'semitexa/platform-ui' => 'Semitexa\\PlatformUi\\Attribute\\AsFormSubmitAction',

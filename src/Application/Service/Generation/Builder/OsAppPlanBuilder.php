@@ -45,6 +45,9 @@ final class OsAppPlanBuilder
         $itemLabel = str_replace('-', ' ', $itemKebab);
         $itemsLabel = $itemLabel . 's';
         $appTitle = trim((string) ($params['title'] ?? '')) !== '' ? trim((string) $params['title']) : ucfirst(str_replace('-', ' ', $slug));
+        if (!mb_check_encoding($appTitle, 'UTF-8')) {
+            throw new \InvalidArgumentException('--title is not valid UTF-8.');
+        }
         $table = str_replace('-', '_', $slug . '_' . $itemKebab) . 's';
         $indexName = 'idx_' . $table . '_owner';
         if (strlen($indexName) > self::MAX_IDENTIFIER) {

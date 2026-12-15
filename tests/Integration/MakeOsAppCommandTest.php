@@ -21,8 +21,18 @@ final class MakeOsAppCommandTest extends TestCase
 
     private ?string $originalCwd = null;
 
+    private ?string $rootBefore = null;
+
     protected function setUp(): void
     {
+        $runtime = array_diff_key(MakeOsAppCommand::NEEDS, ['semitexa/testing' => true]);
+        $absent = array_keys(array_filter($runtime, static fn (string $class): bool => !class_exists($class) && !interface_exists($class)));
+        if ($absent !== []) {
+            // verify:accept-test-change semitexa/dev does not require os, crud or platform-ui; without them the command refuses before the branches these tests cover (CodeRabbit dev#387)
+            self::markTestSkipped('make:os-app refuses before planning without ' . implode(', ', $absent) . ', which semitexa/dev does not require.');
+        }
+        $before = (new \ReflectionProperty(ProjectRoot::class, 'root'))->getValue();
+        $this->rootBefore = is_string($before) ? $before : null;
         $this->tmpRoot = sys_get_temp_dir() . '/semitexa-dev-os-app-' . uniqid();
         mkdir($this->tmpRoot . '/src/modules/Shelf', 0755, true);
         file_put_contents($this->tmpRoot . '/composer.json', '{"name":"temp/project"}');
@@ -33,10 +43,13 @@ final class MakeOsAppCommandTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (!isset($this->tmpRoot)) {
+            return; // skipped before the fixture was made
+        }
         if ($this->originalCwd !== null) {
             chdir($this->originalCwd);
         }
-        ProjectRoot::reset();
+        (new \ReflectionProperty(ProjectRoot::class, 'root'))->setValue(null, $this->rootBefore);
         exec('rm -rf ' . escapeshellarg($this->tmpRoot));
     }
 
@@ -51,6 +64,18 @@ final class MakeOsAppCommandTest extends TestCase
         self::assertSame('rejected', $decoded['result']['status']);
         self::assertSame('invalid_option', $decoded['result']['errors'][0]['reason']);
         self::assertStringContainsString('too long', $decoded['result']['errors'][0]['detail']);
+    }
+
+    #[Test]
+    public function a_title_that_is_not_utf8_is_a_json_refusal(): void
+    {
+        $tester = new CommandTester(new MakeOsAppCommand());
+        $exit = $tester->execute(['--module' => 'Shelf', '--name' => 'Reading', '--title' => "Caf\xE9", '--no-test' => true, '--json' => true]);
+
+        self::assertSame(MakeOsAppCommand::INVALID, $exit);
+        $decoded = self::envelope($tester->getDisplay());
+        self::assertSame('invalid_option', $decoded['result']['errors'][0]['reason']);
+        self::assertStringContainsString('UTF-8', $decoded['result']['errors'][0]['detail']);
     }
 
     #[Test]
