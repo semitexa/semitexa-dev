@@ -14,7 +14,7 @@ use Semitexa\Orm\Application\Service\OwnerScopeEscapes;
  *
  * `acrossOwners()` and `OwnerScope::across()` read and write every account's
  * rows of an #[OwnerScoped] model. Each call is operator code someone reviewed,
- * so a call that is not listed here fails, naming its file and line. The
+ * so a call that is not listed here fails, naming its file, method and line. The
  * reader is orm:owner-escapes' own (OwnerScopeEscapes): it lists a call it
  * cannot prove belongs to another class, so this list errs on the long side.
  */
@@ -51,7 +51,7 @@ final class OwnerScopeEscapeAllowlistTest extends TestCase
             [],
             $unlisted,
             "A call reads or writes every account's rows of an #[OwnerScoped] model outside the list.\n"
-            . "Pass the owner instead (forOwner(\$id)), or add the file to ALLOWED with the reason it must see every owner.",
+            . "Pass the owner instead (forOwner(\$id)), or add `path::method` to ALLOWED with the reason that method must see every owner.",
         );
     }
 
@@ -80,8 +80,9 @@ final class OwnerScopeEscapeAllowlistTest extends TestCase
         try {
             file_put_contents($dir . '/Usage.php', implode("\n", [
                 '<?php',
-                'final class Usage',
+                'abstract class Usage',
                 '{',
+                '    abstract protected function shape(): array;',
                 '    public function report(): array',
                 '    {',
                 '        return array_map(function ($row) { return $this->all->acrossOwners($t)->findById($row); }, $ids);',
@@ -89,15 +90,20 @@ final class OwnerScopeEscapeAllowlistTest extends TestCase
                 '',
                 '    public function used(): int',
                 '    {',
-                '        return $this->all->acrossOwners($t)->count();',
+                '        $total = fn () => $this->all->acrossOwners($t)->count();',
+                '        function helper() { return $x->acrossOwners($t)->count(); }',
+                '        return $this->all->acrossOwners($t)->count() + $total();',
                 '    }',
                 '}',
+                '$late = $repository->acrossOwners($t)->findBy([]);',
                 '',
             ]));
             $file = (string) realpath($dir . '/Usage.php');
 
             self::assertSame(
-                ['report', 'used'],
+                // A closure and an arrow function keep their method; a nested named
+                // function is its own; a call after every body is nobody's.
+                ['report', 'used', 'helper', 'used', ''],
                 array_map(static fn (array $e): string => self::enclosingFunction($e['file'], $e['line']), (new OwnerScopeEscapes())->find([$dir])),
             );
             self::assertSame('', self::enclosingFunction($file, 1), 'a line above every function belongs to none');
@@ -108,31 +114,46 @@ final class OwnerScopeEscapeAllowlistTest extends TestCase
     }
 
     /**
-     * The name of the last named function declared at or above $line: the
-     * method a call in a class sits in (a closure inside it has no name and
-     * keeps it). '' above every function.
+     * The named function whose body holds the escape on $line: the method a
+     * call in a class sits in. A closure or an arrow function inside it has
+     * no name and keeps it; a named function nested in it is its own. ''
+     * outside every named function (file level, a property's default).
+     * Braces are counted, so a call after a method's body is not that method's.
      */
     private static function enclosingFunction(string $file, int $line): string
     {
         $source = file_get_contents($file);
         self::assertIsString($source, $file . ' cannot be read');
         $tokens = \PhpToken::tokenize($source);
-        $name = '';
+        /** @var list<array{0: string, 1: int}> $open named functions whose body is open, with its brace depth */
+        $open = [];
+        $depth = 0;
+        $pending = null;
         foreach ($tokens as $i => $token) {
-            if ($token->line > $line) {
-                break;
-            }
-            if (!$token->is(T_FUNCTION)) {
-                continue;
-            }
-            // `function &name(`: skip whitespace, comments and a by-reference mark.
-            for ($j = $i + 1; isset($tokens[$j]) && ($tokens[$j]->isIgnorable() || $tokens[$j]->text === '&'); $j++);
-            if (isset($tokens[$j]) && $tokens[$j]->is(T_STRING)) {
-                $name = $tokens[$j]->text;
+            if ($token->is(T_FUNCTION)) {
+                // `function &name(`: skip whitespace, comments and a by-reference mark.
+                for ($j = $i + 1; isset($tokens[$j]) && ($tokens[$j]->isIgnorable() || $tokens[$j]->text === '&'); $j++);
+                $pending = isset($tokens[$j]) && $tokens[$j]->is(T_STRING) ? $tokens[$j]->text : null;
+            } elseif ($token->text === ';' && $pending !== null) {
+                // An abstract or interface method: no body.
+                $pending = null;
+            } elseif ($token->text === '{' || $token->is([T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES])) {
+                $depth++;
+                if ($pending !== null) {
+                    $open[] = [$pending, $depth];
+                    $pending = null;
+                }
+            } elseif ($token->text === '}') {
+                if ($open !== [] && $open[count($open) - 1][1] === $depth) {
+                    array_pop($open);
+                }
+                $depth--;
+            } elseif ($token->line === $line && $token->is(T_STRING) && in_array($token->text, ['acrossOwners', 'across'], true)) {
+                return $open === [] ? '' : $open[count($open) - 1][0];
             }
         }
 
-        return $name;
+        return '';
     }
 
     /** @return array<string, string> */
