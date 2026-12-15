@@ -29,6 +29,7 @@ final class OwnerScopeEscapeAllowlistTest extends TestCase
      * class that starts reading across owners fails (CodeRabbit, dev#385).
      */
     private const ALLOWED = [
+        'packages/semitexa-os/src/Application/Service/ConversationStore.php::nextTurnsOfOneOwner' => 'nextTurnsOfOneOwner(): the weaver, a background timer with no account, keeps one cursor over every conversation of the site and weaves each batch, one person\'s turns, for that person; every other read and write of the transcript stays in the signed-in person\'s scope.',
         'packages/semitexa-platform-user/src/Application/Service/AccountUsage.php::report' => 'report(): the operator\'s usage view (usage:show) sums every account\'s entries; record() and used() stay in the signed-in account\'s scope.',
     ];
 
