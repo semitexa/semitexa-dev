@@ -63,7 +63,7 @@ final class JsonResultFormatter
         if ($result->conflicts !== []) {
             $out[] = [
                 'cmd'  => $result->command,
-                'args' => [...$replayArgs, '--force', '--json'],
+                'args' => [...$replayArgs, '--write', '--force', '--json'], // --force alone only plans
                 'why'  => 'overwrite existing files after you\'ve reviewed the conflicts',
             ];
             $out[] = [

@@ -67,15 +67,30 @@ final class MakeOsAppCommandTest extends TestCase
         self::assertSame([], array_values(array_filter($decoded['result']['created'], static fn (string $path): bool => str_contains($path, '/tests/'))));
     }
 
+    #[Test]
+    public function a_conflict_s_recovery_command_writes_rather_than_plans(): void
+    {
+        $tester = new CommandTester(new MakeOsAppCommand());
+        $tester->execute(['--module' => 'Shelf', '--name' => 'Reading', '--no-test' => true, '--write' => true, '--json' => true]);
+        $exit = $tester->execute(['--module' => 'Shelf', '--name' => 'Reading', '--no-test' => true, '--write' => true, '--json' => true]);
+
+        self::assertNotSame(0, $exit, 'the second write meets the files of the first');
+        $decoded = self::envelope($tester->getDisplay());
+        self::assertSame('make:os-app', $decoded['next_command'][0]['cmd'] ?? null);
+        $args = $decoded['next_command'][0]['args'];
+        self::assertContains('--force', $args);
+        self::assertContains('--write', $args, 'without --write the command only plans, and nothing is overwritten');
+    }
+
     /**
-     * @return array{result: array{status: string, created: list<string>, errors: list<array{reason: string, detail: string}>}, next_command: list<array{args: list<string>}>}
+     * @return array{result: array{status: string, created: list<string>, errors: list<array{reason: string, detail: string}>}, next_command: list<array{cmd: string, args: list<string>}>}
      */
     private static function envelope(string $display): array
     {
         $decoded = json_decode(trim($display), true);
         self::assertIsArray($decoded, 'an answer under --json is JSON: ' . $display);
 
-        /** @var array{result: array{status: string, created: list<string>, errors: list<array{reason: string, detail: string}>}, next_command: list<array{args: list<string>}>} */
+        /** @var array{result: array{status: string, created: list<string>, errors: list<array{reason: string, detail: string}>}, next_command: list<array{cmd: string, args: list<string>}>} */
         return $decoded;
     }
 }
