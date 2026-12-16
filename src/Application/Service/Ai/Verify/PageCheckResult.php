@@ -161,7 +161,11 @@ final readonly class PageCheckResult
             && !$this->anyStylesheetUnloaded($target->triggeredBy, self::stylesheetsIn($seen['modes'], 'dark'))) {
             $shown = is_string($target->commandInput['path'] ?? null) ? $target->commandInput['path'] : '';
 
-            return new VerificationResult($target, VerificationResult::STATUS_PASS, 0, sprintf('%s answers 404 by design (%s), opened in light and dark: no contrast, label or skin finding', $shown, $accepted));
+            // The page's verdict, not coverage: a declared 404 may render another template than
+            // the changed one that chose the page, so it vouches for no changed file (review, dev#388).
+            $verdictOnly = new VerificationTarget($target->type, $target->id, $target->reason, [], $target->commandName, $target->commandInput, $target->filePath, $target->testFilter);
+
+            return new VerificationResult($verdictOnly, VerificationResult::STATUS_PASS, 0, sprintf('%s answers 404 by design (%s), opened in light and dark: no contrast, label or skin finding; credits no changed file', $shown, $accepted));
         }
 
         // A page in one mode and no page in the other is not "no page": what the other mode showed was
@@ -327,7 +331,8 @@ final readonly class PageCheckResult
         // A `//` comment token of PHP's own, not a line inside a /* block */ or a string that
         // looks like one, and alone on its line, not after code (review, dev#388); the reason on
         // that line, 20 characters or more.
-        $lines = preg_split('/\R/', $source) ?: [];
+        // PHP's own line ends: byte-mode \R also splits on 0x85, a byte inside UTF-8 letters (review, dev#388).
+        $lines = preg_split('/\r\n|\r|\n/', $source) ?: [];
         foreach (token_get_all($source) as $token) {
             if (!is_array($token) || $token[0] !== T_COMMENT || !str_starts_with($token[1], '//')) {
                 continue;
@@ -359,7 +364,7 @@ final readonly class PageCheckResult
         foreach ($triggers as $file) {
             $path = is_file($file) ? $file : $this->projectRoot . '/' . ltrim($file, '/');
             $saved = @filemtime($path);
-            if ($saved === false || $saved >= (int) floor($openedAt)) {
+            if ($saved === false || !is_readable($path) || $saved >= (int) floor($openedAt)) {
                 return false;
             }
         }

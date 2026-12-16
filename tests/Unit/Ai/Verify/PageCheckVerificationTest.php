@@ -400,9 +400,24 @@ final class PageCheckVerificationTest extends TestCase
         $template = $this->root . '/signup.html.twig';
         file_put_contents($template, '<p>closed</p>');
         touch($template, time() - 3600);
-        self::assertSame(VerificationResult::STATUS_PASS, $this->check('/signup', 'run-1', [$template], $declared)->status);
+        $passed = $this->check('/signup', 'run-1', [$template], $declared);
+        self::assertSame(VerificationResult::STATUS_PASS, $passed->status);
+        // The page's verdict only: a 404 may render another template than the one that chose it,
+        // so the changed template is not counted as checked (review, dev#388).
+        self::assertSame([], $passed->target->triggeredBy);
+        // A changed file that cannot be read is no evidence either.
+        chmod($template, 0);
+        if (!is_readable($template)) {
+            self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [$template], $declared)->status);
+        }
+        chmod($template, 0644);
         touch($template, time() + 5);
         self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [$template], $declared)->status);
+        // A comment of UTF-8 letters before the line is no reason to lose it: 0x85 is no line end (review, dev#388).
+        $cyrillic = $this->root . '/CyrillicPayload.php';
+        file_put_contents($cyrillic, "<?php\n// х\n// verify:accept-not-found 404 until the site opens registration\nfinal class X {}\n");
+        touch($cyrillic, time() - 3600);
+        self::assertSame(VerificationResult::STATUS_PASS, $this->check('/signup', 'run-1', [], $cyrillic)->status);
         // A CRLF file declares it as well.
         $crlf = $this->root . '/CrlfPayload.php';
         file_put_contents($crlf, "<?php\r\n// verify:accept-not-found the sign-up page answers 404 until the site opens it\r\nfinal class X {}\r\n");
