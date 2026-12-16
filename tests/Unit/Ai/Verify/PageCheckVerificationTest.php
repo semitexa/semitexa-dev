@@ -398,11 +398,10 @@ final class PageCheckVerificationTest extends TestCase
         $this->seen('/signup', ['light' => [404, [$own]], 'dark' => [404, [$own]]], null, 'https://staging.example.com');
         self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $declared)->status);
         $this->seen('/signup', ['light' => [404, [$own]], 'dark' => [404, [$own]]]);
-        // A server started after the report: it never gave those answers (review, dev#388).
-        $report = $this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/signup');
-        touch($report, time() - 120);
+        // A server started after the browser's first request: it never gave every answer (review, dev#388).
+        $this->seen('/signup', ['light' => [404, [$own]], 'dark' => [404, [$own]]], null, 'http://localhost:9502', (float) (time() - 120));
         self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $declared)->status);
-        touch($report, time());
+        $this->seen('/signup', ['light' => [404, [$own]], 'dark' => [404, [$own]]]);
         // Saved in the second the server started: no evidence it was loaded.
         clearstatcache();
         touch($declared, (int) filemtime($this->root . '/var/run/semitexa.pid'));
@@ -701,13 +700,13 @@ final class PageCheckVerificationTest extends TestCase
      * @param array<string, array{int, list<string>}> $modes
      * @param list<string>|null $stylesheets what the page loaded
      */
-    private function seen(string $path, array $modes, ?array $stylesheets = null, string $origin = 'http://localhost:9502'): void
+    private function seen(string $path, array $modes, ?array $stylesheets = null, string $origin = 'http://localhost:9502', ?float $openedAt = null): void
     {
         $out = [];
         foreach ($modes as $mode => [$status, $findings]) {
             $out[$mode] = ['status' => $status, 'html' => true, 'findings' => $findings, 'stylesheets' => $stylesheets ?? []] + ($status === 0 ? ['error' => 'net::ERR_CONNECTION_REFUSED'] : []);
         }
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName($path), json_encode(['path' => $path, 'origin' => $origin, 'modes' => $out]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName($path), json_encode(['path' => $path, 'origin' => $origin, 'openedAt' => $openedAt ?? microtime(true), 'modes' => $out]));
     }
 
     /** @param list<string> $triggers the changed files that chose the page */

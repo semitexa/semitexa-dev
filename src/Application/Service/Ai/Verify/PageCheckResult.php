@@ -149,11 +149,12 @@ final readonly class PageCheckResult
         $accepted = $notFound === count(self::MODES) && $missing === [] && $nonHtmlModes === []
             ? self::acceptedNotFound($declaredIn)
             : null;
-        // The answers must come from this workspace's app, started before the file was saved and
-        // still the one running when the browser filed them: a configured URL may reach another
-        // instance, and a restart after the report would vouch for answers it never gave (review, dev#388).
-        $report = "{$dir}/pages/" . self::fileName(is_string($path) ? $path : '');
-        if ($accepted !== null && self::openedHere($seen['origin'] ?? null) && $this->declaredBeforeServerStart($declaredIn, $report)
+        // The answers must come from this workspace's app, started after the file was saved and
+        // before the browser's first request: a configured URL may reach another instance, and a
+        // restart during the check would vouch for answers its process never gave (review, dev#388).
+        $openedAt = $seen['openedAt'] ?? null;
+        if ($accepted !== null && self::openedHere($seen['origin'] ?? null)
+            && (is_int($openedAt) || is_float($openedAt)) && $this->declaredBeforeServerStart($declaredIn, (float) $openedAt)
             && self::withoutOwnNotFound($found) === []
             && !$this->anyStylesheetUnloaded($target->triggeredBy, self::stylesheetsIn($seen['modes'], 'light'))
             && !$this->anyStylesheetUnloaded($target->triggeredBy, self::stylesheetsIn($seen['modes'], 'dark'))) {
@@ -373,22 +374,21 @@ final readonly class PageCheckResult
     }
 
     /**
-     * Positive evidence the running server loaded the file and served what the report holds:
-     * a pid file strictly newer than the file and strictly older than the report. The same
-     * second is no evidence: a file saved just after the start shares it, and a restart after
-     * the report would vouch for answers its process never gave (review, dev#388).
+     * Positive evidence one server process loaded the file and gave every answer: its pid file
+     * strictly newer than the file and older than the browser's first request. The same second
+     * is no evidence: a file saved just after the start shares it, and a server started during
+     * the check never gave the answers before it (review, dev#388).
      */
-    private function declaredBeforeServerStart(string $file, string $report): bool
+    private function declaredBeforeServerStart(string $file, float $openedAt): bool
     {
         $declared = $file !== '' ? @filemtime($file) : false;
-        $reported = @filemtime($report);
-        if ($declared === false || $reported === false) {
+        if ($declared === false) {
             return false;
         }
         foreach (['var/run/semitexa.pid', 'var/swoole.pid'] as $pid) {
             $started = @filemtime($this->projectRoot . '/' . $pid);
             if ($started !== false) {
-                return $declared < $started && $started < $reported;
+                return $declared < $started && $started < $openedAt;
             }
         }
 
