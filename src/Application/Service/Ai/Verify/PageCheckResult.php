@@ -315,8 +315,8 @@ final readonly class PageCheckResult
     {
         $source = $file !== '' ? @file_get_contents($file) : false;
         // On its own line, the reason on that line: \s would cross into the next one and read
-        // `final class X {}` as the reason (review, dev#388).
-        if (!is_string($source) || preg_match('#^[ \t]*//[ \t]*verify:accept-not-found[ \t]+([^\r\n]*)$#m', $source, $m) !== 1) {
+        // `final class X {}` as the reason; a CRLF file keeps its \r before the end (review, dev#388).
+        if (!is_string($source) || preg_match('#^[ \t]*//[ \t]*verify:accept-not-found[ \t]+([^\r\n]*)\r?$#m', $source, $m) !== 1) {
             return null;
         }
         $why = trim($m[1]);

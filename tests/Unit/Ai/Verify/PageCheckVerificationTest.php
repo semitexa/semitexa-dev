@@ -389,8 +389,14 @@ final class PageCheckVerificationTest extends TestCase
             touch($bare, time() - 3600);
             self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $bare)->status, "declaration {$i}");
         }
+        // A CRLF file declares it as well.
+        $crlf = $this->root . '/CrlfPayload.php';
+        file_put_contents($crlf, "<?php\r\n// verify:accept-not-found the sign-up page answers 404 until the site opens it\r\nfinal class X {}\r\n");
+        touch($crlf, time() - 3600);
+        self::assertSame(VerificationResult::STATUS_PASS, $this->check('/signup', 'run-1', [], $crlf)->status);
         // Saved in the second the server started: no evidence it was loaded.
-        touch($declared, time() - 60);
+        clearstatcache();
+        touch($declared, (int) filemtime($this->root . '/var/run/semitexa.pid'));
         self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $declared)->status);
         touch($declared, time() - 3600);
         // A second 404 is something else missing, and a finding is a finding.
