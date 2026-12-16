@@ -401,6 +401,10 @@ final class PageCheckVerificationTest extends TestCase
         // A server started after the browser's first request: it never gave every answer (review, dev#388).
         $this->seen('/signup', ['light' => [404, [$own]], 'dark' => [404, [$own]]], null, 'http://localhost:9502', (float) (time() - 120));
         self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $declared)->status);
+        // In the second the server started: a start late in that second may follow the request (review, dev#388).
+        clearstatcache();
+        $this->seen('/signup', ['light' => [404, [$own]], 'dark' => [404, [$own]]], null, 'http://localhost:9502', (int) filemtime($this->root . '/var/run/semitexa.pid') + 0.2);
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $declared)->status);
         $this->seen('/signup', ['light' => [404, [$own]], 'dark' => [404, [$own]]]);
         // Saved in the second the server started: no evidence it was loaded.
         clearstatcache();

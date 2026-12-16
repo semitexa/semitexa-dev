@@ -388,7 +388,8 @@ final readonly class PageCheckResult
         foreach (['var/run/semitexa.pid', 'var/swoole.pid'] as $pid) {
             $started = @filemtime($this->projectRoot . '/' . $pid);
             if ($started !== false) {
-                return $declared < $started && $started < $openedAt;
+                // Whole seconds: a pid file of second 100 may be a start at 100.8, after a request at 100.2.
+                return $declared < $started && $started < (int) floor($openedAt);
             }
         }
 
