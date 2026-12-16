@@ -155,6 +155,7 @@ final readonly class PageCheckResult
         $openedAt = $seen['openedAt'] ?? null;
         if ($accepted !== null && self::openedHere($seen['origin'] ?? null)
             && (is_int($openedAt) || is_float($openedAt)) && $this->declaredBeforeServerStart($declaredIn, (float) $openedAt)
+            && $this->savedBefore($target->triggeredBy, (float) $openedAt)
             && self::withoutOwnNotFound($found) === []
             && !$this->anyStylesheetUnloaded($target->triggeredBy, self::stylesheetsIn($seen['modes'], 'light'))
             && !$this->anyStylesheetUnloaded($target->triggeredBy, self::stylesheetsIn($seen['modes'], 'dark'))) {
@@ -320,14 +321,43 @@ final readonly class PageCheckResult
     private static function acceptedNotFound(string $file): ?string
     {
         $source = $file !== '' ? @file_get_contents($file) : false;
-        // On its own line, the reason on that line: \s would cross into the next one and read
-        // `final class X {}` as the reason; a CRLF file keeps its \r before the end (review, dev#388).
-        if (!is_string($source) || preg_match('#^[ \t]*//[ \t]*verify:accept-not-found[ \t]+([^\r\n]*)\r?$#m', $source, $m) !== 1) {
+        if (!is_string($source)) {
             return null;
         }
-        $why = trim($m[1]);
+        // A `//` comment token of PHP's own, not a line inside a /* block */ or a string that
+        // looks like one (review, dev#388); the reason on that line, 20 characters or more.
+        foreach (token_get_all($source) as $token) {
+            if (!is_array($token) || $token[0] !== T_COMMENT || !str_starts_with($token[1], '//')) {
+                continue;
+            }
+            if (preg_match('#\A//[ \t]*verify:accept-not-found[ \t]+([^\r\n]*)#', $token[1], $m) === 1) {
+                $why = trim($m[1]);
 
-        return mb_strlen($why) >= 20 ? $why : null;
+                return mb_strlen($why) >= 20 ? $why : null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether every changed file that chose the page was saved before the browser's first
+     * request: a template edited after the page was looked at would take credit for a look at
+     * its older bytes (review, dev#388). A file that cannot be read is no evidence.
+     *
+     * @param list<string> $triggers
+     */
+    private function savedBefore(array $triggers, float $openedAt): bool
+    {
+        foreach ($triggers as $file) {
+            $path = is_file($file) ? $file : $this->projectRoot . '/' . ltrim($file, '/');
+            $saved = @filemtime($path);
+            if ($saved === false || $saved >= (int) floor($openedAt)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

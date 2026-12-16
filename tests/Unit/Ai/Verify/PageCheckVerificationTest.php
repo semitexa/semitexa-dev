@@ -389,6 +389,20 @@ final class PageCheckVerificationTest extends TestCase
             touch($bare, time() - 3600);
             self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $bare)->status, "declaration {$i}");
         }
+        // A marker inside a /* block */ or a string is no declaration (review, dev#388).
+        foreach (["/*\n// verify:accept-not-found 404 until the site opens registration\n*/\nfinal class X {}\n", "\$x = '\n// verify:accept-not-found 404 until the site opens registration\n';\n"] as $i => $body) {
+            $hidden = $this->root . "/Hidden{$i}Payload.php";
+            file_put_contents($hidden, "<?php\n" . $body);
+            touch($hidden, time() - 3600);
+            self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $hidden)->status, "hidden {$i}");
+        }
+        // A changed file that chose the page, saved after the browser looked: no credit for its new bytes.
+        $template = $this->root . '/signup.html.twig';
+        file_put_contents($template, '<p>closed</p>');
+        touch($template, time() - 3600);
+        self::assertSame(VerificationResult::STATUS_PASS, $this->check('/signup', 'run-1', [$template], $declared)->status);
+        touch($template, time() + 5);
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [$template], $declared)->status);
         // A CRLF file declares it as well.
         $crlf = $this->root . '/CrlfPayload.php';
         file_put_contents($crlf, "<?php\r\n// verify:accept-not-found the sign-up page answers 404 until the site opens it\r\nfinal class X {}\r\n");
