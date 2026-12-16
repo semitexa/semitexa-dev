@@ -1,8 +1,8 @@
 {
     "artifact": "semitexa.dev.capability-index/v1",
-    "generated_at": "2026-12-13T01:43:59+00:00",
+    "generated_at": "2026-12-15T22:16:24+00:00",
     "source_version": "dev-master@f2123f4",
-    "count": 87,
+    "count": 88,
     "packages": [
         "semitexa/api",
         "semitexa/assistant",
@@ -56,7 +56,7 @@
     "not_packages": {
         "semitexa-companion": "browser extension"
     },
-    "content_hash": "82ea40ff031a7669a228056dd7bfc6fa9f96a9f6377f3b27155b7e7484745fd0",
+    "content_hash": "4fab300bd8b3adc55506858bb16ceacf83c4904dfb39c8127805aa2633c1b2f3",
     "capabilities": [
         {
             "id": "api.external",
@@ -586,6 +586,23 @@
             "declared_by": "Semitexa\\Orm\\Capabilities",
             "declared_by_short": "Capabilities",
             "package": "semitexa/orm"
+        },
+        {
+            "id": "os.app",
+            "summary": "An app of the console that a site's members can open, each seeing only their own data: one window built from the UI kit, and one action behind its button and the assistant's tool.",
+            "use_when": "People who are not the site's staff (customers, members, testers) need their own small tool inside the console: notes, a list, a tracker, where one person must never see another's rows.",
+            "avoid_when": "The data is the site's, shared by its staff (an admin grid or a CMS page), or the screen is a public page outside the console.",
+            "replaces": [
+                "a members-only page that filters its query by the signed-in user id by hand",
+                "a window page that fetch()es its own JSON route and builds the table in JavaScript",
+                "one controller for the button and a second, different code path for the assistant"
+            ],
+            "usage": "bin/semitexa make:os-app --module=Shelf --name=Reading --item=Book --write\n# generates, in src/modules/Shelf:\n#  ReadingBookResource   #[OwnerScoped] + #[TenantScoped]: reads filtered, writes stamped with the account\n#  ReadingBooks->add()  the one write, called by AddReadingBookForm (the button) and AddReadingBookTool (#[AsTool], audience: Members)\n#  ReadingApp            #[AsApp(entry: '/os/app/reading', audience: ToolAudience::Members)]\n#  ReadingAppPayload, ReadingBooksFeed   implement OsContentSurfaceInterface, OsMemberSurfaceInterface\n#  reading-app.html.twig {% extends '@project-layouts-Os/layouts/window.html.twig' %}: the form + component('platform.grid', {endpoint: '/os/app/reading/books'})\n#  ReadingIsolationTest  two accounts via asAccount(); fails if #[OwnerScoped] is removed\nbin/semitexa orm:sync && bin/semitexa server:restart",
+            "see_also": "os.shell",
+            "kind": "package",
+            "declared_by": "Semitexa\\Os\\Capabilities",
+            "declared_by_short": "Capabilities",
+            "package": "semitexa/os"
         },
         {
             "id": "os.music",
