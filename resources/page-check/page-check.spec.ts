@@ -152,7 +152,8 @@ for (const path of pages) {
                 await context.close();
             }
         }
-        writeFileSync(join(out, `${file}.json`), JSON.stringify({ path, modes }, null, 1));
+        // The origin it opened: a 404 a payload declares is judged only on this workspace's own app (review, dev#388).
+        writeFileSync(join(out, `${file}.json`), JSON.stringify({ path, origin: new URL(base).origin, modes }, null, 1));
 
         // A mode never reached is no pass either: PageCheckResult reads it as incomplete, and the log says so.
         const norm = (p: string) => { try { return decodeURIComponent(p).replace(/\/+$/, ''); } catch { return p.replace(/\/+$/, ''); } };

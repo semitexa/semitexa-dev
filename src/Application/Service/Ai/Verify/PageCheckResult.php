@@ -149,7 +149,12 @@ final readonly class PageCheckResult
         $accepted = $notFound === count(self::MODES) && $missing === [] && $nonHtmlModes === []
             ? self::acceptedNotFound($declaredIn)
             : null;
-        if ($accepted !== null && $this->declaredBeforeServerStart($declaredIn) && self::withoutOwnNotFound($found) === []
+        // The answers must come from this workspace's app, started before the file was saved and
+        // still the one running when the browser filed them: a configured URL may reach another
+        // instance, and a restart after the report would vouch for answers it never gave (review, dev#388).
+        $report = "{$dir}/pages/" . self::fileName(is_string($path) ? $path : '');
+        if ($accepted !== null && self::openedHere($seen['origin'] ?? null) && $this->declaredBeforeServerStart($declaredIn, $report)
+            && self::withoutOwnNotFound($found) === []
             && !$this->anyStylesheetUnloaded($target->triggeredBy, self::stylesheetsIn($seen['modes'], 'light'))
             && !$this->anyStylesheetUnloaded($target->triggeredBy, self::stylesheetsIn($seen['modes'], 'dark'))) {
             $shown = is_string($target->commandInput['path'] ?? null) ? $target->commandInput['path'] : '';
@@ -359,20 +364,31 @@ final readonly class PageCheckResult
         return is_array($view) ? $view['stylesheets'] ?? null : null;
     }
 
+    /** The runner's default, inside the app's own network: loopback. A configured public URL is not. */
+    private static function openedHere(mixed $origin): bool
+    {
+        $host = is_string($origin) ? parse_url($origin, PHP_URL_HOST) : null;
+
+        return in_array($host, ['localhost', '127.0.0.1', '[::1]'], true);
+    }
+
     /**
-     * Positive evidence the running server loaded the file: a pid file strictly newer than it.
-     * The same second is no evidence: a file saved just after the start shares it (review, dev#388).
+     * Positive evidence the running server loaded the file and served what the report holds:
+     * a pid file strictly newer than the file and strictly older than the report. The same
+     * second is no evidence: a file saved just after the start shares it, and a restart after
+     * the report would vouch for answers its process never gave (review, dev#388).
      */
-    private function declaredBeforeServerStart(string $file): bool
+    private function declaredBeforeServerStart(string $file, string $report): bool
     {
         $declared = $file !== '' ? @filemtime($file) : false;
-        if ($declared === false) {
+        $reported = @filemtime($report);
+        if ($declared === false || $reported === false) {
             return false;
         }
         foreach (['var/run/semitexa.pid', 'var/swoole.pid'] as $pid) {
             $started = @filemtime($this->projectRoot . '/' . $pid);
             if ($started !== false) {
-                return $declared < $started;
+                return $declared < $started && $started < $reported;
             }
         }
 
