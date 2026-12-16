@@ -356,6 +356,44 @@ final class PageCheckVerificationTest extends TestCase
         self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/gone', 'run-1')->status);
     }
 
+    /**
+     * A page a site has not switched on answers 404 with a page of its own; its payload says so
+     * (`// verify:accept-not-found <why>`) and the page is judged as it is shown
+     * (tk-page-check-deliberate-not-found, found on /os/signup while registration is closed).
+     */
+    #[Test]
+    public function a_404_the_payload_declares_is_judged_as_the_page_it_shows(): void
+    {
+        is_dir($this->root . '/var/run') || mkdir($this->root . '/var/run', 0777, true);
+        touch($this->root . '/var/run/semitexa.pid', time() - 60);
+        $declared = $this->root . '/SignUpPayload.php';
+        file_put_contents($declared, "<?php\n// verify:accept-not-found 404 until the site opens registration\nfinal class SignUpPayload {}\n");
+        touch($declared, time() - 3600);
+        $undeclared = $this->root . '/OtherPayload.php';
+        file_put_contents($undeclared, "<?php\nfinal class OtherPayload {}\n");
+        touch($undeclared, time() - 3600);
+        $own = 'console: Failed to load resource: the server responded with a status of 404 (Not Found)';
+        $this->seen('/signup', ['light' => [404, [$own]], 'dark' => [404, [$own]]]);
+        $this->seen('/missing-css', ['light' => [404, [$own, $own]], 'dark' => [404, [$own]]]);
+        $this->seen('/contrast', ['light' => [404, [$own, 'color-contrast x2']], 'dark' => [404, [$own]]]);
+
+        $accepted = $this->check('/signup', 'run-1', [], $declared);
+        self::assertSame(VerificationResult::STATUS_PASS, $accepted->status);
+        self::assertStringContainsString('answers 404 by design (404 until the site opens registration)', (string) $accepted->signal);
+        // The same answer without the line is the failure it may be.
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $undeclared)->status);
+        // A second 404 is something else missing, and a finding is a finding.
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/missing-css', 'run-1', [], $declared)->status);
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/contrast', 'run-1', [], $declared)->status);
+        // Changed since the server started: the server is behind, whatever the line says.
+        touch($declared, time());
+        self::assertSame(VerificationResult::STATUS_INCOMPLETE, $this->check('/signup', 'run-1', [], $declared)->status);
+        // No server start to compare with: no evidence the line is about what answered.
+        touch($declared, time() - 3600);
+        unlink($this->root . '/var/run/semitexa.pid');
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $declared)->status);
+    }
+
     #[Test]
     public function the_restart_note_does_not_say_a_restart_could_change_nothing_when_pages_were_opened(): void
     {

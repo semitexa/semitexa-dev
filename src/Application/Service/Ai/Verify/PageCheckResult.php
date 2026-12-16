@@ -139,6 +139,24 @@ final readonly class PageCheckResult
                 . 'the server answers from the code before that change, not this one. Restart it (bin/semitexa server:restart app) and verify again');
         }
 
+        // 404 by design: a page a site has not switched on (sign-up while registration is closed)
+        // answers 404 with a page of its own, and its payload says so on a line of its own,
+        // `// verify:accept-not-found <why>` (tk-page-check-deliberate-not-found). Only with the
+        // server known to have loaded that file, both modes an HTML 404 and nothing else found:
+        // the document's own "Failed to load resource" line once per mode, nothing more. Without
+        // the line a 404 stays the failure it may be (review, dev#226).
+        $declaredIn = is_string($target->commandInput['declared_in'] ?? null) ? $target->commandInput['declared_in'] : '';
+        $accepted = $notFound === count(self::MODES) && $missing === [] && $nonHtmlModes === []
+            ? self::acceptedNotFound($declaredIn)
+            : null;
+        if ($accepted !== null && $this->declaredBeforeServerStart($declaredIn) && self::withoutOwnNotFound($found) === []
+            && !$this->anyStylesheetUnloaded($target->triggeredBy, self::stylesheetsIn($seen['modes'], 'light'))
+            && !$this->anyStylesheetUnloaded($target->triggeredBy, self::stylesheetsIn($seen['modes'], 'dark'))) {
+            $shown = is_string($target->commandInput['path'] ?? null) ? $target->commandInput['path'] : '';
+
+            return new VerificationResult($target, VerificationResult::STATUS_PASS, 0, sprintf('%s answers 404 by design (%s), opened in light and dark: no contrast, label or skin finding', $shown, $accepted));
+        }
+
         // A page in one mode and no page in the other is not "no page": what the other mode showed was
         // never looked at as this one, so it is no pass and no skip either (review, dev#260).
         // Said only when the other mode was a page: one not reached is reported as that (independent review).
@@ -289,6 +307,72 @@ final readonly class PageCheckResult
     }
 
     /** Whether $file changed after the running server started (its pid file is written at start). */
+    /**
+     * The reason a payload gives for answering 404 by design: a line `// verify:accept-not-found
+     * <why>` in the file that declares the route, the why 20 characters or more. Null without one.
+     */
+    private static function acceptedNotFound(string $file): ?string
+    {
+        $source = $file !== '' ? @file_get_contents($file) : false;
+        if (!is_string($source) || preg_match('#^\s*//\s*verify:accept-not-found\s+(\S.{19,})$#m', $source, $m) !== 1) {
+            return null;
+        }
+
+        return trim($m[1]);
+    }
+
+    /**
+     * The findings left once a 404's own are taken out: "HTTP 404" and one console line for the
+     * document per mode. A second such line is a stylesheet or a script that is missing too.
+     *
+     * @param list<string> $found
+     * @return list<string>
+     */
+    private static function withoutOwnNotFound(array $found): array
+    {
+        $left = [];
+        $taken = [];
+        foreach ($found as $finding) {
+            foreach (self::MODES as $mode) {
+                if ($finding === "{$mode}: HTTP 404") {
+                    continue 2;
+                }
+                if ($finding === "{$mode}: console: Failed to load resource: the server responded with a status of 404 (Not Found)" && !isset($taken[$mode])) {
+                    $taken[$mode] = true;
+                    continue 2;
+                }
+            }
+            $left[] = $finding;
+        }
+
+        return $left;
+    }
+
+    /** @param array<mixed> $modes */
+    private static function stylesheetsIn(array $modes, string $mode): mixed
+    {
+        $view = $modes[$mode] ?? null;
+
+        return is_array($view) ? $view['stylesheets'] ?? null : null;
+    }
+
+    /** Positive evidence the running server loaded the file: a pid file newer than it. */
+    private function declaredBeforeServerStart(string $file): bool
+    {
+        $declared = $file !== '' ? @filemtime($file) : false;
+        if ($declared === false) {
+            return false;
+        }
+        foreach (['var/run/semitexa.pid', 'var/swoole.pid'] as $pid) {
+            $started = @filemtime($this->projectRoot . '/' . $pid);
+            if ($started !== false) {
+                return $declared <= $started;
+            }
+        }
+
+        return false;
+    }
+
     private function declaredSinceServerStart(string $file): bool
     {
         $declared = $file !== '' ? @filemtime($file) : false;
