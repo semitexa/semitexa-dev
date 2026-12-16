@@ -390,7 +390,7 @@ final class PageCheckVerificationTest extends TestCase
             self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $bare)->status, "declaration {$i}");
         }
         // A marker inside a /* block */ or a string is no declaration (review, dev#388).
-        foreach (["/*\n// verify:accept-not-found 404 until the site opens registration\n*/\nfinal class X {}\n", "\$x = '\n// verify:accept-not-found 404 until the site opens registration\n';\n"] as $i => $body) {
+        foreach (["/*\n// verify:accept-not-found 404 until the site opens registration\n*/\nfinal class X {}\n", "\$x = '\n// verify:accept-not-found 404 until the site opens registration\n';\n", "\$x = 1; // verify:accept-not-found 404 until the site opens registration\n"] as $i => $body) {
             $hidden = $this->root . "/Hidden{$i}Payload.php";
             file_put_contents($hidden, "<?php\n" . $body);
             touch($hidden, time() - 3600);

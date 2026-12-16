@@ -325,9 +325,16 @@ final readonly class PageCheckResult
             return null;
         }
         // A `//` comment token of PHP's own, not a line inside a /* block */ or a string that
-        // looks like one (review, dev#388); the reason on that line, 20 characters or more.
+        // looks like one, and alone on its line, not after code (review, dev#388); the reason on
+        // that line, 20 characters or more.
+        $lines = preg_split('/\R/', $source) ?: [];
         foreach (token_get_all($source) as $token) {
             if (!is_array($token) || $token[0] !== T_COMMENT || !str_starts_with($token[1], '//')) {
+                continue;
+            }
+            $line = $lines[$token[2] - 1] ?? '';
+            $at = strpos($line, $token[1]);
+            if ($at === false || trim(substr($line, 0, $at)) !== '') {
                 continue;
             }
             if (preg_match('#\A//[ \t]*verify:accept-not-found[ \t]+([^\r\n]*)#', $token[1], $m) === 1) {
