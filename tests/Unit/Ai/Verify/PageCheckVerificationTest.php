@@ -356,6 +356,102 @@ final class PageCheckVerificationTest extends TestCase
         self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/gone', 'run-1')->status);
     }
 
+    /**
+     * A page a site has not switched on answers 404 with a page of its own; its payload says so
+     * (`// verify:accept-not-found <why>`) and the page is judged as it is shown
+     * (tk-page-check-deliberate-not-found, found on /os/signup while registration is closed).
+     */
+    #[Test]
+    public function a_404_the_payload_declares_is_judged_as_the_page_it_shows(): void
+    {
+        is_dir($this->root . '/var/run') || mkdir($this->root . '/var/run', 0777, true);
+        touch($this->root . '/var/run/semitexa.pid', time() - 60);
+        $declared = $this->root . '/SignUpPayload.php';
+        file_put_contents($declared, "<?php\n// verify:accept-not-found 404 until the site opens registration\nfinal class SignUpPayload {}\n");
+        touch($declared, time() - 3600);
+        $undeclared = $this->root . '/OtherPayload.php';
+        file_put_contents($undeclared, "<?php\nfinal class OtherPayload {}\n");
+        touch($undeclared, time() - 3600);
+        $own = 'console: Failed to load resource: the server responded with a status of 404 (Not Found)';
+        $this->seen('/signup', ['light' => [404, [$own]], 'dark' => [404, [$own]]]);
+        $this->seen('/missing-css', ['light' => [404, [$own, $own]], 'dark' => [404, [$own]]]);
+        $this->seen('/contrast', ['light' => [404, [$own, 'color-contrast x2']], 'dark' => [404, [$own]]]);
+
+        $accepted = $this->check('/signup', 'run-1', [], $declared);
+        self::assertSame(VerificationResult::STATUS_PASS, $accepted->status);
+        self::assertStringContainsString('answers 404 by design (404 until the site opens registration)', (string) $accepted->signal);
+        // The same answer without the line is the failure it may be.
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $undeclared)->status);
+        // A line with no reason of its own is no declaration: not the next line, not padding (review, dev#388).
+        foreach (["// verify:accept-not-found\nfinal class SignUpPayload {}\n", '// verify:accept-not-found x' . str_repeat(' ', 25) . "\n"] as $i => $line) {
+            $bare = $this->root . "/Bare{$i}Payload.php";
+            file_put_contents($bare, "<?php\n" . $line);
+            touch($bare, time() - 3600);
+            self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $bare)->status, "declaration {$i}");
+        }
+        // A marker inside a /* block */ or a string is no declaration (review, dev#388).
+        foreach (["/*\n// verify:accept-not-found 404 until the site opens registration\n*/\nfinal class X {}\n", "\$x = '\n// verify:accept-not-found 404 until the site opens registration\n';\n", "\$x = 1; // verify:accept-not-found 404 until the site opens registration\n"] as $i => $body) {
+            $hidden = $this->root . "/Hidden{$i}Payload.php";
+            file_put_contents($hidden, "<?php\n" . $body);
+            touch($hidden, time() - 3600);
+            self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $hidden)->status, "hidden {$i}");
+        }
+        // A changed file that chose the page, saved after the browser looked: no credit for its new bytes.
+        $template = $this->root . '/signup.html.twig';
+        file_put_contents($template, '<p>closed</p>');
+        touch($template, time() - 3600);
+        $passed = $this->check('/signup', 'run-1', [$template], $declared);
+        self::assertSame(VerificationResult::STATUS_PASS, $passed->status);
+        // The page's verdict only: a 404 may render another template than the one that chose it,
+        // so the changed template is not counted as checked (review, dev#388).
+        self::assertSame([], $passed->target->triggeredBy);
+        // A changed file that cannot be read is no evidence either.
+        chmod($template, 0);
+        if (!is_readable($template)) {
+            self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [$template], $declared)->status);
+        }
+        chmod($template, 0644);
+        touch($template, time() + 5);
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [$template], $declared)->status);
+        // A comment of UTF-8 letters before the line is no reason to lose it: 0x85 is no line end (review, dev#388).
+        $cyrillic = $this->root . '/CyrillicPayload.php';
+        file_put_contents($cyrillic, "<?php\n// х\n// verify:accept-not-found 404 until the site opens registration\nfinal class X {}\n");
+        touch($cyrillic, time() - 3600);
+        self::assertSame(VerificationResult::STATUS_PASS, $this->check('/signup', 'run-1', [], $cyrillic)->status);
+        // A CRLF file declares it as well.
+        $crlf = $this->root . '/CrlfPayload.php';
+        file_put_contents($crlf, "<?php\r\n// verify:accept-not-found the sign-up page answers 404 until the site opens it\r\nfinal class X {}\r\n");
+        touch($crlf, time() - 3600);
+        self::assertSame(VerificationResult::STATUS_PASS, $this->check('/signup', 'run-1', [], $crlf)->status);
+        // Opened on a configured public URL: maybe another instance, whose answers the local file cannot vouch for.
+        $this->seen('/signup', ['light' => [404, [$own]], 'dark' => [404, [$own]]], null, 'https://staging.example.com');
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $declared)->status);
+        $this->seen('/signup', ['light' => [404, [$own]], 'dark' => [404, [$own]]]);
+        // A server started after the browser's first request: it never gave every answer (review, dev#388).
+        $this->seen('/signup', ['light' => [404, [$own]], 'dark' => [404, [$own]]], null, 'http://localhost:9502', (float) (time() - 120));
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $declared)->status);
+        // In the second the server started: a start late in that second may follow the request (review, dev#388).
+        clearstatcache();
+        $this->seen('/signup', ['light' => [404, [$own]], 'dark' => [404, [$own]]], null, 'http://localhost:9502', (int) filemtime($this->root . '/var/run/semitexa.pid') + 0.2);
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $declared)->status);
+        $this->seen('/signup', ['light' => [404, [$own]], 'dark' => [404, [$own]]]);
+        // Saved in the second the server started: no evidence it was loaded.
+        clearstatcache();
+        touch($declared, (int) filemtime($this->root . '/var/run/semitexa.pid'));
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $declared)->status);
+        touch($declared, time() - 3600);
+        // A second 404 is something else missing, and a finding is a finding.
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/missing-css', 'run-1', [], $declared)->status);
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/contrast', 'run-1', [], $declared)->status);
+        // Changed since the server started: the server is behind, whatever the line says.
+        touch($declared, time());
+        self::assertSame(VerificationResult::STATUS_INCOMPLETE, $this->check('/signup', 'run-1', [], $declared)->status);
+        // No server start to compare with: no evidence the line is about what answered.
+        touch($declared, time() - 3600);
+        unlink($this->root . '/var/run/semitexa.pid');
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $declared)->status);
+    }
+
     #[Test]
     public function the_restart_note_does_not_say_a_restart_could_change_nothing_when_pages_were_opened(): void
     {
@@ -637,13 +733,13 @@ final class PageCheckVerificationTest extends TestCase
      * @param array<string, array{int, list<string>}> $modes
      * @param list<string>|null $stylesheets what the page loaded
      */
-    private function seen(string $path, array $modes, ?array $stylesheets = null): void
+    private function seen(string $path, array $modes, ?array $stylesheets = null, string $origin = 'http://localhost:9502', ?float $openedAt = null): void
     {
         $out = [];
         foreach ($modes as $mode => [$status, $findings]) {
             $out[$mode] = ['status' => $status, 'html' => true, 'findings' => $findings, 'stylesheets' => $stylesheets ?? []] + ($status === 0 ? ['error' => 'net::ERR_CONNECTION_REFUSED'] : []);
         }
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName($path), json_encode(['path' => $path, 'modes' => $out]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName($path), json_encode(['path' => $path, 'origin' => $origin, 'openedAt' => $openedAt ?? microtime(true), 'modes' => $out]));
     }
 
     /** @param list<string> $triggers the changed files that chose the page */

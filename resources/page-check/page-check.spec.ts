@@ -83,6 +83,8 @@ for (const path of pages) {
     test(`page ${path}`, async ({ browser }) => {
         const modes: Record<string, View> = {};
         const file = createHash('sha256').update(path).digest('hex');
+        // Before the first request: a server started after this did not give every answer below (review, dev#388).
+        const openedAt = Date.now() / 1000;
         for (const mode of ['light', 'dark'] as const) {
             const context = await browser.newContext({ colorScheme: mode, viewport: { width: 1100, height: 800 } });
             const page = await context.newPage();
@@ -152,7 +154,8 @@ for (const path of pages) {
                 await context.close();
             }
         }
-        writeFileSync(join(out, `${file}.json`), JSON.stringify({ path, modes }, null, 1));
+        // The origin it opened: a 404 a payload declares is judged only on this workspace's own app (review, dev#388).
+        writeFileSync(join(out, `${file}.json`), JSON.stringify({ path, origin: new URL(base).origin, openedAt, modes }, null, 1));
 
         // A mode never reached is no pass either: PageCheckResult reads it as incomplete, and the log says so.
         const norm = (p: string) => { try { return decodeURIComponent(p).replace(/\/+$/, ''); } catch { return p.replace(/\/+$/, ''); } };
