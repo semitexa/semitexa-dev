@@ -314,11 +314,14 @@ final readonly class PageCheckResult
     private static function acceptedNotFound(string $file): ?string
     {
         $source = $file !== '' ? @file_get_contents($file) : false;
-        if (!is_string($source) || preg_match('#^\s*//\s*verify:accept-not-found\s+(\S.{19,})$#m', $source, $m) !== 1) {
+        // On its own line, the reason on that line: \s would cross into the next one and read
+        // `final class X {}` as the reason (review, dev#388).
+        if (!is_string($source) || preg_match('#^[ \t]*//[ \t]*verify:accept-not-found[ \t]+([^\r\n]*)$#m', $source, $m) !== 1) {
             return null;
         }
+        $why = trim($m[1]);
 
-        return trim($m[1]);
+        return mb_strlen($why) >= 20 ? $why : null;
     }
 
     /**
@@ -356,7 +359,10 @@ final readonly class PageCheckResult
         return is_array($view) ? $view['stylesheets'] ?? null : null;
     }
 
-    /** Positive evidence the running server loaded the file: a pid file newer than it. */
+    /**
+     * Positive evidence the running server loaded the file: a pid file strictly newer than it.
+     * The same second is no evidence: a file saved just after the start shares it (review, dev#388).
+     */
     private function declaredBeforeServerStart(string $file): bool
     {
         $declared = $file !== '' ? @filemtime($file) : false;
@@ -366,7 +372,7 @@ final readonly class PageCheckResult
         foreach (['var/run/semitexa.pid', 'var/swoole.pid'] as $pid) {
             $started = @filemtime($this->projectRoot . '/' . $pid);
             if ($started !== false) {
-                return $declared <= $started;
+                return $declared < $started;
             }
         }
 

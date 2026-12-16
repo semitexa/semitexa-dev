@@ -382,6 +382,17 @@ final class PageCheckVerificationTest extends TestCase
         self::assertStringContainsString('answers 404 by design (404 until the site opens registration)', (string) $accepted->signal);
         // The same answer without the line is the failure it may be.
         self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $undeclared)->status);
+        // A line with no reason of its own is no declaration: not the next line, not padding (review, dev#388).
+        foreach (["// verify:accept-not-found\nfinal class SignUpPayload {}\n", '// verify:accept-not-found x' . str_repeat(' ', 25) . "\n"] as $i => $line) {
+            $bare = $this->root . "/Bare{$i}Payload.php";
+            file_put_contents($bare, "<?php\n" . $line);
+            touch($bare, time() - 3600);
+            self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $bare)->status, "declaration {$i}");
+        }
+        // Saved in the second the server started: no evidence it was loaded.
+        touch($declared, time() - 60);
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $declared)->status);
+        touch($declared, time() - 3600);
         // A second 404 is something else missing, and a finding is a finding.
         self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/missing-css', 'run-1', [], $declared)->status);
         self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/contrast', 'run-1', [], $declared)->status);
