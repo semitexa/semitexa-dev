@@ -112,11 +112,14 @@ final class OsAppPlanBuilderTest extends TestCase
     #[Test]
     public function without_tests_it_writes_none(): void
     {
-        $paths = array_keys($this->plan(['module' => 'Shelf', 'name' => 'Reading', 'noTest' => true, 'dryRun' => true]));
+        $withTests = array_keys($this->plan(['module' => 'Shelf', 'name' => 'Reading', 'item' => 'Book', 'dryRun' => true]));
+        $app = array_values(array_filter($withTests, static fn (string $p): bool => !str_contains($p, '/tests/')));
+        self::assertCount(11, $app, 'the app files of the full plan (pinned in it_plans_an_app_isolated_per_account)');
 
-        self::assertCount(11, $paths, 'the app itself is still planned');
-        self::assertContains('src/modules/Shelf/src/Application/Service/ReadingApp.php', $paths);
-        self::assertSame([], array_values(array_filter($paths, static fn (string $p): bool => str_contains($p, '/tests/'))));
+        $paths = array_keys($this->plan(['module' => 'Shelf', 'name' => 'Reading', 'item' => 'Book', 'noTest' => true, 'dryRun' => true]));
+
+        self::assertSame($app, $paths, 'every app file is still planned, and nothing else');
+        self::assertCount(2, array_diff($withTests, $paths), 'the isolation test and the E2E spec are the ones left out');
     }
 
     #[Test]
