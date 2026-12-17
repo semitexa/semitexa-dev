@@ -46,6 +46,10 @@ final class MakeOsAppCommand extends BaseCommand
         'semitexa/crud' => 'Semitexa\\Crud\\Attribute\\AsCollectionFeed',
         'semitexa/platform-ui' => 'Semitexa\\PlatformUi\\Attribute\\AsFormSubmitAction',
         'semitexa/testing' => 'Semitexa\\Testing\\Traits\\ActsAsAccount',
+        // Releases that have the limits contract and the usage counters the generated add()
+        // calls; an older one is always installed, so the key is a constraint composer takes.
+        'semitexa/core:>=2026.12.16.0831' => 'Semitexa\\Core\\Limit\\LimitsInterface',
+        'semitexa/platform-user:>=2026.12.16.0831' => 'Semitexa\\Platform\\User\\Application\\Service\\AccountUsage',
     ];
 
     protected function configure(): void

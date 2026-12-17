@@ -25,6 +25,9 @@ final class OsAppPlanBuilder
     /** MySQL's identifier limit: the table and its index name must fit. */
     private const MAX_IDENTIFIER = 64;
 
+    /** core's AsLimitKey::isValidKey() takes keys up to this many bytes (checked here, so semitexa/dev keeps its core floor). */
+    private const MAX_LIMIT_KEY = 100;
+
     public function __construct(
         private readonly NameInflectorInterface $inflector,
         private readonly TemplateResolverInterface $templateResolver,
@@ -60,6 +63,10 @@ final class OsAppPlanBuilder
         $feedPath = '/os/app/' . $slug . '/' . $itemKebab . 's';
         $entry = '/os/app/' . $slug;
         $moduleKebab = $this->inflector->toKebab($module);
+        $limitKey = $moduleKebab . '.' . $slug . '.' . str_replace('-', '_', $itemKebab) . 's.created';
+        if (strlen($limitKey) > self::MAX_LIMIT_KEY) {
+            throw new \InvalidArgumentException(sprintf('The limit key %s is too long (%d bytes at most): choose a shorter module, app or item name.', $limitKey, self::MAX_LIMIT_KEY));
+        }
         $icon = trim((string) ($params['icon'] ?? '')) !== '' ? trim((string) $params['icon']) : 'box';
 
         $vars = [
@@ -90,7 +97,7 @@ final class OsAppPlanBuilder
             'toolUseWhen' => GenerationInput::phpString(sprintf('The person wants to add %s %s to %s. Put it in `title`.', self::article($itemLabel), $itemLabel, $appTitle)),
             'toolAvoidWhen' => GenerationInput::phpString(sprintf('The person wants to see their %s: open the %s app instead.', $itemsLabel, $appTitle)),
             'actionName' => $moduleKebab . '.' . $slug . '.add-' . $itemKebab,
-            'limitKey' => $moduleKebab . '.' . $slug . '.' . str_replace('-', '_', $itemKebab) . 's.created',
+            'limitKey' => $limitKey,
             'limitSummary' => GenerationInput::phpString(sprintf('%s an account adds in %s.', ucfirst($itemsLabel), $appTitle)),
             'table' => $table,
             'indexName' => $indexName,

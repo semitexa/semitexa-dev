@@ -66,21 +66,25 @@ final class {{itemsClass}}
             throw new \DomainException($decision->reason);
         }
 
-        $written = $this->orm->getAggregateWriteEngine()->write(
-            ResourceChangeOperation::Insert,
-            new {{resourceClass}}(
-                id: self::uuid(),
-                tenantId: null,
-                ownerId: '',
-                title: $title,
-                createdAt: new \DateTimeImmutable('now', new \DateTimeZone('UTC')),
-            ),
-            $this->tenant(),
-        );
-        $written instanceof {{resourceClass}} || throw new \LogicException('The write engine returned another model.');
-        $this->usage->record(self::LIMIT_KEY);
+        // The row and its count in one transaction: a count that fails takes the row back
+        // with it, so a retry adds one, and the limit reads what was really added.
+        return $this->orm->getTransactionManager()->run(function () use ($title): {{resourceClass}} {
+            $written = $this->orm->getAggregateWriteEngine()->write(
+                ResourceChangeOperation::Insert,
+                new {{resourceClass}}(
+                    id: self::uuid(),
+                    tenantId: null,
+                    ownerId: '',
+                    title: $title,
+                    createdAt: new \DateTimeImmutable('now', new \DateTimeZone('UTC')),
+                ),
+                $this->tenant(),
+            );
+            $written instanceof {{resourceClass}} || throw new \LogicException('The write engine returned another model.');
+            $this->usage->record(self::LIMIT_KEY);
 
-        return $written;
+            return $written;
+        });
     }
 
     /** @return list<string> the titles, newest first */
