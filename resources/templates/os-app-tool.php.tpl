@@ -50,7 +50,8 @@ final class {{toolClass}} implements ToolInterface
         }
         try {
             $item = $this->items->add($title);
-        } catch (\InvalidArgumentException $e) {
+        } catch (\InvalidArgumentException|\DomainException $e) {
+            // A bad title, or the product's limits refused it: the message says which, for the person.
             return ToolResult::error($e->getMessage());
         }
 

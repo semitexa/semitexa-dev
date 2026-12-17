@@ -9,12 +9,17 @@ use {{moduleNs}}\Application\Service\{{toolClass}};
 use {{moduleNs}}\Application\Ui\Form\{{formClass}};
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Semitexa\Core\Limit\AllowEverythingLimits;
+use Semitexa\Core\Limit\LimitDecision;
+use Semitexa\Core\Limit\LimitRequest;
+use Semitexa\Core\Limit\LimitsInterface;
 use Semitexa\Core\Tenant\DefaultTenantContextStore;
 use Semitexa\Core\Tool\ToolCall;
 use Semitexa\Orm\Domain\Model\ConnectionConfig;
 use Semitexa\Orm\OrmManager;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFormSubmitActionContext;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFormSubmitResult;
+use Semitexa\Platform\User\Application\Service\AccountUsage;
 use Semitexa\Testing\Traits\ActsAsAccount;
 use Semitexa\Testing\Traits\BuildsContainerManagedObjects;
 
@@ -28,17 +33,26 @@ final class {{appClass}}IsolationTest extends TestCase
     use ActsAsAccount;
     use BuildsContainerManagedObjects;
 
+    private OrmManager $orm;
+
     private {{itemsClass}} $items;
 
     protected function setUp(): void
     {
-        $orm = new OrmManager(config: new ConnectionConfig(driver: 'sqlite', sqliteMemory: true));
-        $orm->getAdapter()->execute(
+        $this->orm = new OrmManager(config: new ConnectionConfig(driver: 'sqlite', sqliteMemory: true));
+        $this->orm->getAdapter()->execute(
             'CREATE TABLE {{table}} (id TEXT PRIMARY KEY, tenant_id TEXT, owner_id TEXT NOT NULL, title TEXT NOT NULL, created_at TEXT NOT NULL)',
         );
-        $this->items = self::createWithDependencies({{itemsClass}}::class, [
-            'orm' => $orm,
+        $this->items = $this->items(new AllowEverythingLimits());
+    }
+
+    private function items(LimitsInterface $limits): {{itemsClass}}
+    {
+        return self::createWithDependencies({{itemsClass}}::class, [
+            'orm' => $this->orm,
             'tenantContextStore' => new DefaultTenantContextStore(),
+            'limits' => $limits,
+            'usage' => self::createWithDependencies(AccountUsage::class, ['orm' => $this->orm]),
         ]);
     }
 
@@ -82,5 +96,35 @@ final class {{appClass}}IsolationTest extends TestCase
 
         self::assertTrue($this->asAccount('anna', fn () => $tool->call(['title' => '  '], new ToolCall('web')))->isError);
         self::assertSame([], $this->asAccount('anna', fn (): array => $this->items->titles()));
+    }
+
+    #[Test]
+    public function a_limit_that_refuses_adds_nothing_and_both_say_why(): void
+    {
+        $refusing = new class implements LimitsInterface {
+            public function check(LimitRequest $request): LimitDecision
+            {
+                return LimitDecision::refuse('You have added all the {{itemsLabel}} your plan allows.');
+            }
+        };
+        $items = $this->items($refusing);
+        $form = self::createWithDependencies({{formClass}}::class, ['items' => $items]);
+        $tool = self::createWithDependencies({{toolClass}}::class, ['items' => $items]);
+
+        $clicked = $this->asAccount('anna', fn () => $form->handle(new UiFormSubmitActionContext(
+            'uci_form_test_0002',
+            {{formClass}}::NAME,
+            'ui_evt_y',
+            ['title' => 'One too many'],
+            [],
+            UiFormSubmitResult::fromFieldResults([]),
+        )));
+        $called = $this->asAccount('anna', fn () => $tool->call(['title' => 'One too many'], new ToolCall('web')));
+
+        self::assertFalse($clicked->accepted);
+        self::assertStringContainsString('your plan allows', $clicked->message);
+        self::assertTrue($called->isError);
+        self::assertStringContainsString('your plan allows', $called->text);
+        self::assertSame([], $this->asAccount('anna', fn (): array => $this->items->titles()), 'nothing was added');
     }
 }

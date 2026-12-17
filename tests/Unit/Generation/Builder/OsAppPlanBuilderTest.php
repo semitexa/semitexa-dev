@@ -64,6 +64,40 @@ final class OsAppPlanBuilderTest extends TestCase
         self::assertStringContainsString("surfaces: ['web'],", $files['src/modules/Shelf/src/Application/Service/AddReadingBookTool.php'], 'not mcp: a machine credential binds no account, so every call would fail closed');
         self::assertStringContainsString("submitAction: 'shelf.reading.add-book'", $files['src/modules/Shelf/src/Application/View/templates/partials/add-reading-book-form.html.twig']);
         self::assertStringContainsString("public const NAME = 'shelf.reading.add-book';", $files['src/modules/Shelf/src/Application/Ui/Form/AddReadingBookForm.php']);
+        $service = $files['src/modules/Shelf/src/Application/Service/ReadingBooks.php'];
+        self::assertStringContainsString("public const LIMIT_KEY = 'shelf.reading.books.created';", $service);
+        self::assertStringContainsString("#[AsLimitKey(self::LIMIT_KEY, summary: 'Books an account adds in Reading.')]", $service);
+        self::assertStringContainsString('#[AsUsageMetric(self::LIMIT_KEY', $service);
+        $asked = strpos($service, '$this->limits->check(');
+        $written = strpos($service, '->write(');
+        self::assertIsInt($asked, 'the limits are asked');
+        self::assertIsInt($written);
+        self::assertLessThan($written, $asked, 'asked before anything is written');
+        self::assertStringContainsString('getTransactionManager()->run(', $service, 'the row and its count commit together');
+        self::assertStringContainsString('$this->usage->record(self::LIMIT_KEY);', $service);
+        self::assertStringContainsString('catch (\\DomainException $e)', $files['src/modules/Shelf/src/Application/Ui/Form/AddReadingBookForm.php']);
+        self::assertStringContainsString('\\InvalidArgumentException|\\DomainException $e', $files['src/modules/Shelf/src/Application/Service/AddReadingBookTool.php']);
+    }
+
+    #[Test]
+    public function a_limit_key_longer_than_core_takes_is_refused_and_one_at_the_bound_is_planned(): void
+    {
+        // shelf + '.' + 'reading' + '.' + 'books.created' = 27 bytes besides the module.
+        $atBound = str_repeat('a', 100 - strlen('.reading.books.created'));
+        $files = $this->plan(['module' => ucfirst($atBound), 'name' => 'Reading', 'item' => 'Book', 'dryRun' => true]);
+        self::assertNotSame([], $files);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('limit key');
+        $this->plan(['module' => ucfirst($atBound) . 'a', 'name' => 'Reading', 'item' => 'Book', 'dryRun' => true]);
+    }
+
+    #[Test]
+    public function the_install_hint_quotes_each_package_for_the_shell(): void
+    {
+        $hint = \Semitexa\Dev\Application\Console\Command\MakeOsAppCommand::installHint(['semitexa/crud', 'semitexa/core:>=2026.12.16.0831']);
+
+        self::assertStringEndsWith("composer require 'semitexa/crud' 'semitexa/core:>=2026.12.16.0831'", $hint);
     }
 
     #[Test]
