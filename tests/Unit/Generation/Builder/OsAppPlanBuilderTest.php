@@ -64,6 +64,14 @@ final class OsAppPlanBuilderTest extends TestCase
         self::assertStringContainsString("surfaces: ['web'],", $files['src/modules/Shelf/src/Application/Service/AddReadingBookTool.php'], 'not mcp: a machine credential binds no account, so every call would fail closed');
         self::assertStringContainsString("submitAction: 'shelf.reading.add-book'", $files['src/modules/Shelf/src/Application/View/templates/partials/add-reading-book-form.html.twig']);
         self::assertStringContainsString("public const NAME = 'shelf.reading.add-book';", $files['src/modules/Shelf/src/Application/Ui/Form/AddReadingBookForm.php']);
+        $service = $files['src/modules/Shelf/src/Application/Service/ReadingBooks.php'];
+        self::assertStringContainsString("public const LIMIT_KEY = 'shelf.reading.books.created';", $service);
+        self::assertStringContainsString("#[AsLimitKey(self::LIMIT_KEY, summary: 'Books an account adds in Reading.')]", $service);
+        self::assertStringContainsString('#[AsUsageMetric(self::LIMIT_KEY', $service);
+        self::assertLessThan(strpos($service, '->write('), strpos($service, '$this->limits->check('), 'asked before anything is written');
+        self::assertStringContainsString('$this->usage->record(self::LIMIT_KEY);', $service);
+        self::assertStringContainsString('catch (\\DomainException $e)', $files['src/modules/Shelf/src/Application/Ui/Form/AddReadingBookForm.php']);
+        self::assertStringContainsString('\\InvalidArgumentException|\\DomainException $e', $files['src/modules/Shelf/src/Application/Service/AddReadingBookTool.php']);
     }
 
     #[Test]

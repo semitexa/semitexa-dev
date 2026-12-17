@@ -90,6 +90,8 @@ final class OsAppPlanBuilder
             'toolUseWhen' => GenerationInput::phpString(sprintf('The person wants to add %s %s to %s. Put it in `title`.', self::article($itemLabel), $itemLabel, $appTitle)),
             'toolAvoidWhen' => GenerationInput::phpString(sprintf('The person wants to see their %s: open the %s app instead.', $itemsLabel, $appTitle)),
             'actionName' => $moduleKebab . '.' . $slug . '.add-' . $itemKebab,
+            'limitKey' => $moduleKebab . '.' . $slug . '.' . str_replace('-', '_', $itemKebab) . 's.created',
+            'limitSummary' => GenerationInput::phpString(sprintf('%s an account adds in %s.', ucfirst($itemsLabel), $appTitle)),
             'table' => $table,
             'indexName' => $indexName,
             'feedPath' => $feedPath,

@@ -51,6 +51,9 @@ final class {{formClass}} implements UiFormSubmitActionInterface, UiFormFieldsIn
             $this->items->add(is_string($title) ? $title : '');
         } catch (\InvalidArgumentException $e) {
             return UiFormSubmitActionResult::rejected('Not added.')->withFieldErrors(['title' => $e->getMessage()]);
+        } catch (\DomainException $e) {
+            // The product's limits refused it: their reason, for the person.
+            return UiFormSubmitActionResult::rejected($e->getMessage());
         }
 
         return UiFormSubmitActionResult::accepted('Added.')->resettingForm();
