@@ -93,6 +93,14 @@ final class OsAppPlanBuilderTest extends TestCase
     }
 
     #[Test]
+    public function the_install_hint_quotes_each_package_for_the_shell(): void
+    {
+        $hint = \Semitexa\Dev\Application\Console\Command\MakeOsAppCommand::installHint(['semitexa/crud', 'semitexa/core:>=2026.12.16.0831']);
+
+        self::assertStringEndsWith("composer require 'semitexa/crud' 'semitexa/core:>=2026.12.16.0831'", $hint);
+    }
+
+    #[Test]
     public function the_window_is_built_from_the_ui_kit_with_no_fetch_of_its_own(): void
     {
         $page = $this->plan(['module' => 'Shelf', 'name' => 'Reading', 'dryRun' => true])['src/modules/Shelf/src/Application/View/templates/pages/reading-app.html.twig'];

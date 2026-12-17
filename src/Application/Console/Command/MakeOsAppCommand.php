@@ -52,6 +52,21 @@ final class MakeOsAppCommand extends BaseCommand
         'semitexa/platform-user:>=2026.12.16.0831' => 'Semitexa\\Platform\\User\\Application\\Service\\AccountUsage',
     ];
 
+    /**
+     * What a project missing $packages is told; each one is quoted for the shell, as a
+     * constraint (`semitexa/core:>=…`) would otherwise be a redirection (review, dev#389).
+     *
+     * @param list<string> $packages
+     */
+    public static function installHint(array $packages): string
+    {
+        return sprintf(
+            'An OS app is built on %s, which this project does not have. Install it first: composer require %s',
+            implode(', ', $packages),
+            implode(' ', array_map('escapeshellarg', $packages)),
+        );
+    }
+
     protected function configure(): void
     {
         $this
@@ -85,7 +100,7 @@ final class MakeOsAppCommand extends BaseCommand
                 $output,
                 'make:os-app',
                 self::REASON_MISSING_PACKAGE,
-                sprintf('An OS app is built on %s, which this project does not have. Install it first: composer require %s', implode(', ', $missing), implode(' ', $missing)),
+                self::installHint($missing),
             );
         }
 
