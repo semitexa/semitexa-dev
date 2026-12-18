@@ -68,7 +68,7 @@ final class PhpstanAbsentTest extends TestCase
     #[Test]
     public function an_unreadable_or_missing_composer_json_cannot_pass(): void
     {
-        foreach (['{not json', null] as $content) {
+        foreach (['{not json', null, '[]', '{"require":"phpstan/phpstan"}', '{"require-dev":[]}'] as $content) {
             @unlink($this->root . '/composer.json');
             if ($content !== null) {
                 file_put_contents($this->root . '/composer.json', $content);
@@ -79,6 +79,18 @@ final class PhpstanAbsentTest extends TestCase
             self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$result->status, $result->required], (string) $content);
             self::assertSame(PhpstanRunner::MANIFEST_UNREADABLE, $result->signal);
         }
+    }
+
+    /** Review, dev#391: an object with no dependency sections asks for nothing: an opt-out. */
+    #[Test]
+    public function an_empty_manifest_object_is_an_opt_out(): void
+    {
+        file_put_contents($this->root . '/composer.json', '{}');
+
+        $result = $this->phpstanDi();
+
+        self::assertSame([VerificationResult::STATUS_SKIPPED, false], [$result->status, $result->required]);
+        self::assertSame(PhpstanRunner::NOT_IN_PROJECT, $result->signal);
     }
 
     #[Test]

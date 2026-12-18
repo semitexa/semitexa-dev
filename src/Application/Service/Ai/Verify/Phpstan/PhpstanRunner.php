@@ -556,12 +556,14 @@ final class PhpstanRunner
             return null;
         }
 
-        // A gate that cannot read its input fails rather than skips (review, dev#391).
-        if ($this->manifest() === null) {
+        // One read, validated: a gate that cannot read its input fails rather than skips, and a
+        // manifest it cannot make sense of is not read as an opt-out (review, dev#391).
+        $declared = self::declaredIn($this->manifest());
+        if ($declared === null) {
             return ['required' => true, 'signal' => self::MANIFEST_UNREADABLE];
         }
 
-        return $this->declared()
+        return $declared
             ? ['required' => true, 'signal' => self::NOT_INSTALLED]
             : ['required' => false, 'signal' => self::NOT_IN_PROJECT];
     }
@@ -578,26 +580,39 @@ final class PhpstanRunner
      */
     public function declared(): bool
     {
-        $composer = $this->manifest();
-        if ($composer === null) {
-            return false;
-        }
-        foreach (['require', 'require-dev'] as $section) {
-            if (is_array($composer[$section] ?? null) && array_key_exists('phpstan/phpstan', $composer[$section])) {
-                return true;
-            }
-        }
-
-        return false;
+        return self::declaredIn($this->manifest()) === true;
     }
 
-    /** @return array<mixed>|null the decoded composer.json, null when it is missing or no JSON object */
-    private function manifest(): ?array
+    /**
+     * Whether the manifest asks for phpstan/phpstan; null when it is no JSON object or a
+     * dependency section of it is no object, so whether phpstan is wanted cannot be known.
+     */
+    private static function declaredIn(?\stdClass $composer): ?bool
+    {
+        if ($composer === null) {
+            return null;
+        }
+        $declared = false;
+        foreach (['require', 'require-dev'] as $section) {
+            if (!property_exists($composer, $section)) {
+                continue;
+            }
+            if (!$composer->{$section} instanceof \stdClass) {
+                return null;
+            }
+            $declared = $declared || property_exists($composer->{$section}, 'phpstan/phpstan');
+        }
+
+        return $declared;
+    }
+
+    /** The decoded composer.json, null when it is missing, no JSON or no JSON object ([] included). */
+    private function manifest(): ?\stdClass
     {
         $json = @file_get_contents($this->projectRoot . '/composer.json');
-        $composer = is_string($json) ? json_decode($json, true) : null;
+        $composer = is_string($json) ? json_decode($json) : null;
 
-        return is_array($composer) ? $composer : null;
+        return $composer instanceof \stdClass ? $composer : null;
     }
 
     private function discoverPhpstanBinary(): ?string
