@@ -429,6 +429,10 @@ final class VerificationExecutor
             return $this->skipped($target, 'phpstan_di: none of the changed files exist on disk');
         }
 
+        if (($absent = $this->phpstanRunner->absence()) !== null) { // no analyser installed
+            return $absent['required'] ? $this->failed($target, $absent['signal']) : $this->skipped($target, $absent['signal'], required: false);
+        }
+
         $result = $this->phpstanRunner->run($existing);
         if ($this->typeCheck !== null) {
             $result = ChangedLineTypeCheck::merge($result, $this->typeCheck->run($existing));

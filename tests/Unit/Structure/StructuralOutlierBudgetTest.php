@@ -623,7 +623,10 @@ final class StructuralOutlierBudgetTest extends TestCase
         // check and the tool live in ActionlintCheck and ActionlintTool.
         // 703 -> 679, 2026-11-20 (idea-application-job-folder): the module_structure
         // result moved to ModuleStructureCheck, which also splits warnings from errors.
-        'semitexa-dev/src/Application/Service/Ai/Verify/VerificationExecutor.php' => [19, 679],
+        // 679 -> 683, 2026-12-18 (idea-consumer-install-has-no-phpstan-so-verify-never-passes),
+        // recorded deliberately: the absent-analyser branch of phpstan_di; the decision and its
+        // messages live in PhpstanRunner::absence().
+        'semitexa-dev/src/Application/Service/Ai/Verify/VerificationExecutor.php' => [19, 683],
         // 941 -> 943, 2026-11-07 (tk-sees-page-in-browser): the routes for the page targets.
         // 943 -> 946, same day (review dev#216): lint:css-tokens joins the cross-file and broad lists.
         'semitexa-dev/src/Application/Service/Ai/Verify/VerificationPlanner.php' => [19, 881],

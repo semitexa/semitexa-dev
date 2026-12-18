@@ -533,6 +533,57 @@ final class PhpstanRunner
         return dirname(__DIR__, 6) . '/config/phpstan-ai-verify-consumer.neon';
     }
 
+    /** phpstan_di in a project whose composer.json does not ask for phpstan/phpstan. */
+    public const NOT_IN_PROJECT = 'phpstan_di: this project has no phpstan (phpstan/phpstan is in neither require nor require-dev), so its DI and architecture rules were not checked. Add it with `composer require --dev phpstan/phpstan`; a project made from semitexa/ultimate has it.';
+
+    /** phpstan_di in a project that asks for phpstan/phpstan but has not installed it. */
+    public const NOT_INSTALLED = 'phpstan_di: composer.json requires phpstan/phpstan but vendor/bin/phpstan is missing: run `composer install` with dev packages, then verify again.';
+
+    /**
+     * Why there is nothing to run, or null when the analyser is there. A project that never asked
+     * for phpstan is told how to add it, and the check does not hold its tasks back; one that asked
+     * for it is missing an install, a check that could not run and so holds them back
+     * (idea-consumer-install-has-no-phpstan-so-verify-never-passes).
+     *
+     * @return array{required: bool, signal: string}|null
+     */
+    public function absence(): ?array
+    {
+        if ($this->binary() !== null) {
+            return null;
+        }
+
+        return $this->declared()
+            ? ['required' => true, 'signal' => self::NOT_INSTALLED]
+            : ['required' => false, 'signal' => self::NOT_IN_PROJECT];
+    }
+
+    /** The analyser this runner would start, or null when the project has none installed. */
+    public function binary(): ?string
+    {
+        return $this->phpstanBinary ?? $this->discoverPhpstanBinary();
+    }
+
+    /**
+     * Whether the project's composer.json asks for phpstan/phpstan (require or require-dev): a
+     * project that does is missing an install; one that does not has chosen to go without.
+     */
+    public function declared(): bool
+    {
+        $json = @file_get_contents($this->projectRoot . '/composer.json');
+        $composer = is_string($json) ? json_decode($json, true) : null;
+        if (!is_array($composer)) {
+            return false;
+        }
+        foreach (['require', 'require-dev'] as $section) {
+            if (is_array($composer[$section] ?? null) && array_key_exists('phpstan/phpstan', $composer[$section])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function discoverPhpstanBinary(): ?string
     {
         foreach (['/vendor/bin/phpstan', '/bin/phpstan'] as $candidate) {
