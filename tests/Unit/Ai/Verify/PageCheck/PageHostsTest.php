@@ -30,17 +30,22 @@ final class PageHostsTest extends TestCase
         'TENANT_ODD_DOMAIN' => 'odd.test --no-sandbox',
     ];
 
+    /** @var array<string, string|false> what each variable held before the test */
+    private array $before = [];
+
     protected function setUp(): void
     {
         foreach (self::ENV as $key => $value) {
+            $this->before[$key] = getenv($key);
             putenv("{$key}={$value}");
         }
     }
 
     protected function tearDown(): void
     {
-        foreach (array_keys(self::ENV) as $key) {
-            putenv($key);
+        // Put back what was there, or its absence (review, dev#392).
+        foreach ($this->before as $key => $value) {
+            putenv($value === false ? $key : "{$key}={$value}");
         }
     }
 

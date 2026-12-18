@@ -120,13 +120,17 @@ final class PagesThatShowTheChangeTest extends TestCase
             $this->write("src/modules/T{$i}/src/Application/View/templates/pages/home.html.twig", $i === 9 ? "{% extends '@project-layouts-ShowcaseKit/layouts/feature.html.twig' %}" : '<html></html>');
             $routes[] = ['path' => '/', 'module' => "T{$i}", 'template' => "@project-layouts-T{$i}/pages/home.html.twig"];
         }
-        putenv('TENANT_T9_MODULES=T9');
-        putenv('TENANT_T9_DOMAIN=t9.test');
+        $env = ['TENANT_T9_MODULES' => 'T9', 'TENANT_T9_DOMAIN' => 't9.test'];
+        $before = array_map(static fn (string $key): string|false => getenv($key), array_combine(array_keys($env), array_keys($env)));
+        foreach ($env as $key => $value) {
+            putenv("{$key}={$value}");
+        }
         try {
             $targets = PageCheckTargets::of([new ChangedFile(self::NAV, ChangedFile::KIND_STYLESHEET)], VerificationPlan::SCOPE_STANDARD, $routes, new PageUsers($this->root, $routes));
         } finally {
-            putenv('TENANT_T9_MODULES');
-            putenv('TENANT_T9_DOMAIN');
+            foreach ($before as $key => $value) {
+                putenv($value === false ? $key : "{$key}={$value}");
+            }
         }
 
         self::assertSame(['page:t9.test/'], array_map(static fn (VerificationTarget $t): string => $t->id, $targets));
