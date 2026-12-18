@@ -102,7 +102,8 @@ for (const { path, host } of entries) {
     const opened = urlOf(path, host);
     test(`page ${path}${host !== '' ? ` on ${host}` : ''}`, async ({ browser }) => {
         const modes: Record<string, View> = {};
-        const file = createHash('sha256').update(path).digest('hex');
+        // One file per path, and per host for a tenant's page: PageCheckResult::fileName() (review, dev#392).
+        const file = createHash('sha256').update(host !== '' ? `${host}\t${path}` : path).digest('hex');
         // Before the first request: a server started after this did not give every answer below (review, dev#388).
         const openedAt = Date.now() / 1000;
         for (const mode of ['light', 'dark'] as const) {

@@ -703,7 +703,9 @@ final class PageCheckVerificationTest extends TestCase
         foreach (['PAGE_CHECK_PAGES', 'PAGE_CHECK_OUT'] as $env) {
             self::assertStringContainsString("process.env.{$env}", $spec);
         }
-        self::assertStringContainsString("createHash('sha256').update(path).digest('hex')", $spec, 'the file name PageCheckResult::fileName() reads');
+        self::assertStringContainsString("createHash('sha256').update(host !== '' ? `\${host}\\t\${path}` : path).digest('hex')", $spec, 'the file name PageCheckResult::fileName() reads');
+        self::assertSame(hash('sha256', "a.test\t/") . '.json', PageCheckResult::fileName('/', 'a.test'), 'per host for a tenant page (review, dev#392)');
+        self::assertSame(hash('sha256', '/') . '.json', PageCheckResult::fileName('/'));
         self::assertStringContainsString('`${file}.json`', $spec);
         self::assertStringContainsString("['light', 'dark']", $spec, 'both modes, as PageCheckResult::MODES');
         self::assertSame(['light', 'dark'], PageCheckResult::MODES);

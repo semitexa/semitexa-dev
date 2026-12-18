@@ -7,9 +7,12 @@ namespace Semitexa\Dev\Tests\Unit\Ai\Verify\PageCheck;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFile;
+use Semitexa\Dev\Application\Service\Ai\Verify\PageCheckResult;
 use Semitexa\Dev\Application\Service\Ai\Verify\PageCheckTargets;
 use Semitexa\Dev\Application\Service\Ai\Verify\PageHosts;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationPlan;
+use Semitexa\Dev\Application\Service\Ai\Verify\VerificationResult;
+use Semitexa\Dev\Application\Service\Ai\Verify\VerificationTarget;
 
 /**
  * A page of a module a tenant serves is opened on that tenant's host: on the bare base URL '/'
@@ -66,5 +69,54 @@ final class PageHostsTest extends TestCase
         sort($lines);
 
         self::assertSame(["/about", "/blog\texample.test", "/guide\tdocs.example.test"], $lines);
+    }
+
+    /** Review, dev#392: two tenants' '/' are two pages; a change opens its own tenant's, with its own route's file. */
+    #[Test]
+    public function two_tenants_on_one_path_are_two_pages(): void
+    {
+        $routes = [
+            ['path' => '/', 'module' => 'Site', 'file' => 'src/modules/Site/Home.php'],
+            ['path' => '/', 'module' => 'Docs', 'file' => 'src/modules/Docs/Home.php'],
+        ];
+        $docs = new ChangedFile('src/modules/Docs/src/Application/View/templates/pages/home.html.twig', ChangedFile::KIND_TEMPLATE);
+        $site = new ChangedFile('src/modules/Site/src/Application/Static/css/site.css', ChangedFile::KIND_STYLESHEET);
+
+        $one = PageCheckTargets::of([$docs], VerificationPlan::SCOPE_STANDARD, $routes);
+        self::assertSame([['/', 'docs.example.test', 'src/modules/Docs/Home.php']], array_map(self::page(...), $one));
+        self::assertSame('page:docs.example.test/', $one[0]->id);
+
+        $both = PageCheckTargets::of([$docs, $site], VerificationPlan::SCOPE_STANDARD, $routes);
+        self::assertSame([
+            ['/', 'docs.example.test', 'src/modules/Docs/Home.php'],
+            ['/', 'example.test', 'src/modules/Site/Home.php'],
+        ], array_map(self::page(...), $both));
+        self::assertSame([[$docs->path], [$site->path]], array_map(static fn (VerificationTarget $t): array => $t->triggeredBy, $both), 'each page answers only for its own change');
+    }
+
+    /** Review, dev#392: what the browser filed for another host is no evidence for this page. */
+    #[Test]
+    public function a_result_filed_for_another_host_is_not_this_pages(): void
+    {
+        $root = sys_get_temp_dir() . '/page-host-' . bin2hex(random_bytes(4));
+        mkdir("{$root}/var/run/verify-e2e/run-1/pages", 0777, true);
+        try {
+            $modes = ['light' => ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => []], 'dark' => ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => []]];
+            file_put_contents("{$root}/var/run/verify-e2e/run-1/pages/" . PageCheckResult::fileName('/', 'example.test'), json_encode(['path' => '/', 'origin' => 'http://localhost:9502', 'host' => 'docs.example.test', 'openedAt' => microtime(true), 'modes' => $modes]));
+            $target = new VerificationTarget(VerificationTarget::TYPE_PAGE, 'page:example.test/', 'test', [], commandInput: ['path' => '/', 'declared_in' => '', 'host' => 'example.test']);
+
+            $result = (new PageCheckResult($root, 'run-1'))->check($target);
+
+            self::assertSame(VerificationResult::STATUS_INCOMPLETE, $result->status);
+            self::assertSame('/ was NOT opened on example.test: the page check filed it for another host', $result->signal);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
+    /** @return array{string, string, string} */
+    private static function page(VerificationTarget $target): array
+    {
+        return [(string) $target->commandInput['path'], (string) ($target->commandInput['host'] ?? ''), (string) $target->commandInput['declared_in']];
     }
 }
