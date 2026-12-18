@@ -98,21 +98,14 @@ final class PageCheckTargets
         $package = preg_match('#^(?:packages/semitexa-|vendor/semitexa/)([^/]+)/#', $file, $p) === 1 ? 'semitexa-' . $p[1] : null;
         $module = preg_match('#^src/modules/([^/]+)/#', $file, $m) === 1 ? $m[1] : null;
         // Its own pages first: six other modules' pages passing said nothing about a demo template (review dev#216).
-        $own = $of($module ?? $package);
-        $mine = $own;
+        $mine = $of($module ?? $package);
         // The pages whose templates hold the changed one, or use its package when that has no route:
         // a package's eight shortest paths were its blog, which answers from another site.
-        // PageUsers names paths; of the routes on such a path, the file's own module's are the ones
-        // it shows on, and the others only when it has none there (review, dev#392).
-        $in = static function (array $paths) use ($usable, $own): array {
-            $onPath = array_values(array_filter($usable, static fn (array $r): bool => in_array($r['path'], $paths, true)));
-            $ownOnPath = array_values(array_filter($onPath, static fn (array $r): bool => in_array($r, $own, true)));
-            $ownPaths = array_column($ownOnPath, 'path');
-
-            return [...$ownOnPath, ...array_values(array_filter($onPath, static fn (array $r): bool => !in_array($r['path'], $ownPaths, true)))];
-        };
-        $rendering = $users !== null ? $in($users->rendering($file)) : [];
-        $chosen = $rendering !== [] || $users === null ? $rendering : $in($users->builtOn($file));
+        // PageUsers names the routes themselves, so of two tenants' routes on one path only the
+        // one whose chain matched is opened (review, dev#392).
+        $in = static fn (array $matched): array => array_values(array_filter($usable, static fn (array $r): bool => in_array($r, $matched, true)));
+        $rendering = $users !== null ? $in($users->renderingRoutes($file)) : [];
+        $chosen = $rendering !== [] || $users === null ? $rendering : $in($users->builtOnRoutes($file));
         $mine = $chosen !== [] ? $chosen : $mine;
         if ($mine === [] && $module === null) {
             $mine = array_values(array_filter($usable, static fn (array $r): bool => !str_starts_with($r['module'], 'semitexa-')));

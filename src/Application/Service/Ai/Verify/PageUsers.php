@@ -78,6 +78,16 @@ final class PageUsers
      */
     public function rendering(string $file): array
     {
+        return array_column($this->renderingRoutes($file), 'path');
+    }
+
+    /**
+     * rendering(), as the routes themselves: two tenants' routes on one path are told apart (review, dev#392).
+     *
+     * @return list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>}>
+     */
+    public function renderingRoutes(string $file): array
+    {
         if (!str_ends_with($file, '.twig')) {
             return [];
         }
@@ -95,6 +105,16 @@ final class PageUsers
      * @return list<string> their paths
      */
     public function builtOn(string $file): array
+    {
+        return array_column($this->builtOnRoutes($file), 'path');
+    }
+
+    /**
+     * builtOn(), as the routes themselves (review, dev#392).
+     *
+     * @return list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>}>
+     */
+    public function builtOnRoutes(string $file): array
     {
         if (preg_match('#^((?:packages/semitexa-|vendor/semitexa/)([^/]+))/#', $file, $m) !== 1 || in_array('semitexa-' . $m[2], array_column($this->routes, 'module'), true)) {
             return [];
@@ -118,7 +138,7 @@ final class PageUsers
 
     /**
      * @param \Closure(array<string, list<array{string, list<string>}>>): bool $matches
-     * @return list<string>
+     * @return list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>}> the routes whose chain matches
      */
     private function pagesWhere(\Closure $matches): array
     {
@@ -148,7 +168,7 @@ final class PageUsers
                 continue;
             }
             if ($matches($this->chains[$templates . "\0" . implode("\0", $starts)] ??= $this->chain($templates, $starts, $own))) {
-                $pages[] = $route['path'];
+                $pages[] = $route;
             }
         }
 
