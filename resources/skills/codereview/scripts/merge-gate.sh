@@ -78,6 +78,11 @@ merge_verdict() {
 # "[^\x00]" is any character, a line
 # break too: jq 1.7 fails on "[\s\S]" under the "i" flag, and gh's own jq
 # knows no lookahead, so the pattern keeps to what both and PCRE read alike.
+# So does an "#### Architecture Findings" section (CodeRabbit's layout since
+# 2026-12: findings about the change as a whole, in the body and in no thread):
+# semitexa-core#329 was merged on 2026-12-18 over four of them, one real (a
+# project .env could open a preview's egress). Its "#### Inline Comments" are
+# threads as well, and the threads count them already.
 # Not counted: "Nitpick comments" (CodeRabbit's own word for optional; none of
 # the five such reviews of November was answered). Both lists are read to the end: a PR
 # with more reviews or comments than one page hid the later ones (40 reviews
@@ -85,7 +90,7 @@ merge_verdict() {
 outside_unanswered() {
     local slug=$1 number=$2 reviews answered
     reviews="$(gh api --paginate "repos/$slug/pulls/$number/reviews?per_page=100" \
-        --jq '.[] | select(.user.login == "coderabbitai[bot]" and any((.body // "") | split("Nitpick comments:? \\(?[0-9]"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|(Minor|Major|Critical) comments:? \\(?[0-9]|Additional comments:? \\(?[0-9][^\\x00]*?\\n`[0-9]+(-[0-9]+)?`: (\\*\\*[^*\\n]+\\*\\* [^*\\n]{1,3} ){0,3}\\*\\*[^*\\n]* (Major|Critical)\\*\\*"; "i"))) | .id')" || return 1
+        --jq '.[] | select(.user.login == "coderabbitai[bot]" and any((.body // "") | split("Nitpick comments:? \\(?[0-9]"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|(^|\\n)#### Architecture Findings *(\\n|$)|(Minor|Major|Critical) comments:? \\(?[0-9]|Additional comments:? \\(?[0-9][^\\x00]*?\\n`[0-9]+(-[0-9]+)?`: (\\*\\*[^*\\n]+\\*\\* [^*\\n]{1,3} ){0,3}\\*\\*[^*\\n]* (Major|Critical)\\*\\*"; "i"))) | .id')" || return 1
     answered="$(gh api --paginate "repos/$slug/issues/$number/comments?per_page=100" \
         --jq '.[] | select(.user.login != "coderabbitai[bot]") | (.body // "") | scan("[0-9]{6,}")')" || return 1
     outside_count "$reviews" "$answered"
