@@ -64,6 +64,23 @@ final class PhpstanAbsentTest extends TestCase
         self::assertSame(PhpstanRunner::NOT_INSTALLED, $result->signal);
     }
 
+    /** Review, dev#391: a gate that cannot read composer.json fails rather than skips. */
+    #[Test]
+    public function an_unreadable_or_missing_composer_json_cannot_pass(): void
+    {
+        foreach (['{not json', null] as $content) {
+            @unlink($this->root . '/composer.json');
+            if ($content !== null) {
+                file_put_contents($this->root . '/composer.json', $content);
+            }
+
+            $result = $this->phpstanDi();
+
+            self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$result->status, $result->required], (string) $content);
+            self::assertSame(PhpstanRunner::MANIFEST_UNREADABLE, $result->signal);
+        }
+    }
+
     #[Test]
     public function the_runner_reads_the_declaration_from_either_section(): void
     {

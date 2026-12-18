@@ -536,6 +536,9 @@ final class PhpstanRunner
     /** phpstan_di in a project whose composer.json does not ask for phpstan/phpstan. */
     public const NOT_IN_PROJECT = 'phpstan_di: this project has no phpstan (phpstan/phpstan is in neither require nor require-dev), so its DI and architecture rules were not checked. Add it with `composer require --dev phpstan/phpstan`; a project made from semitexa/ultimate has it.';
 
+    /** phpstan_di where composer.json cannot be read, so whether phpstan is wanted is unknown. */
+    public const MANIFEST_UNREADABLE = 'phpstan_di: vendor/bin/phpstan is missing and composer.json cannot be read, so whether this project wants phpstan is unknown. Fix composer.json, then verify again.';
+
     /** phpstan_di in a project that asks for phpstan/phpstan but has not installed it. */
     public const NOT_INSTALLED = 'phpstan_di: composer.json requires phpstan/phpstan but vendor/bin/phpstan is missing: run `composer install` with dev packages, then verify again.';
 
@@ -551,6 +554,11 @@ final class PhpstanRunner
     {
         if ($this->binary() !== null) {
             return null;
+        }
+
+        // A gate that cannot read its input fails rather than skips (review, dev#391).
+        if ($this->manifest() === null) {
+            return ['required' => true, 'signal' => self::MANIFEST_UNREADABLE];
         }
 
         return $this->declared()
@@ -570,9 +578,8 @@ final class PhpstanRunner
      */
     public function declared(): bool
     {
-        $json = @file_get_contents($this->projectRoot . '/composer.json');
-        $composer = is_string($json) ? json_decode($json, true) : null;
-        if (!is_array($composer)) {
+        $composer = $this->manifest();
+        if ($composer === null) {
             return false;
         }
         foreach (['require', 'require-dev'] as $section) {
@@ -582,6 +589,15 @@ final class PhpstanRunner
         }
 
         return false;
+    }
+
+    /** @return array<mixed>|null the decoded composer.json, null when it is missing or no JSON object */
+    private function manifest(): ?array
+    {
+        $json = @file_get_contents($this->projectRoot . '/composer.json');
+        $composer = is_string($json) ? json_decode($json, true) : null;
+
+        return is_array($composer) ? $composer : null;
     }
 
     private function discoverPhpstanBinary(): ?string
