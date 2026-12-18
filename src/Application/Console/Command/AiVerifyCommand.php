@@ -205,7 +205,7 @@ final class AiVerifyCommand extends BaseCommand
         $planner = new VerificationPlanner($projectRoot, $classifier, pageRoutes: \Semitexa\Dev\Application\Service\Ai\Verify\PageRoutes::of($this->attributeDiscovery, $this->moduleRegistry));
         $plan = $planner->plan($changed, $scope, (bool) $input->getOption('all'), $baseRef = is_string($input->getOption('git-ref')) && $input->getOption('git-ref') !== '' ? $input->getOption('git-ref') : null);
         if ((bool) $input->getOption('list-pages')) {
-            $output->writeln(implode("\n", array_map(static fn (VerificationTarget $t): string => (string) ($t->commandInput['path'] ?? ''), array_values(array_filter($plan->targets, static fn (VerificationTarget $t): bool => $t->type === VerificationTarget::TYPE_PAGE)))), OutputInterface::OUTPUT_RAW);
+            $output->writeln(implode("\n", array_map(\Semitexa\Dev\Application\Service\Ai\Verify\PageHosts::line(...), array_values(array_filter($plan->targets, static fn (VerificationTarget $t): bool => $t->type === VerificationTarget::TYPE_PAGE)))), OutputInterface::OUTPUT_RAW);
             return self::SUCCESS;
         }
         if ((bool) $input->getOption('list-e2e')) {

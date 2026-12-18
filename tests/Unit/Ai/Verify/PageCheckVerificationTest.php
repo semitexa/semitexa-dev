@@ -637,7 +637,7 @@ final class PageCheckVerificationTest extends TestCase
     {
         $spec = (string) file_get_contents(dirname(__DIR__, 4) . '/resources/page-check/page-check.spec.ts');
         // Only an aborted navigation is asked again (independent review, dev#260).
-        self::assertMatchesRegularExpression("~const answered = String\\(e\\)\\.includes\\('net::ERR_ABORTED'\\)\\s+\\? await context\\.request\\.get\\(new URL\\(path, base\\)\\.href, \\{ maxRedirects: 0 \\}\\)[^\\n]*\\n\\s+: 0;~", $spec);
+        self::assertMatchesRegularExpression("~const answered = String\\(e\\)\\.includes\\('net::ERR_ABORTED'\\)\\s+(?:\\s*//[^\\n]*)?\\s+\\? await context\\.request\\.get\\(new URL\\(path, base\\)\\.href, \\{ maxRedirects: 0, headers: host !== '' \\? \\{ Host: opened\\.host \\} : \\{\\} \\}\\)[^\\n]*\\n\\s+: 0;~", $spec);
         self::assertStringContainsString('modes[mode] = answered === 204 || answered === 205', $spec);
         self::assertStringContainsString('{ status: answered, html: false, noContent: true, findings: [], stylesheets: [] }', $spec);
     }
@@ -713,7 +713,10 @@ final class PageCheckVerificationTest extends TestCase
         self::assertStringContainsString("testMatch: ['page-check.spec.ts']", $config, 'the config runs this spec and none of the project');
         // tk-page-check-split-host-and-fragments: the public site when the project declares one, and fragments are no pages.
         self::assertStringContainsString("process.env.PLAYWRIGHT_PUBLIC_URL || process.env.PLAYWRIGHT_BASE_URL", $spec);
-        self::assertStringContainsString('page.goto(new URL(path, base).href', $spec);
+        // idea-verify-page-check-needs-tenant-origin: a tenant's page is opened on its host, which resolves to the base URL's server.
+        self::assertStringContainsString('page.goto(opened.href', $spec);
+        self::assertStringContainsString('const url = new URL(path, base);', $spec);
+        self::assertStringContainsString("--host-resolver-rules=\${hosts.map((h) => `MAP \${h} \${new URL(base).hostname}`).join(', ')}", $spec);
         self::assertStringContainsString('modes[mode] = { status, html, fragment, findings, stylesheets, landed', $spec, 'the spec writes fragment into the result PageCheckResult reads (review, dev#256)');
         self::assertStringContainsString("findings.push('an empty HTML response')", $spec, 'an empty page is a finding, not a skip');
         self::assertStringNotContainsString('response!.text().catch', $spec, 'an unreadable body is an error, not a non-HTML answer');
