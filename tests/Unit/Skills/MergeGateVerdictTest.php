@@ -99,7 +99,7 @@ final class MergeGateVerdictTest extends TestCase
         $this->outside(reviews: [[]], comments: [[]]);
 
         self::assertSame(
-            '.[] | select(.user.login == "coderabbitai[bot]" and any((.body // "") | split("Nitpick comments:? \\\\(?[0-9]"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|(Minor|Major|Critical) comments:? \\\\(?[0-9]|Additional comments:? \\\\(?[0-9][^\\\\x00]*?\\\\n`[0-9]+(-[0-9]+)?`: (\\\\*\\\\*[^*\\\\n]+\\\\*\\\\* [^*\\\\n]{1,3} ){0,3}\\\\*\\\\*[^*\\\\n]* (Major|Critical)\\\\*\\\\*"; "i"))) | .id',
+            '.[] | select(.user.login == "coderabbitai[bot]" and any((.body // "") | split("Nitpick comments:? \\\\(?[0-9]"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|#### Architecture Findings|(Minor|Major|Critical) comments:? \\\\(?[0-9]|Additional comments:? \\\\(?[0-9][^\\\\x00]*?\\\\n`[0-9]+(-[0-9]+)?`: (\\\\*\\\\*[^*\\\\n]+\\\\*\\\\* [^*\\\\n]{1,3} ){0,3}\\\\*\\\\*[^*\\\\n]* (Major|Critical)\\\\*\\\\*"; "i"))) | .id',
             (string) file_get_contents($this->dir . '/reviews-filter'),
         );
     }
@@ -115,6 +115,17 @@ final class MergeGateVerdictTest extends TestCase
     public function a_finding_in_a_severity_section_of_a_review_body_nobody_answered_is_counted(): void
     {
         self::assertSame([0, ['FIX:outside-1']], $this->recordedReviews('ssr-192'));
+    }
+
+    /**
+     * semitexa-core#329 was swept READY and merged on 2026-12-18 while review 6405466942 held
+     * four "Architecture Findings" in its body, in no thread. It counts until a comment names it.
+     */
+    #[Test]
+    public function an_architecture_findings_section_nobody_answered_is_counted(): void
+    {
+        self::assertSame([0, ['FIX:outside-1']], $this->recordedReviews('core-329'));
+        self::assertSame([0, ['READY']], $this->recordedReviews('core-329', withComment: 'Answered in core#330 (review 6405466942).'));
     }
 
     /** semitexa-ssr#193: review 6002907626 holds a Minor, comment 7057583054 names it. */

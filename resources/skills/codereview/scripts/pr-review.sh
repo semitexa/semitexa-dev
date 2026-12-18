@@ -335,7 +335,7 @@ for dir in "$PACKAGES_DIR"/*/; do
             # of someone else names the review id (pr-reply.sh --kind=review).
             def body_finding:
                 .user == "coderabbitai[bot]"
-                and any(text | split("Nitpick comments:? \\(?[0-9]"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|(Minor|Major|Critical) comments:? \\(?[0-9]|Additional comments:? \\(?[0-9][^\\x00]*?\\n`[0-9]+(-[0-9]+)?`: (\\*\\*[^*\\n]+\\*\\* [^*\\n]{1,3} ){0,3}\\*\\*[^*\\n]* (Major|Critical)\\*\\*"; "i"));
+                and any(text | split("Nitpick comments:? \\(?[0-9]"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|#### Architecture Findings|(Minor|Major|Critical) comments:? \\(?[0-9]|Additional comments:? \\(?[0-9][^\\x00]*?\\n`[0-9]+(-[0-9]+)?`: (\\*\\*[^*\\n]+\\*\\* [^*\\n]{1,3} ){0,3}\\*\\*[^*\\n]* (Major|Critical)\\*\\*"; "i"));
             def noise_comment:
                 hard_noise
                 or ((text | test("<!-- This is an auto-generated (comment|reply)"; "i")) and (review_signal | not))
