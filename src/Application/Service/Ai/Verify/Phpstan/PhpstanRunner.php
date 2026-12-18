@@ -533,6 +533,88 @@ final class PhpstanRunner
         return dirname(__DIR__, 6) . '/config/phpstan-ai-verify-consumer.neon';
     }
 
+    /** phpstan_di in a project whose composer.json does not ask for phpstan/phpstan. */
+    public const NOT_IN_PROJECT = 'phpstan_di: this project has no phpstan (phpstan/phpstan is in neither require nor require-dev), so its DI and architecture rules were not checked. Add it with `composer require --dev phpstan/phpstan`; a project made from semitexa/ultimate has it.';
+
+    /** phpstan_di where composer.json cannot be read, so whether phpstan is wanted is unknown. */
+    public const MANIFEST_UNREADABLE = 'phpstan_di: vendor/bin/phpstan is missing and composer.json cannot be read, so whether this project wants phpstan is unknown. Fix composer.json, then verify again.';
+
+    /** phpstan_di in a project that asks for phpstan/phpstan but has not installed it. */
+    public const NOT_INSTALLED = 'phpstan_di: composer.json requires phpstan/phpstan but vendor/bin/phpstan is missing: run `composer install` with dev packages, then verify again.';
+
+    /**
+     * Why there is nothing to run, or null when the analyser is there. A project that never asked
+     * for phpstan is told how to add it, and the check does not hold its tasks back; one that asked
+     * for it is missing an install, a check that could not run and so holds them back
+     * (idea-consumer-install-has-no-phpstan-so-verify-never-passes).
+     *
+     * @return array{required: bool, signal: string}|null
+     */
+    public function absence(): ?array
+    {
+        if ($this->binary() !== null) {
+            return null;
+        }
+
+        // One read, validated: a gate that cannot read its input fails rather than skips, and a
+        // manifest it cannot make sense of is not read as an opt-out (review, dev#391).
+        $declared = self::declaredIn($this->manifest());
+        if ($declared === null) {
+            return ['required' => true, 'signal' => self::MANIFEST_UNREADABLE];
+        }
+
+        return $declared
+            ? ['required' => true, 'signal' => self::NOT_INSTALLED]
+            : ['required' => false, 'signal' => self::NOT_IN_PROJECT];
+    }
+
+    /** The analyser this runner would start, or null when the project has none installed. */
+    public function binary(): ?string
+    {
+        return $this->phpstanBinary ?? $this->discoverPhpstanBinary();
+    }
+
+    /**
+     * Whether the project's composer.json asks for phpstan/phpstan (require or require-dev): a
+     * project that does is missing an install; one that does not has chosen to go without.
+     */
+    public function declared(): bool
+    {
+        return self::declaredIn($this->manifest()) === true;
+    }
+
+    /**
+     * Whether the manifest asks for phpstan/phpstan; null when it is no JSON object or a
+     * dependency section of it is no object, so whether phpstan is wanted cannot be known.
+     */
+    private static function declaredIn(?\stdClass $composer): ?bool
+    {
+        if ($composer === null) {
+            return null;
+        }
+        $declared = false;
+        foreach (['require', 'require-dev'] as $section) {
+            if (!property_exists($composer, $section)) {
+                continue;
+            }
+            if (!$composer->{$section} instanceof \stdClass) {
+                return null;
+            }
+            $declared = $declared || property_exists($composer->{$section}, 'phpstan/phpstan');
+        }
+
+        return $declared;
+    }
+
+    /** The decoded composer.json, null when it is missing, no JSON or no JSON object ([] included). */
+    private function manifest(): ?\stdClass
+    {
+        $json = @file_get_contents($this->projectRoot . '/composer.json');
+        $composer = is_string($json) ? json_decode($json) : null;
+
+        return $composer instanceof \stdClass ? $composer : null;
+    }
+
     private function discoverPhpstanBinary(): ?string
     {
         foreach (['/vendor/bin/phpstan', '/bin/phpstan'] as $candidate) {
