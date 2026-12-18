@@ -101,7 +101,9 @@ final class PageHostsTest extends TestCase
         $root = sys_get_temp_dir() . '/page-host-' . bin2hex(random_bytes(4));
         mkdir("{$root}/var/run/verify-e2e/run-1/pages", 0777, true);
         try {
-            $modes = ['light' => ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => []], 'dark' => ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => []]];
+            // What the other host saw: a redirect off site, which settlement would act on if it read it.
+            $view = ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => [], 'firstStatus' => 302, 'landed' => 'https://other.example/'];
+            $modes = ['light' => $view, 'dark' => $view];
             file_put_contents("{$root}/var/run/verify-e2e/run-1/pages/" . PageCheckResult::fileName('/', 'example.test'), json_encode(['path' => '/', 'origin' => 'http://localhost:9502', 'host' => 'docs.example.test', 'openedAt' => microtime(true), 'modes' => $modes]));
             $target = new VerificationTarget(VerificationTarget::TYPE_PAGE, 'page:example.test/', 'test', [], commandInput: ['path' => '/', 'declared_in' => '', 'host' => 'example.test']);
 
@@ -109,6 +111,11 @@ final class PageHostsTest extends TestCase
 
             self::assertSame(VerificationResult::STATUS_INCOMPLETE, $result->status);
             self::assertSame('/ was NOT opened on example.test: the page check filed it for another host', $result->signal);
+
+            // Settlement reads the same file: a foreign host gives it nothing to settle with.
+            $settled = (new PageCheckResult($root, 'run-1'))->settle([new VerificationResult($target, VerificationResult::STATUS_INCOMPLETE, 1, 'sent off site')]);
+            self::assertSame(VerificationResult::STATUS_INCOMPLETE, $settled[0]->status);
+            self::assertSame('sent off site', $settled[0]->signal);
         } finally {
             exec('rm -rf ' . escapeshellarg($root));
         }

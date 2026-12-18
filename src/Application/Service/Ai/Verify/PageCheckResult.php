@@ -309,8 +309,12 @@ final readonly class PageCheckResult
         }
         $raw = @file_get_contents($this->projectRoot . '/' . E2eSpecResultCheck::RESULTS_DIR . "/{$this->runId}/pages/" . self::fileName($path, $host));
         $seen = is_string($raw) ? json_decode($raw, true) : null;
+        // Filed for another host, it is not this page's, in settlement as in check() (review, dev#392).
+        if (!is_array($seen) || ($seen['host'] ?? '') !== $host) {
+            return [];
+        }
 
-        return is_array($seen) && is_array($seen['modes'] ?? null) ? $seen['modes'] : [];
+        return is_array($seen['modes'] ?? null) ? $seen['modes'] : [];
     }
 
     /**

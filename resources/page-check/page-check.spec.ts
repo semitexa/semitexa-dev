@@ -107,7 +107,9 @@ for (const { path, host } of entries) {
         // Before the first request: a server started after this did not give every answer below (review, dev#388).
         const openedAt = Date.now() / 1000;
         for (const mode of ['light', 'dark'] as const) {
-            const context = await browser.newContext({ colorScheme: mode, viewport: { width: 1100, height: 800 } });
+            // On a tenant host an HTTPS base URL's certificate names the base host, not this one: the
+            // check is of the page, not of a certificate the local server never had (review, dev#392).
+            const context = await browser.newContext({ colorScheme: mode, viewport: { width: 1100, height: 800 }, ignoreHTTPSErrors: host !== '' });
             const page = await context.newPage();
             const errors: string[] = [];
             page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 120)); });
