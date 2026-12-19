@@ -29,7 +29,14 @@ final readonly class ReceiptForCommit
     public function find(string $repository, string $sha): ?string
     {
         $prefix = $repository === '' ? '' : rtrim($repository, '/') . '/';
-        foreach ($this->passingTrees() as $id => $tree) {
+        $receipts = new VerifyReceipts($this->projectRoot);
+        foreach ($this->passingTrees() as $id => [$tree, $receipt]) {
+            // It skipped phpstan on a manifest other than the commit's (tk-verify-phpstan-waiver-bound-
+            // to-manifest). The project's composer.json is the root repository's: a root commit is
+            // held against its own manifest; a package's commit against the project's checkout.
+            if (!$receipts->waiverHolds($receipt, $repository === '' ? [VerifyReceipts::MANIFEST => $this->manifestAt($sha)] : null)) {
+                continue;
+            }
             $own = [];
             foreach ($tree as $path => $hash) {
                 if ($prefix === '' ? !str_starts_with($path, 'packages/') : str_starts_with($path, $prefix)) {
@@ -48,7 +55,7 @@ final readonly class ReceiptForCommit
         return null;
     }
 
-    /** @return iterable<string, array<string, string>> receipt id => its tree, newest first, passing runs only */
+    /** @return iterable<string, array{array<string, string>, array<array-key, mixed>}> receipt id => its tree and the receipt, newest first, passing runs only */
     private function passingTrees(): iterable
     {
         $files = glob(rtrim($this->projectRoot, '/') . '/' . VerifyReceipts::DIR . '/rcpt-*.json') ?: [];
@@ -67,8 +74,78 @@ final readonly class ReceiptForCommit
             if (($receipt['changed_during_run'] ?? []) !== []) {
                 continue;
             }
-            $tree = array_filter($receipt['tree'], static fn ($hash): bool => is_string($hash));
-            yield $receipt['id'] => $tree;
+            $tree = [];
+            foreach ($receipt['tree'] as $path => $hash) {
+                if (is_string($hash)) {
+                    $tree[(string) $path] = $hash;
+                }
+            }
+            yield $receipt['id'] => [$tree, $receipt];
         }
+    }
+
+    /**
+     * sha256 of the project's composer.json in that commit, as PHP reads it: a committed symlink is
+     * followed within the commit (review, dev#393). Null when it has none or git cannot say.
+     */
+    private function manifestAt(string $sha): ?string
+    {
+        // Resolved one component at a time, as the filesystem does: a link to a directory is
+        // followed before the next component, and `..` climbs from where the links led, not from
+        // the text (review, dev#393). A link out of the repository, or an absolute one, is
+        // nothing the commit holds.
+        $resolved = [];
+        $pending = explode('/', VerifyReceipts::MANIFEST);
+        $hops = 0;
+        while ($pending !== []) {
+            $part = array_shift($pending);
+            if ($part === '' || $part === '.') {
+                continue;
+            }
+            if ($part === '..') {
+                if (array_pop($resolved) === null) {
+                    return null;
+                }
+                continue;
+            }
+            $path = implode('/', [...$resolved, $part]);
+            // A literal path: a file named like pathspec magic (`:(glob)x`) is still that file (review, dev#393).
+            $entry = $this->git(['--literal-pathspecs', 'ls-tree', $sha, '--', $path]);
+            if ($entry === null || preg_match('/\A(\d{6}) (blob|tree) [0-9a-f]+\t/', $entry, $m) !== 1) {
+                return null;
+            }
+            if ($m[1] === '120000') {
+                $to = $this->git(['show', $sha . ':' . $path]);
+                if (++$hops > 8 || $to === null || $to === '' || str_starts_with($to, '/')) {
+                    return null;
+                }
+                $pending = [...explode('/', $to), ...$pending];
+                continue;
+            }
+            if ($pending === []) {
+                $blob = $m[2] === 'blob' ? $this->git(['show', $sha . ':' . $path]) : null;
+
+                return $blob === null ? null : hash('sha256', $blob);
+            }
+            if ($m[2] !== 'tree') {
+                return null;
+            }
+            $resolved[] = $part;
+        }
+
+        return null;
+    }
+
+    /** @param list<string> $args */
+    private function git(array $args): ?string
+    {
+        $proc = proc_open(['git', '-C', $this->projectRoot, '-c', 'safe.directory=' . $this->projectRoot, ...$args], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        if (!is_resource($proc)) {
+            return null;
+        }
+        $out = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+
+        return proc_close($proc) === 0 && is_string($out) ? $out : null;
     }
 }
