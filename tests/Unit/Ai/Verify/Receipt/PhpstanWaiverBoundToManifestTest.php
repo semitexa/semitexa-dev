@@ -269,6 +269,11 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
             'changed_files' => array_map(static fn (string $path): array => ['path' => $path], self::CODE),
             'results' => [['id' => 'phpstan_di:1-files', 'type' => 'phpstan_di', 'status' => 'fail', 'exit_code' => 1, 'signal' => 'Found 1 error']],
         ], [], $receipts->fingerprintOf(self::CODE), 'tk-a');
+        // Receipts are read newest first by file name, which carries the second it was written: the
+        // failure is named a day earlier, so two writes in one second keep their order (review, dev#393).
+        $written = glob($this->root . '/' . VerifyReceipts::DIR . '/rcpt-*.json') ?: [];
+        self::assertCount(1, $written);
+        rename($written[0], dirname($written[0]) . '/rcpt-20261218-000000-000000.json');
         $this->run_(waived: true);
         $task = new Task('tk-a', 'ep-a', 't', TaskStatus::IN_PROGRESS, 'fix_bug', 'low', [], null, 'tk-a', self::NOW, self::NOW);
         $proofs = new TaskProofs($this->root);
