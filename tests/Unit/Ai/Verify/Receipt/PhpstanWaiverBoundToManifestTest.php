@@ -114,6 +114,17 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
     }
 
+    /** Review, dev#393: a link through a directory and back is followed; an absolute one is nothing the commit holds. */
+    #[Test]
+    public function a_manifest_link_is_resolved_inside_the_repository_only(): void
+    {
+        $within = new \ReflectionMethod(ReceiptForCommit::class, 'within');
+        self::assertSame('manifest.json', $within->invoke(null, 'config/manifest.json', '../manifest.json'));
+        self::assertSame('config/manifest.json', $within->invoke(null, 'composer.json', './config/manifest.json'));
+        self::assertNull($within->invoke(null, 'composer.json', '/tmp/manifest.json'));
+        self::assertNull($within->invoke(null, 'composer.json', '../outside.json'));
+    }
+
     /** Review, dev#393: a kept proof that no longer holds does not answer the close's own check either. */
     #[Test]
     public function a_kept_proof_resting_on_a_lost_waiver_answers_no_scenario(): void

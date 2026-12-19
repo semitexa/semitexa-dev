@@ -100,14 +100,35 @@ final readonly class ReceiptForCommit
             if ($blob === null || $m[1] !== '120000') {
                 return $blob === null ? null : hash('sha256', $blob);
             }
-            $target = ltrim((string) preg_replace('#(^|/)\./#', '$1', (dirname($path) === '.' ? '' : dirname($path) . '/') . $blob), '/');
-            if (str_starts_with($target, '../') || str_contains($target, '/../')) {
-                return null; // a link out of the repository is nothing the commit holds
+            $target = self::within($path, $blob);
+            if ($target === null) {
+                return null; // a link out of the repository, or an absolute one, is nothing the commit holds
             }
             $path = $target;
         }
 
         return null;
+    }
+
+    /** The path a link at $link pointing to $to names inside the repository; null when it leaves it or is absolute. */
+    private static function within(string $link, string $to): ?string
+    {
+        if ($to === '' || str_starts_with($to, '/')) {
+            return null;
+        }
+        $parts = dirname($link) === '.' ? [] : explode('/', dirname($link));
+        foreach (explode('/', $to) as $part) {
+            if ($part === '..') {
+                if ($parts === []) {
+                    return null;
+                }
+                array_pop($parts);
+            } elseif ($part !== '' && $part !== '.') {
+                $parts[] = $part;
+            }
+        }
+
+        return $parts === [] ? null : implode('/', $parts);
     }
 
     /** @param list<string> $args */
