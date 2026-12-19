@@ -30,11 +30,19 @@ final readonly class ReceiptForCommit
     {
         $prefix = $repository === '' ? '' : rtrim($repository, '/') . '/';
         $receipts = new VerifyReceipts($this->projectRoot);
+        $manifest = false; // read once, and only for a receipt that waived something (review, dev#393)
         foreach ($this->passingTrees() as $id => [$tree, $receipt]) {
             // It skipped phpstan on a manifest other than the commit's (tk-verify-phpstan-waiver-bound-
             // to-manifest). The project's composer.json is the root repository's: a root commit is
             // held against its own manifest; a package's commit against the project's checkout.
-            if (!$receipts->waiverHolds($receipt, $repository === '' ? [VerifyReceipts::MANIFEST => $this->manifestAt($sha)] : null)) {
+            $now = null;
+            if ($repository === '' && array_key_exists('waived_on', $receipt)) {
+                if ($manifest === false) {
+                    $manifest = $this->manifestAt($sha);
+                }
+                $now = [VerifyReceipts::MANIFEST => $manifest];
+            }
+            if (!$receipts->waiverHolds($receipt, $now)) {
                 continue;
             }
             $own = [];
@@ -86,9 +94,9 @@ final readonly class ReceiptForCommit
 
     /**
      * sha256 of the project's composer.json in that commit, as PHP reads it: a committed symlink is
-     * followed within the commit, and the bytes are the checkout's, through the attributes' eol and
-     * filter conversion, as the waiver read them (review, dev#393). Null when it has none or git
-     * cannot say.
+     * followed within the commit, and the bytes are the checkout's, through that commit's own
+     * attributes' eol and filter conversion, as the waiver read them (review, dev#393). Null when it
+     * has none or git cannot say.
      */
     private function manifestAt(string $sha): ?string
     {
@@ -125,7 +133,7 @@ final readonly class ReceiptForCommit
                 continue;
             }
             if ($pending === []) {
-                $blob = $m[2] === 'blob' ? $this->git(['cat-file', '--filters', $sha . ':' . $path]) : null;
+                $blob = $m[2] === 'blob' ? $this->git(['--attr-source=' . $sha, 'cat-file', '--filters', $sha . ':' . $path]) : null;
 
                 return $blob === null ? null : hash('sha256', $blob);
             }

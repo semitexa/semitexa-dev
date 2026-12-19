@@ -203,6 +203,19 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
     }
 
+    /** Review, dev#393: the conversion is the commit's own: attributes edited in the checkout since do not change it. */
+    #[Test]
+    public function the_manifest_is_converted_by_the_commits_attributes_not_the_checkouts(): void
+    {
+        $this->write('.gitattributes', "composer.json eol=lf\n");
+        $this->git('add .gitattributes && %s commit -q -m "the manifest kept with lf"');
+        $id = $this->run_(waived: true);
+        $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
+        $this->write('.gitattributes', "composer.json eol=crlf\n"); // edited after, not committed
+
+        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
+    }
+
     /** Review, dev#393: a kept proof that no longer holds does not answer the close's own check either. */
     #[Test]
     public function a_kept_proof_resting_on_a_lost_waiver_answers_no_scenario(): void
