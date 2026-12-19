@@ -273,7 +273,7 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         // failure is named a day earlier, so two writes in one second keep their order (review, dev#393).
         $written = glob($this->root . '/' . VerifyReceipts::DIR . '/rcpt-*.json') ?: [];
         self::assertCount(1, $written);
-        rename($written[0], dirname($written[0]) . '/rcpt-20261218-000000-000000.json');
+        rename($written[0], dirname($written[0]) . '/rcpt-20000101-000000-000000.json');
         $this->run_(waived: true);
         $task = new Task('tk-a', 'ep-a', 't', TaskStatus::IN_PROGRESS, 'fix_bug', 'low', [], null, 'tk-a', self::NOW, self::NOW);
         $proofs = new TaskProofs($this->root);
