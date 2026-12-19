@@ -82,8 +82,10 @@ final readonly class TaskProofs
         if ($movedTo !== TaskStatus::DONE) {
             return $task->withProof(null);
         }
-        // Receipts are pruned within days: no run left says nothing against a proof kept on the task.
-        $proof = $runs === [] ? $task->proof : $this->proofIn($task, $runs);
+        // Receipts are pruned within days: no run left says nothing against a proof kept on the task,
+        // unless it rests on a phpstan waiver whose manifest has changed since (review, dev#393).
+        $kept = $task->proof !== null && $task->proof->waivedOn !== [] && !(new VerifyReceipts($this->projectRoot))->waiverHolds(['waived_on' => $task->proof->waivedOn]) ? null : $task->proof;
+        $proof = $runs === [] ? $kept : $this->proofIn($task, $runs);
         // The write keeps the rule refusalToClose() checks first: a reason never
         // stands over a failing run, even one that finished between the check and
         // this read (review, dev#284). Such a close is left unproven, and counts nothing.
@@ -208,7 +210,14 @@ final readonly class TaskProofs
             return null;
         }
 
-        return new TaskProof($id, $at, $tests, $this->commits($task, $tree));
+        $waivedOn = [];
+        foreach (is_array($run['waived_on'] ?? null) ? $run['waived_on'] : [] as $path => $hash) {
+            if (is_string($hash)) {
+                $waivedOn[(string) $path] = $hash;
+            }
+        }
+
+        return new TaskProof($id, $at, $tests, $this->commits($task, $tree), $waivedOn);
     }
 
     /** @return list<array<string, mixed>> */

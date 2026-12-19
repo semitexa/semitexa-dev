@@ -44,6 +44,13 @@ final readonly class VerificationResult
          * @var list<array<string, mixed>>
          */
         public array $warnings = [],
+        /**
+         * The files a skip was decided on, path => sha256 of the bytes read: a waiver holds only
+         * while they stay those bytes (tk-verify-phpstan-waiver-bound-to-manifest).
+         *
+         * @var array<string, string>
+         */
+        public array $waivedOn = [],
     ) {}
 
     public function completed(): bool

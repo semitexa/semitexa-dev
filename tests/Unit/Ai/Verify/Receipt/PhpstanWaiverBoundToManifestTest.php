@@ -78,17 +78,81 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         self::assertNull((new TaskProofs($this->root))->find($task));
     }
 
+    /** Review, dev#393: the push gate holds a root commit against its own manifest, not the checkout's. */
     #[Test]
-    public function the_push_gate_no_longer_vouches_for_a_commit_with_it(): void
+    public function the_push_gate_no_longer_vouches_for_a_commit_whose_manifest_asks_for_phpstan(): void
+    {
+        $this->run_(waived: true);
+        $this->write('composer.json', self::WITH);
+        $this->git('add composer.json && %s commit -q -m "phpstan wanted"');
+        $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
+
+        self::assertNull((new ReceiptForCommit($this->root))->find('', $this->head()));
+    }
+
+    #[Test]
+    public function the_push_gate_holds_a_commit_against_its_own_manifest_not_the_checkouts(): void
     {
         $id = $this->run_(waived: true);
         $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
-        $sha = trim((string) shell_exec('git -C ' . escapeshellarg($this->root) . ' rev-parse HEAD'));
-        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $sha));
+
+        $this->write('composer.json', self::WITH); // the checkout only, not the commit
+
+        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
+    }
+
+    /** Review, dev#393: the waiver is bound to the bytes the skip was decided on, not to a later read. */
+    #[Test]
+    public function the_receipt_binds_the_bytes_the_skip_read_not_the_ones_there_at_its_writing(): void
+    {
+        $this->write('composer.json', self::WITH); // changed after the skip, before the receipt
+
+        $this->run_(waived: true);
+
+        self::assertSame(self::CODE, (new VerifyReceipts($this->root))->uncovered(self::CODE));
+    }
+
+    /** Review, dev#393: a receipt from before waived_on that skipped phpstan holds for nothing. */
+    #[Test]
+    public function a_receipt_from_before_the_binding_that_waived_phpstan_holds_for_nothing(): void
+    {
+        $receipts = new VerifyReceipts($this->root);
+        self::assertFalse($receipts->waiverHolds(['targets' => [['id' => 'phpstan_di:1-files', 'status' => 'skipped', 'signal_sha256' => hash('sha256', PhpstanRunner::NOT_IN_PROJECT)]]]));
+        self::assertTrue($receipts->waiverHolds(['targets' => [['id' => 'phpstan_di:1-files', 'status' => 'pass', 'signal_sha256' => hash('sha256', '[OK] No errors')]]]));
+    }
+
+    /** Review, dev#393: a manifest the run also checked is named once. */
+    #[Test]
+    public function a_changed_manifest_the_run_also_checked_is_named_once(): void
+    {
+        $receipts = new VerifyReceipts($this->root);
+        $receipts->attach([
+            'generated_at' => self::NOW,
+            'verdict' => 'pass',
+            'changed_files' => [['path' => 'composer.json']],
+            'results' => [self::waiver()],
+        ], [], $receipts->fingerprintOf(['composer.json']), 'tk-a');
 
         $this->write('composer.json', self::WITH);
 
-        self::assertNull((new ReceiptForCommit($this->root))->find('', $sha));
+        self::assertSame(['composer.json'], $receipts->check(null)['changed_since']);
+    }
+
+    /** Review, dev#393: a proof kept on the task after its receipt is pruned stays bound too. */
+    #[Test]
+    public function a_kept_proof_resting_on_a_waiver_falls_with_its_manifest(): void
+    {
+        $id = $this->run_(waived: true);
+        $task = new Task('tk-a', 'ep-a', 't', TaskStatus::IN_PROGRESS, 'fix_bug', 'low', [], null, 'tk-a', self::NOW, self::NOW);
+        $closed = (new TaskProofs($this->root))->settle($task, TaskStatus::DONE);
+        self::assertSame(['composer.json' => hash('sha256', self::WITHOUT)], $closed->proof?->waivedOn);
+        exec('rm -rf ' . escapeshellarg($this->root . '/' . VerifyReceipts::DIR)); // pruned
+
+        self::assertSame($id, (new TaskProofs($this->root))->settle($closed, TaskStatus::DONE)->proof?->receipt);
+
+        $this->write('composer.json', self::WITH);
+
+        self::assertNull((new TaskProofs($this->root))->settle($closed, TaskStatus::DONE)->proof);
     }
 
     #[Test]
@@ -109,7 +173,7 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         $receipts = new VerifyReceipts($this->root);
         $results = [['id' => 'phpunit:tests/ATest.php', 'type' => 'phpunit', 'status' => 'pass', 'exit_code' => 0, 'signal' => 'OK']];
         $results[] = $waived
-            ? ['id' => 'phpstan_di:1-files', 'type' => 'phpstan_di', 'status' => 'skipped', 'exit_code' => 0, 'signal' => PhpstanRunner::NOT_IN_PROJECT]
+            ? self::waiver()
             : ['id' => 'phpstan_di:1-files', 'type' => 'phpstan_di', 'status' => 'pass', 'exit_code' => 0, 'signal' => '[OK] No errors'];
         $envelope = $receipts->attach([
             'generated_at' => self::NOW,
@@ -121,6 +185,17 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         self::assertIsString($id, 'the receipt was not written');
 
         return $id;
+    }
+
+    /** @return array<string, mixed> a phpstan_di skipped on the manifest without phpstan, as the executor serializes it */
+    private static function waiver(): array
+    {
+        return ['id' => 'phpstan_di:1-files', 'type' => 'phpstan_di', 'status' => 'skipped', 'exit_code' => 0, 'signal' => PhpstanRunner::NOT_IN_PROJECT, 'waived_on' => ['composer.json' => hash('sha256', self::WITHOUT)]];
+    }
+
+    private function head(): string
+    {
+        return trim((string) shell_exec('git -C ' . escapeshellarg($this->root) . ' rev-parse HEAD'));
     }
 
     private function write(string $path, string $content): void

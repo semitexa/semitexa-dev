@@ -29,7 +29,14 @@ final readonly class ReceiptForCommit
     public function find(string $repository, string $sha): ?string
     {
         $prefix = $repository === '' ? '' : rtrim($repository, '/') . '/';
-        foreach ($this->passingTrees() as $id => $tree) {
+        $receipts = new VerifyReceipts($this->projectRoot);
+        foreach ($this->passingTrees() as $id => [$tree, $receipt]) {
+            // It skipped phpstan on a manifest other than the commit's (tk-verify-phpstan-waiver-bound-
+            // to-manifest). The project's composer.json is the root repository's: a root commit is
+            // held against its own manifest; a package's commit against the project's checkout.
+            if (!$receipts->waiverHolds($receipt, $repository === '' ? [VerifyReceipts::MANIFEST => $this->manifestAt($sha)] : null)) {
+                continue;
+            }
             $own = [];
             foreach ($tree as $path => $hash) {
                 if ($prefix === '' ? !str_starts_with($path, 'packages/') : str_starts_with($path, $prefix)) {
@@ -48,7 +55,7 @@ final readonly class ReceiptForCommit
         return null;
     }
 
-    /** @return iterable<string, array<string, string>> receipt id => its tree, newest first, passing runs only */
+    /** @return iterable<string, array{array<string, string>, array<array-key, mixed>}> receipt id => its tree and the receipt, newest first, passing runs only */
     private function passingTrees(): iterable
     {
         $files = glob(rtrim($this->projectRoot, '/') . '/' . VerifyReceipts::DIR . '/rcpt-*.json') ?: [];
@@ -67,17 +74,26 @@ final readonly class ReceiptForCommit
             if (($receipt['changed_during_run'] ?? []) !== []) {
                 continue;
             }
-            // It skipped phpstan on a manifest that has changed since (tk-verify-phpstan-waiver-bound-to-manifest).
-            if (!(new VerifyReceipts($this->projectRoot))->waiverHolds($receipt)) {
-                continue;
-            }
             $tree = [];
             foreach ($receipt['tree'] as $path => $hash) {
                 if (is_string($hash)) {
                     $tree[(string) $path] = $hash;
                 }
             }
-            yield $receipt['id'] => $tree;
+            yield $receipt['id'] => [$tree, $receipt];
         }
+    }
+
+    /** sha256 of the project's composer.json in that commit, null when it has none or git cannot say. */
+    private function manifestAt(string $sha): ?string
+    {
+        $proc = proc_open(['git', '-C', $this->projectRoot, '-c', 'safe.directory=' . $this->projectRoot, 'show', $sha . ':' . VerifyReceipts::MANIFEST], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        if (!is_resource($proc)) {
+            return null;
+        }
+        $out = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+
+        return proc_close($proc) === 0 && is_string($out) ? hash('sha256', $out) : null;
     }
 }

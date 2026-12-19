@@ -137,6 +137,9 @@ final readonly class VerifyReportSerializer
             // saying what or why.
             $out['accepted'] = $result->accepted;
         }
+        if ($result->waivedOn !== []) {
+            $out['waived_on'] = $result->waivedOn;
+        }
         return $out;
     }
 

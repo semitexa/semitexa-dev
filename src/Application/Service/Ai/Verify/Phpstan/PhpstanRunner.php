@@ -548,7 +548,10 @@ final class PhpstanRunner
      * for it is missing an install, a check that could not run and so holds them back
      * (idea-consumer-install-has-no-phpstan-so-verify-never-passes).
      *
-     * @return array{required: bool, signal: string}|null
+     * An opt-out names the bytes it was read from, so the receipt binds the waiver to the manifest
+     * that decided it, not to one read later (review, dev#393).
+     *
+     * @return array{required: bool, signal: string, manifest_sha256?: string}|null
      */
     public function absence(): ?array
     {
@@ -558,14 +561,15 @@ final class PhpstanRunner
 
         // One read, validated: a gate that cannot read its input fails rather than skips, and a
         // manifest it cannot make sense of is not read as an opt-out (review, dev#391).
-        $declared = self::declaredIn($this->manifest());
-        if ($declared === null) {
+        $json = $this->manifestBytes();
+        $declared = self::declaredIn(self::decoded($json));
+        if ($declared === null || $json === null) {
             return ['required' => true, 'signal' => self::MANIFEST_UNREADABLE];
         }
 
         return $declared
             ? ['required' => true, 'signal' => self::NOT_INSTALLED]
-            : ['required' => false, 'signal' => self::NOT_IN_PROJECT];
+            : ['required' => false, 'signal' => self::NOT_IN_PROJECT, 'manifest_sha256' => hash('sha256', $json)];
     }
 
     /** The analyser this runner would start, or null when the project has none installed. */
@@ -580,7 +584,7 @@ final class PhpstanRunner
      */
     public function declared(): bool
     {
-        return self::declaredIn($this->manifest()) === true;
+        return self::declaredIn(self::decoded($this->manifestBytes())) === true;
     }
 
     /**
@@ -606,11 +610,18 @@ final class PhpstanRunner
         return $declared;
     }
 
-    /** The decoded composer.json, null when it is missing, no JSON or no JSON object ([] included). */
-    private function manifest(): ?\stdClass
+    /** composer.json as read, null when it cannot be. */
+    private function manifestBytes(): ?string
     {
         $json = @file_get_contents($this->projectRoot . '/composer.json');
-        $composer = is_string($json) ? json_decode($json) : null;
+
+        return is_string($json) ? $json : null;
+    }
+
+    /** The decoded manifest, null when it is missing, no JSON or no JSON object ([] included). */
+    private static function decoded(?string $json): ?\stdClass
+    {
+        $composer = $json !== null ? json_decode($json) : null;
 
         return $composer instanceof \stdClass ? $composer : null;
     }

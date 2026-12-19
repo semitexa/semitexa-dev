@@ -83,10 +83,11 @@ final class VerifyReceipts
             'changed_during_run' => $changedDuringRun,
         ];
         // A check passed over because the manifest opted out of it holds only for that manifest
-        // (tk-verify-phpstan-waiver-bound-to-manifest): its bytes go on the receipt, and every
+        // (tk-verify-phpstan-waiver-bound-to-manifest): the bytes the skip was decided on go on
+        // the receipt, as the check read them, not as they are now (review, dev#393), and every
         // reader of a pass asks waiverHolds() before taking it.
-        if (self::waivesPhpstan((array) ($envelope['results'] ?? []))) {
-            $receipt['waived_on'] = $this->fingerprint([self::MANIFEST]);
+        if (($waived = self::waivedOn((array) ($envelope['results'] ?? []))) !== null) {
+            $receipt['waived_on'] = $waived;
         }
         $receipt['digest'] = self::digest($receipt);
 
@@ -130,7 +131,7 @@ final class VerifyReceipts
                 $changed[] = (string) $path;
             }
         }
-        if (!$this->waiverHolds($receipt)) {
+        if (!$this->waiverHolds($receipt) && !in_array(self::MANIFEST, $changed, true)) {
             $changed[] = self::MANIFEST; // the manifest it waived phpstan on is not the one there now
         }
 
@@ -351,18 +352,23 @@ final class VerifyReceipts
      * asks for phpstan now, or any other edit of it, takes that run's word away
      * (tk-verify-phpstan-waiver-bound-to-manifest). A run that waived nothing always holds here.
      *
-     * @param array<array-key, mixed> $receipt
+     * A receipt from before waived_on that skipped phpstan as not in the project is bound to
+     * nothing, so it holds for nothing (review, dev#393).
+     *
+     * @param array<array-key, mixed>     $receipt
+     * @param array<string, ?string>|null $now     path => sha256 of the manifest to hold against
+     *     (a commit's, for the push gate); null reads the files on disk
      */
-    public function waiverHolds(array $receipt): bool
+    public function waiverHolds(array $receipt, ?array $now = null): bool
     {
         if (!array_key_exists('waived_on', $receipt)) {
-            return true;
+            return !self::waivedBeforeBinding($receipt);
         }
         $waived = $receipt['waived_on'];
         if (!is_array($waived) || $waived === []) {
             return false; // a waiver that names no bytes is bound to nothing, so it holds for nothing
         }
-        $now = $this->fingerprint(array_map('strval', array_keys($waived)));
+        $now ??= $this->fingerprint(array_map('strval', array_keys($waived)));
         foreach ($waived as $path => $hash) {
             $current = $now[(string) $path] ?? null;
             if (!is_string($hash) || $current !== $hash || $current === self::UNREADABLE) {
@@ -373,11 +379,37 @@ final class VerifyReceipts
         return true;
     }
 
-    /** @param array<array-key, mixed> $results the envelope's */
-    private static function waivesPhpstan(array $results): bool
+    /**
+     * What the run's waivers were decided on, path => sha256; null when it waived nothing. A
+     * waiver that names no bytes gives [], which holds for nothing.
+     *
+     * @param array<array-key, mixed> $results the envelope's
+     * @return array<string, string>|null
+     */
+    private static function waivedOn(array $results): ?array
     {
+        $waived = null;
         foreach ($results as $result) {
-            if (is_array($result) && ($result['status'] ?? null) === 'skipped' && ($result['signal'] ?? null) === PhpstanRunner::NOT_IN_PROJECT) {
+            if (!is_array($result) || ($result['status'] ?? null) !== 'skipped' || ($result['signal'] ?? null) !== PhpstanRunner::NOT_IN_PROJECT) {
+                continue;
+            }
+            $waived ??= [];
+            foreach (is_array($result['waived_on'] ?? null) ? $result['waived_on'] : [] as $path => $hash) {
+                if (is_string($hash)) {
+                    $waived[(string) $path] = $hash;
+                }
+            }
+        }
+
+        return $waived;
+    }
+
+    /** @param array<array-key, mixed> $receipt one written before waived_on: its targets keep each signal's hash */
+    private static function waivedBeforeBinding(array $receipt): bool
+    {
+        $optOut = hash('sha256', PhpstanRunner::NOT_IN_PROJECT);
+        foreach ((array) ($receipt['targets'] ?? []) as $target) {
+            if (is_array($target) && ($target['status'] ?? null) === 'skipped' && ($target['signal_sha256'] ?? null) === $optOut) {
                 return true;
             }
         }
