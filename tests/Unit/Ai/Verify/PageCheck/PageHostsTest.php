@@ -30,6 +30,12 @@ final class PageHostsTest extends TestCase
         'TENANT_ODD_DOMAIN' => 'odd.test --no-sandbox',
         'TENANT_NUM_MODULES' => 'Num',
         'TENANT_NUM_DOMAIN' => 'tenant.123',
+        'TENANT_HEX_MODULES' => 'Shared',
+        'TENANT_HEX_DOMAIN' => 'tenant.0x123',
+        'TENANT_OK_MODULES' => 'Shared',
+        'TENANT_OK_DOMAIN' => 'shared.example.test',
+        'TENANT_HEXONLY_MODULES' => 'HexOnly',
+        'TENANT_HEXONLY_DOMAIN' => 'tenant.0x1F',
     ];
 
     /** @var array<string, string|false> what each variable held before the test */
@@ -65,6 +71,10 @@ final class PageHostsTest extends TestCase
         self::assertSame('tenant.123', PageHosts::forModule('Num'));
         self::assertFalse(PageHosts::usable('tenant.123'), 'tenant.123 reads as an address: no URL carries it as a host name');
         self::assertTrue(PageHosts::usable('docs.example.test'));
+        self::assertFalse(PageHosts::usable('tenant.0x123'), 'a hex last label is an address to a URL too');
+        self::assertTrue(PageHosts::usable('tenant.0xbox'), 'not hex: a name');
+        self::assertSame('shared.example.test', PageHosts::forModule('Shared'), 'a tenant with a usable domain is chosen over one without');
+        self::assertSame('tenant.0x1f', PageHosts::forModule('HexOnly'), 'with none usable, the page stays the tenant\'s');
     }
 
     #[Test]

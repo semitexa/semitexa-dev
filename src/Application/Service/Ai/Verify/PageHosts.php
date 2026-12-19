@@ -42,13 +42,13 @@ final class PageHosts
 
     /**
      * Whether the page check can open a page on this host: a plain host name only (it becomes a
-     * browser launch argument), and not one whose last label is digits (tenant.123 reads as an
-     * IPv4 address, so a URL cannot carry it).
+     * browser launch argument), and not one whose last label is a number, decimal or hex
+     * (tenant.123, tenant.0x1f): a URL reads that as an IPv4 address and cannot carry it.
      */
     public static function usable(string $host): bool
     {
         return preg_match('/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\z/', $host) === 1
-            && preg_match('/(?:\A|\.)\d+\z/', $host) !== 1;
+            && preg_match('/(?:\A|\.)(?:\d+|0x[0-9a-f]*)\z/', $host) !== 1;
     }
 
     /** One line of ai:verify --list-pages: the path, and a tab and the host when it has one. */
