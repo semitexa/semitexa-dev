@@ -118,11 +118,58 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
     #[Test]
     public function a_manifest_link_is_resolved_inside_the_repository_only(): void
     {
-        $within = new \ReflectionMethod(ReceiptForCommit::class, 'within');
-        self::assertSame('manifest.json', $within->invoke(null, 'config/manifest.json', '../manifest.json'));
-        self::assertSame('config/manifest.json', $within->invoke(null, 'composer.json', './config/manifest.json'));
-        self::assertNull($within->invoke(null, 'composer.json', '/tmp/manifest.json'));
-        self::assertNull($within->invoke(null, 'composer.json', '../outside.json'));
+        $outside = $this->root . '-outside.json';
+        file_put_contents($outside, self::WITHOUT);
+        try {
+            foreach ([$outside, '../' . basename($outside)] as $to) {
+                @unlink($this->root . '/composer.json');
+                symlink($to, $this->root . '/composer.json');
+                $this->git('add -A composer.json && %s commit -q -m "a manifest out of the repository"');
+                $id = $this->run_(waived: true);
+                $this->git('add src tests && %s commit -q --allow-empty -m "the task" -m "Task: tk-a"');
+
+                self::assertNull((new ReceiptForCommit($this->root))->find('', $this->head()), $to);
+            }
+        } finally {
+            unlink($outside);
+        }
+    }
+
+    /**
+     * Review, dev#393: `..` climbs from where a directory link led, as PHP reads it. With
+     * `config -> real/sub`, `config/../manifest.json` is `real/manifest.json`, not the root's.
+     */
+    #[Test]
+    public function a_link_through_a_linked_directory_climbs_from_where_it_led(): void
+    {
+        $this->write('real/sub/.keep', '');
+        $this->write('real/manifest.json', self::WITHOUT);
+        rename($this->root . '/composer.json', $this->root . '/manifest.json');
+        symlink('real/sub', $this->root . '/config');
+        symlink('config/../manifest.json', $this->root . '/composer.json');
+        self::assertSame(self::WITHOUT, file_get_contents($this->root . '/composer.json'));
+        $this->git('add composer.json manifest.json config real && %s commit -q -m "a linked manifest"');
+        $this->run_(waived: true);
+        $this->write('real/manifest.json', self::WITH);
+        $this->git('add real && %s commit -q -m "phpstan wanted where the link leads"');
+        $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
+
+        self::assertNull((new ReceiptForCommit($this->root))->find('', $this->head()), 'the root manifest still matches the waiver; the one the link leads to does not');
+    }
+
+    /** Review, dev#393: a manifest reached through a linked directory is found, not refused. */
+    #[Test]
+    public function a_manifest_behind_a_linked_directory_is_found(): void
+    {
+        $this->write('real/manifest.json', self::WITHOUT);
+        unlink($this->root . '/composer.json');
+        symlink('real', $this->root . '/config');
+        symlink('config/manifest.json', $this->root . '/composer.json');
+        $this->git('add -A composer.json config real && %s commit -q -m "a manifest behind a linked directory"');
+        $id = $this->run_(waived: true);
+        $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
+
+        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
     }
 
     /** Review, dev#393: a kept proof that no longer holds does not answer the close's own check either. */

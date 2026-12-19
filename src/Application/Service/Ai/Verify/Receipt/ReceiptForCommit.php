@@ -90,45 +90,49 @@ final readonly class ReceiptForCommit
      */
     private function manifestAt(string $sha): ?string
     {
-        $path = VerifyReceipts::MANIFEST;
-        for ($hops = 0; $hops < 8; $hops++) {
+        // Resolved one component at a time, as the filesystem does: a link to a directory is
+        // followed before the next component, and `..` climbs from where the links led, not from
+        // the text (review, dev#393). A link out of the repository, or an absolute one, is
+        // nothing the commit holds.
+        $resolved = [];
+        $pending = explode('/', VerifyReceipts::MANIFEST);
+        $hops = 0;
+        while ($pending !== []) {
+            $part = array_shift($pending);
+            if ($part === '' || $part === '.') {
+                continue;
+            }
+            if ($part === '..') {
+                if (array_pop($resolved) === null) {
+                    return null;
+                }
+                continue;
+            }
+            $path = implode('/', [...$resolved, $part]);
             $entry = $this->git(['ls-tree', $sha, '--', $path]);
-            if ($entry === null || preg_match('/\A(\d{6}) blob [0-9a-f]+\t/', $entry, $m) !== 1) {
+            if ($entry === null || preg_match('/\A(\d{6}) (blob|tree) [0-9a-f]+\t/', $entry, $m) !== 1) {
                 return null;
             }
-            $blob = $this->git(['show', $sha . ':' . $path]);
-            if ($blob === null || $m[1] !== '120000') {
+            if ($m[1] === '120000') {
+                $to = $this->git(['show', $sha . ':' . $path]);
+                if (++$hops > 8 || $to === null || $to === '' || str_starts_with($to, '/')) {
+                    return null;
+                }
+                $pending = [...explode('/', $to), ...$pending];
+                continue;
+            }
+            if ($pending === []) {
+                $blob = $m[2] === 'blob' ? $this->git(['show', $sha . ':' . $path]) : null;
+
                 return $blob === null ? null : hash('sha256', $blob);
             }
-            $target = self::within($path, $blob);
-            if ($target === null) {
-                return null; // a link out of the repository, or an absolute one, is nothing the commit holds
+            if ($m[2] !== 'tree') {
+                return null;
             }
-            $path = $target;
+            $resolved[] = $part;
         }
 
         return null;
-    }
-
-    /** The path a link at $link pointing to $to names inside the repository; null when it leaves it or is absolute. */
-    private static function within(string $link, string $to): ?string
-    {
-        if ($to === '' || str_starts_with($to, '/')) {
-            return null;
-        }
-        $parts = dirname($link) === '.' ? [] : explode('/', dirname($link));
-        foreach (explode('/', $to) as $part) {
-            if ($part === '..') {
-                if ($parts === []) {
-                    return null;
-                }
-                array_pop($parts);
-            } elseif ($part !== '' && $part !== '.') {
-                $parts[] = $part;
-            }
-        }
-
-        return $parts === [] ? null : implode('/', $parts);
     }
 
     /** @param list<string> $args */
