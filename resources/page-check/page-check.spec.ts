@@ -24,8 +24,9 @@ const base = process.env.PLAYWRIGHT_PUBLIC_URL || process.env.PLAYWRIGHT_BASE_UR
 const entries = (process.env.PAGE_CHECK_PAGES ?? '').split('\n')
     .map((line) => { const [path, host] = line.split('\t'); return { path: (path ?? '').trim(), host: (host ?? '').trim().toLowerCase() }; })
     .filter((e) => e.path.startsWith('/'))
-    // A plain host name only: it goes into a browser launch argument.
-    .map((e) => ({ ...e, host: /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(e.host) ? e.host : '' }))
+    // A plain host name only: it goes into a browser launch argument. Any other is not opened at
+    // all, never on the base URL instead: the page is the tenant's (review, dev#392).
+    .filter((e) => e.host === '' || /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(e.host))
     // A name the URL cannot carry (tenant.123 reads as an IPv4 address and is ignored) is not opened
     // at all: opened on the base host it would be filed as the tenant's page (review, dev#392).
     .filter((e) => e.host === '' || urlOf(e.path, e.host).hostname === e.host);
@@ -34,9 +35,13 @@ const out = process.env.PAGE_CHECK_OUT ?? '';
 // A tenant's page answers only on its host (idea-verify-page-check-needs-tenant-origin): on the bare
 // base URL '/' was another site's fallback and /blog a 404. The browser opens http://<host>:<port>
 // and reaches the base URL's server: the host names resolve there, so cookies and redirects keep it.
+// Only the checked endpoint is mapped: <host>:<the base URL's port>. The same name on another port
+// resolves as it would without the check (review, dev#392).
 const hosts = [...new Set(entries.map((e) => e.host).filter((h) => h !== ''))];
 if (hosts.length > 0) {
-    test.use({ launchOptions: { args: [`--host-resolver-rules=${hosts.map((h) => `MAP ${h} ${new URL(base).hostname}`).join(', ')}`] } });
+    const baseUrl = new URL(base);
+    const port = baseUrl.port !== '' ? baseUrl.port : (baseUrl.protocol === 'https:' ? '443' : '80');
+    test.use({ launchOptions: { args: [`--host-resolver-rules=${hosts.map((h) => `MAP ${h}:${port} ${baseUrl.hostname}`).join(', ')}`] } });
 }
 /** Where a page is opened: the base URL, on its tenant's host when it has one. */
 function urlOf(path: string, host: string): URL {

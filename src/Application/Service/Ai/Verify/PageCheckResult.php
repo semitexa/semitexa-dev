@@ -66,6 +66,9 @@ final readonly class PageCheckResult
 
         $dir = $this->projectRoot . '/' . E2eSpecResultCheck::RESULTS_DIR . '/' . $this->runId;
         $onHost = self::hostOf($target);
+        if ($onHost !== '' && !PageHosts::usable($onHost)) {
+            return self::notRun($target, "{$path} was NOT opened: its tenant's domain {$onHost} is not a host name a URL can carry; fix TENANT_<ID>_DOMAIN");
+        }
         $raw = @file_get_contents("{$dir}/pages/" . self::fileName($path, $onHost));
         $seen = is_string($raw) ? json_decode($raw, true) : null;
         // What the browser saw on another host is no evidence for this page (review, dev#392).

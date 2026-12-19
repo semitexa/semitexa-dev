@@ -15,22 +15,40 @@ use Semitexa\Core\Support\TenantModuleScopeResolver;
  */
 final class PageHosts
 {
-    /** The tenant host for a route of this module, or null to open it on the base URL. */
+    /**
+     * The tenant host for a route of this module, or null to open it on the base URL. A domain
+     * that is set but no URL can carry is still returned, with anything but letters, digits, dots
+     * and hyphens as '?': the page is the tenant's, so it is never opened on the base URL instead,
+     * and the result gate leaves it incomplete (review, dev#392).
+     */
     public static function forModule(string $module): ?string
     {
-        // Two tenants serving one module both answer; the first by id is enough to open it.
+        $unusable = null;
+        // Two tenants serving one module both answer; the first usable one by id is enough.
         foreach (TenantModuleScopeResolver::scopesForModule($module) as $tenant) {
             $domain = getenv('TENANT_' . strtoupper($tenant) . '_DOMAIN');
             $domain = is_string($domain) ? strtolower(trim($domain)) : '';
-            // Only a plain host name: it becomes a browser launch argument. A last label of digits
-            // (tenant.123) reads as an IPv4 address, so a URL cannot carry it (review, dev#392).
-            if (preg_match('/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\z/', $domain) === 1
-                && preg_match('/(?:\A|\.)\d+\z/', $domain) !== 1) {
+            if ($domain === '') {
+                continue;
+            }
+            if (self::usable($domain)) {
                 return $domain;
             }
+            $unusable ??= (string) preg_replace('/[^a-z0-9.-]/', '?', $domain);
         }
 
-        return null;
+        return $unusable;
+    }
+
+    /**
+     * Whether the page check can open a page on this host: a plain host name only (it becomes a
+     * browser launch argument), and not one whose last label is digits (tenant.123 reads as an
+     * IPv4 address, so a URL cannot carry it).
+     */
+    public static function usable(string $host): bool
+    {
+        return preg_match('/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\z/', $host) === 1
+            && preg_match('/(?:\A|\.)\d+\z/', $host) !== 1;
     }
 
     /** One line of ai:verify --list-pages: the path, and a tab and the host when it has one. */

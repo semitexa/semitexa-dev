@@ -718,7 +718,9 @@ final class PageCheckVerificationTest extends TestCase
         // idea-verify-page-check-needs-tenant-origin: a tenant's page is opened on its host, which resolves to the base URL's server.
         self::assertStringContainsString('page.goto(opened.href', $spec);
         self::assertStringContainsString('const url = new URL(path, base);', $spec);
-        self::assertStringContainsString("--host-resolver-rules=\${hosts.map((h) => `MAP \${h} \${new URL(base).hostname}`).join(', ')}", $spec);
+        // Only the checked endpoint, host and port, is mapped (review, dev#392).
+        self::assertStringContainsString("--host-resolver-rules=\${hosts.map((h) => `MAP \${h}:\${port} \${baseUrl.hostname}`).join(', ')}", $spec);
+        self::assertStringContainsString("const port = baseUrl.port !== '' ? baseUrl.port : (baseUrl.protocol === 'https:' ? '443' : '80');", $spec);
         self::assertStringContainsString('modes[mode] = { status, html, fragment, findings, stylesheets, landed', $spec, 'the spec writes fragment into the result PageCheckResult reads (review, dev#256)');
         self::assertStringContainsString("findings.push('an empty HTML response')", $spec, 'an empty page is a finding, not a skip');
         self::assertStringNotContainsString('response!.text().catch', $spec, 'an unreadable body is an error, not a non-HTML answer');

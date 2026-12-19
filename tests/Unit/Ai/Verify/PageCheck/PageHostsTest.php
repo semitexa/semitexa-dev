@@ -59,9 +59,12 @@ final class PageHostsTest extends TestCase
         self::assertSame('docs.example.test', PageHosts::forModule('semitexa-demo'));
         self::assertNull(PageHosts::forModule('Guestbook'), 'no tenant names it: the base URL');
         self::assertNull(PageHosts::forModule('Bare'), 'its tenant has no domain');
-        self::assertNull(PageHosts::forModule('Odd'), 'a domain that is no plain host name never reaches the browser');
+        self::assertSame('odd.test?--no-sandbox', PageHosts::forModule('Odd'), 'kept as the tenant\'s, with nothing but a host name\'s characters');
+        self::assertFalse(PageHosts::usable('odd.test?--no-sandbox'));
         self::assertNull(PageHosts::forModule(''));
-        self::assertNull(PageHosts::forModule('Num'), 'tenant.123 reads as an address: no URL carries it as a host name');
+        self::assertSame('tenant.123', PageHosts::forModule('Num'));
+        self::assertFalse(PageHosts::usable('tenant.123'), 'tenant.123 reads as an address: no URL carries it as a host name');
+        self::assertTrue(PageHosts::usable('docs.example.test'));
     }
 
     #[Test]
@@ -124,6 +127,32 @@ final class PageHostsTest extends TestCase
             $settled = (new PageCheckResult($root, 'run-1'))->settle([new VerificationResult($target, VerificationResult::STATUS_INCOMPLETE, 1, 'sent off site')]);
             self::assertSame(VerificationResult::STATUS_INCOMPLETE, $settled[0]->status);
             self::assertSame('sent off site', $settled[0]->signal);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+    }
+
+    /** Review, dev#392: a tenant's page whose domain no URL carries is never passed on the base page. */
+    #[Test]
+    public function a_tenant_page_on_an_unusable_domain_stays_incomplete_even_when_the_base_page_is_clean(): void
+    {
+        $targets = PageCheckTargets::of([new ChangedFile('src/x.css', ChangedFile::KIND_STYLESHEET)], VerificationPlan::SCOPE_STANDARD, [['path' => '/', 'module' => 'Num']]);
+        self::assertSame(['page:tenant.123/'], array_map(static fn (VerificationTarget $t): string => $t->id, $targets));
+        self::assertSame(["/\ttenant.123"], array_map(PageHosts::line(...), $targets));
+
+        $root = sys_get_temp_dir() . '/page-host-' . bin2hex(random_bytes(4));
+        mkdir("{$root}/var/run/verify-e2e/run-1/pages", 0777, true);
+        try {
+            // A clean base page, and a clean result even filed under the tenant's name.
+            $view = ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => []];
+            foreach (['' => '', 'tenant.123' => 'tenant.123'] as $file => $host) {
+                file_put_contents("{$root}/var/run/verify-e2e/run-1/pages/" . PageCheckResult::fileName('/', $file), json_encode(['path' => '/', 'origin' => 'http://localhost:9502', 'host' => $host, 'openedAt' => microtime(true), 'modes' => ['light' => $view, 'dark' => $view]]));
+            }
+
+            $result = (new PageCheckResult($root, 'run-1'))->check($targets[0]);
+
+            self::assertSame(VerificationResult::STATUS_INCOMPLETE, $result->status);
+            self::assertSame("/ was NOT opened: its tenant's domain tenant.123 is not a host name a URL can carry; fix TENANT_<ID>_DOMAIN", $result->signal);
         } finally {
             exec('rm -rf ' . escapeshellarg($root));
         }
