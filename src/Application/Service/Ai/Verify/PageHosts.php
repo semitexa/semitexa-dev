@@ -22,8 +22,10 @@ final class PageHosts
         foreach (TenantModuleScopeResolver::scopesForModule($module) as $tenant) {
             $domain = getenv('TENANT_' . strtoupper($tenant) . '_DOMAIN');
             $domain = is_string($domain) ? strtolower(trim($domain)) : '';
-            // Only a plain host name: it becomes a browser launch argument.
-            if (preg_match('/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\z/', $domain) === 1) {
+            // Only a plain host name: it becomes a browser launch argument. A last label of digits
+            // (tenant.123) reads as an IPv4 address, so a URL cannot carry it (review, dev#392).
+            if (preg_match('/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\z/', $domain) === 1
+                && preg_match('/(?:\A|\.)\d+\z/', $domain) !== 1) {
                 return $domain;
             }
         }

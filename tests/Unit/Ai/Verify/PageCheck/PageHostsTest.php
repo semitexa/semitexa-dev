@@ -28,6 +28,8 @@ final class PageHostsTest extends TestCase
         'TENANT_BARE_MODULES' => 'Bare',
         'TENANT_ODD_MODULES' => 'Odd',
         'TENANT_ODD_DOMAIN' => 'odd.test --no-sandbox',
+        'TENANT_NUM_MODULES' => 'Num',
+        'TENANT_NUM_DOMAIN' => 'tenant.123',
     ];
 
     /** @var array<string, string|false> what each variable held before the test */
@@ -59,6 +61,7 @@ final class PageHostsTest extends TestCase
         self::assertNull(PageHosts::forModule('Bare'), 'its tenant has no domain');
         self::assertNull(PageHosts::forModule('Odd'), 'a domain that is no plain host name never reaches the browser');
         self::assertNull(PageHosts::forModule(''));
+        self::assertNull(PageHosts::forModule('Num'), 'tenant.123 reads as an address: no URL carries it as a host name');
     }
 
     #[Test]

@@ -16,17 +16,20 @@ import { join } from 'node:path';
  * Light alone is not enough either: the invented token failed only in dark.
  */
 
+// Public pages open on the public site when the project declares one apart from the E2E base URL
+// (a cabinet on account.example and the site on example): on the base URL '/' was the sign-in page
+// and every public page a redirect (tk-page-check-split-host-and-fragments).
+const base = process.env.PLAYWRIGHT_PUBLIC_URL || process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:9502';
 // One page per line: its path, and a tab and the tenant host it answers on when it has one.
 const entries = (process.env.PAGE_CHECK_PAGES ?? '').split('\n')
     .map((line) => { const [path, host] = line.split('\t'); return { path: (path ?? '').trim(), host: (host ?? '').trim().toLowerCase() }; })
     .filter((e) => e.path.startsWith('/'))
     // A plain host name only: it goes into a browser launch argument.
-    .map((e) => ({ ...e, host: /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(e.host) ? e.host : '' }));
+    .map((e) => ({ ...e, host: /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(e.host) ? e.host : '' }))
+    // A name the URL cannot carry (tenant.123 reads as an IPv4 address and is ignored) is not opened
+    // at all: opened on the base host it would be filed as the tenant's page (review, dev#392).
+    .filter((e) => e.host === '' || urlOf(e.path, e.host).hostname === e.host);
 const pages = entries.map((e) => e.path);
-// Public pages open on the public site when the project declares one apart from the E2E base URL
-// (a cabinet on account.example and the site on example): on the base URL '/' was the sign-in page
-// and every public page a redirect (tk-page-check-split-host-and-fragments).
-const base = process.env.PLAYWRIGHT_PUBLIC_URL || process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:9502';
 const out = process.env.PAGE_CHECK_OUT ?? '';
 // A tenant's page answers only on its host (idea-verify-page-check-needs-tenant-origin): on the bare
 // base URL '/' was another site's fallback and /blog a 404. The browser opens http://<host>:<port>
