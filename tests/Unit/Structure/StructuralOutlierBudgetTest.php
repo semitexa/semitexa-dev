@@ -143,7 +143,7 @@ final class StructuralOutlierBudgetTest extends TestCase
         // 41/934 -> 42/953 on 2026-10-06 (tk-rs-feed): query($resourceModelClass),
         // a read with no domain model. It needs the private transaction-aware
         // adapter, so it cannot live outside this class.
-        'semitexa-orm/src/OrmManager.php' => [42, 953],
+        'semitexa-orm/src/OrmManager.php' => [41, 874],
         // A UI skill can now be raised AT a record: handleUiSkill takes the
         // planner's arguments, and the pipeline path keeps which step the first
         // UI skill came from instead of discarding it. Methods are unchanged —
