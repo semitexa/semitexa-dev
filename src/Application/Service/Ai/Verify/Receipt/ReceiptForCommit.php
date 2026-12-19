@@ -86,7 +86,9 @@ final readonly class ReceiptForCommit
 
     /**
      * sha256 of the project's composer.json in that commit, as PHP reads it: a committed symlink is
-     * followed within the commit (review, dev#393). Null when it has none or git cannot say.
+     * followed within the commit, and the bytes are the checkout's, through the attributes' eol and
+     * filter conversion, as the waiver read them (review, dev#393). Null when it has none or git
+     * cannot say.
      */
     private function manifestAt(string $sha): ?string
     {
@@ -123,7 +125,7 @@ final readonly class ReceiptForCommit
                 continue;
             }
             if ($pending === []) {
-                $blob = $m[2] === 'blob' ? $this->git(['show', $sha . ':' . $path]) : null;
+                $blob = $m[2] === 'blob' ? $this->git(['cat-file', '--filters', $sha . ':' . $path]) : null;
 
                 return $blob === null ? null : hash('sha256', $blob);
             }

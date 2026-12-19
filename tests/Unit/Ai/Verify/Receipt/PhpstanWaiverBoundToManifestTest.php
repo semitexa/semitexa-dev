@@ -185,6 +185,24 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
     }
 
+    /**
+     * Review, dev#393: the waiver read the checkout's bytes; a manifest git converts on checkout
+     * (eol=crlf here) is compared as checked out, not as committed.
+     */
+    #[Test]
+    public function a_manifest_converted_on_checkout_is_compared_as_checked_out(): void
+    {
+        $this->write('.gitattributes', "composer.json eol=crlf\n");
+        $this->git('add .gitattributes composer.json && %s commit -q -m "a manifest checked out with crlf"');
+        unlink($this->root . '/composer.json');
+        $this->git('checkout -- composer.json');
+        self::assertStringContainsString("\r\n", (string) file_get_contents($this->root . '/composer.json'), 'the checkout converted it');
+        $id = $this->run_(waived: true);
+        $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
+
+        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
+    }
+
     /** Review, dev#393: a kept proof that no longer holds does not answer the close's own check either. */
     #[Test]
     public function a_kept_proof_resting_on_a_lost_waiver_answers_no_scenario(): void
@@ -207,7 +225,7 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
     {
         $this->write('composer.json', self::WITH); // changed after the skip, before the receipt
 
-        $this->run_(waived: true);
+        $this->run_(waived: true, skipRead: self::WITHOUT);
 
         self::assertSame(self::CODE, (new VerifyReceipts($this->root))->uncovered(self::CODE));
     }
@@ -230,7 +248,7 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
             'generated_at' => self::NOW,
             'verdict' => 'pass',
             'changed_files' => [['path' => 'composer.json']],
-            'results' => [self::waiver()],
+            'results' => [$this->waiver()],
         ], [], $receipts->fingerprintOf(['composer.json']), 'tk-a');
 
         $this->write('composer.json', self::WITH);
@@ -300,12 +318,13 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         self::assertSame($id, (new TaskProofs($this->root))->find($task)?->receipt);
     }
 
-    private function run_(bool $waived): string
+    /** @param string|null $skipRead the manifest the skip read, when not the one there now */
+    private function run_(bool $waived, ?string $skipRead = null): string
     {
         $receipts = new VerifyReceipts($this->root);
         $results = [['id' => 'phpunit:tests/ATest.php', 'type' => 'phpunit', 'status' => 'pass', 'exit_code' => 0, 'signal' => 'OK']];
         $results[] = $waived
-            ? self::waiver()
+            ? $this->waiver($skipRead)
             : ['id' => 'phpstan_di:1-files', 'type' => 'phpstan_di', 'status' => 'pass', 'exit_code' => 0, 'signal' => '[OK] No errors'];
         $envelope = $receipts->attach([
             'generated_at' => self::NOW,
@@ -320,9 +339,12 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
     }
 
     /** @return array<string, mixed> a phpstan_di skipped on the manifest without phpstan, as the executor serializes it */
-    private static function waiver(): array
+    private function waiver(?string $skipRead = null): array
     {
-        return ['id' => 'phpstan_di:1-files', 'type' => 'phpstan_di', 'status' => 'skipped', 'exit_code' => 0, 'signal' => PhpstanRunner::NOT_IN_PROJECT, 'waived_on' => ['composer.json' => hash('sha256', self::WITHOUT)]];
+        // Bound to the manifest's bytes as checked out, as PhpstanRunner reads them.
+        $read = $skipRead === null ? (string) hash_file('sha256', $this->root . '/composer.json') : hash('sha256', $skipRead);
+
+        return ['id' => 'phpstan_di:1-files', 'type' => 'phpstan_di', 'status' => 'skipped', 'exit_code' => 0, 'signal' => PhpstanRunner::NOT_IN_PROJECT, 'waived_on' => ['composer.json' => $read]];
     }
 
     private function head(): string
