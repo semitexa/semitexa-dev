@@ -88,7 +88,7 @@ final readonly class TaskProofs
         // The write keeps the rule refusalToClose() checks first: a reason never
         // stands over a failing run, even one that finished between the check and
         // this read (review, dev#284). Such a close is left unproven, and counts nothing.
-        $reason = $proof === null && self::failingRun($runs) === null ? ($because ?? $task->noProof) : null;
+        $reason = $proof === null && $this->failingRun($runs) === null ? ($because ?? $task->noProof) : null;
 
         return $task->withProof($proof, $reason);
     }
@@ -139,7 +139,7 @@ final readonly class TaskProofs
         // (review of part B: `--no-proof-because=x` closed a task whose latest
         // run had failed, the one case the rule forbids).
         $runs = $this->runs($task);
-        $failing = self::failingRun($runs);
+        $failing = $this->failingRun($runs);
         if ($failing !== null) {
             $run = is_string($failing['id'] ?? null) ? " ({$failing['id']})" : '';
 
@@ -272,15 +272,21 @@ final readonly class TaskProofs
     /**
      * The run that stands against closing, read the way decidingRun() reads for
      * a proof: a run that did not pass before any pass over code, newest first.
+     * A pass resting on a phpstan waiver its manifest no longer grants is no
+     * proof, so it supersedes no failure either (review, dev#393).
      *
      * @param list<array<string, mixed>> $runs newest first
      * @return array<string, mixed>|null
      */
-    private static function failingRun(array $runs): ?array
+    private function failingRun(array $runs): ?array
     {
         $covered = [];
+        $receipts = new VerifyReceipts($this->projectRoot);
         foreach ($runs as $run) {
             $tree = self::tree($run);
+            if (($run['verdict'] ?? null) === 'pass' && !$receipts->waiverHolds($run)) {
+                continue;
+            }
             if (($run['verdict'] ?? null) !== 'pass') {
                 if (self::onlyLeftFilesUnread($run) || self::covers($covered, $tree)) {
                     continue;

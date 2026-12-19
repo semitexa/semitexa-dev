@@ -255,6 +255,33 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         self::assertNull((new TaskProofs($this->root))->settle($closed, TaskStatus::DONE)->proof);
     }
 
+    /**
+     * Review, dev#393: a pass resting on a waiver its manifest no longer grants is no proof, so it
+     * supersedes no earlier failure either: a reason does not close past that failure.
+     */
+    #[Test]
+    public function a_pass_on_a_lost_waiver_does_not_supersede_an_earlier_failure(): void
+    {
+        $receipts = new VerifyReceipts($this->root);
+        $receipts->attach([
+            'generated_at' => '2026-12-18T00:00:00+00:00',
+            'verdict' => 'fail',
+            'changed_files' => array_map(static fn (string $path): array => ['path' => $path], self::CODE),
+            'results' => [['id' => 'phpstan_di:1-files', 'type' => 'phpstan_di', 'status' => 'fail', 'exit_code' => 1, 'signal' => 'Found 1 error']],
+        ], [], $receipts->fingerprintOf(self::CODE), 'tk-a');
+        $this->run_(waived: true);
+        $task = new Task('tk-a', 'ep-a', 't', TaskStatus::IN_PROGRESS, 'fix_bug', 'low', [], null, 'tk-a', self::NOW, self::NOW);
+        $proofs = new TaskProofs($this->root);
+        self::assertNull($proofs->refusalToClose($task, TaskStatus::DONE, TaskProofs::because('no test can show it')), 'the waived pass superseded the failure while its waiver held');
+
+        $this->write('composer.json', self::WITH);
+
+        $refusal = (new TaskProofs($this->root))->refusalToClose($task, TaskStatus::DONE, TaskProofs::because('no test can show it'));
+        self::assertIsString($refusal);
+        self::assertStringStartsWith("task 'tk-a' ", $refusal);
+        self::assertStringContainsString('failed, and neither a proof nor a reason closes past a failing run', $refusal);
+    }
+
     #[Test]
     public function a_run_that_waived_nothing_is_not_bound_to_the_manifest(): void
     {
