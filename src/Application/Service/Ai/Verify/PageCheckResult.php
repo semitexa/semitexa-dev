@@ -36,21 +36,45 @@ final readonly class PageCheckResult
         return new self($projectRoot, is_string($run) && $run !== '' ? $run : null);
     }
 
-    public static function fileName(string $path): string
+    /** The file the spec writes a page to: one per path, and per host when it is a tenant's (review, dev#392). */
+    public static function fileName(string $path, string $host = ''): string
     {
-        return hash('sha256', $path) . '.json';
+        return hash('sha256', $host === '' ? $path : "{$host}\t{$path}") . '.json';
+    }
+
+    /** The tenant host a page target is opened on, '' for the base URL. */
+    private static function hostOf(VerificationTarget $target): string
+    {
+        $host = $target->commandInput['host'] ?? '';
+
+        return is_string($host) ? $host : '';
+    }
+
+    private static function pathOf(VerificationTarget $target): string
+    {
+        $path = $target->commandInput['path'] ?? '';
+
+        return is_string($path) ? $path : '';
     }
 
     public function check(VerificationTarget $target): VerificationResult
     {
-        $path = (string) ($target->commandInput['path'] ?? '');
+        $path = self::pathOf($target);
         if ($this->runId === null || preg_match('/\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\z/', $this->runId) !== 1) {
             return self::notRun($target, "{$path} was NOT opened: pages are opened on the host, and this verification was not started by bin/semitexa ai:verify");
         }
 
         $dir = $this->projectRoot . '/' . E2eSpecResultCheck::RESULTS_DIR . '/' . $this->runId;
-        $raw = @file_get_contents("{$dir}/pages/" . self::fileName($path));
+        $onHost = self::hostOf($target);
+        if ($onHost !== '' && !PageHosts::usable($onHost)) {
+            return self::notRun($target, "{$path} was NOT opened: its tenant's domain {$onHost} is not a host name a URL can carry; fix TENANT_<ID>_DOMAIN");
+        }
+        $raw = @file_get_contents("{$dir}/pages/" . self::fileName($path, $onHost));
         $seen = is_string($raw) ? json_decode($raw, true) : null;
+        // What the browser saw on another host is no evidence for this page (review, dev#392).
+        if (is_array($seen) && ($seen['host'] ?? '') !== $onHost) {
+            return self::notRun($target, "{$path} was NOT opened on " . ($onHost !== '' ? $onHost : 'the base URL') . ': the page check filed it for another host');
+        }
         if (!is_array($seen) || !is_array($seen['modes'] ?? null)) {
             $host = @file_get_contents("{$dir}/pages.txt");
             $log = is_file("{$dir}/pages.log") ? 'the page check filed nothing for it; its log ends: ' . SignalText::lastLine((string) file_get_contents("{$dir}/pages.log")) : null;
@@ -239,8 +263,8 @@ final readonly class PageCheckResult
             if ($result->target->type !== VerificationTarget::TYPE_PAGE || $result->status !== VerificationResult::STATUS_INCOMPLETE) {
                 continue;
             }
-            $path = (string) ($result->target->commandInput['path'] ?? '');
-            $offSite = self::sentOffSite($this->modesOf($path));
+            $path = self::pathOf($result->target);
+            $offSite = self::sentOffSite($this->modesOf($path, self::hostOf($result->target)));
             if ($offSite === null) {
                 continue;
             }
@@ -270,7 +294,7 @@ final readonly class PageCheckResult
             if ($result->target->type !== VerificationTarget::TYPE_PAGE || $result->status !== VerificationResult::STATUS_PASS || !in_array($file, $result->target->triggeredBy, true)) {
                 continue;
             }
-            $modes = $this->modesOf((string) ($result->target->commandInput['path'] ?? ''));
+            $modes = $this->modesOf(self::pathOf($result->target), self::hostOf($result->target));
             // A pass says any changed stylesheet loaded: this one has to, in both modes.
             if (!$this->anyStylesheetUnloaded([$file], $modes['light']['stylesheets'] ?? null) && !$this->anyStylesheetUnloaded([$file], $modes['dark']['stylesheets'] ?? null)) {
                 return true;
@@ -281,15 +305,19 @@ final readonly class PageCheckResult
     }
 
     /** @return array<mixed> what the browser filed for the page, [] when nothing */
-    private function modesOf(string $path): array
+    private function modesOf(string $path, string $host): array
     {
         if ($this->runId === null || preg_match('/\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\z/', $this->runId) !== 1) {
             return [];
         }
-        $raw = @file_get_contents($this->projectRoot . '/' . E2eSpecResultCheck::RESULTS_DIR . "/{$this->runId}/pages/" . self::fileName($path));
+        $raw = @file_get_contents($this->projectRoot . '/' . E2eSpecResultCheck::RESULTS_DIR . "/{$this->runId}/pages/" . self::fileName($path, $host));
         $seen = is_string($raw) ? json_decode($raw, true) : null;
+        // Filed for another host, it is not this page's, in settlement as in check() (review, dev#392).
+        if (!is_array($seen) || ($seen['host'] ?? '') !== $host) {
+            return [];
+        }
 
-        return is_array($seen) && is_array($seen['modes'] ?? null) ? $seen['modes'] : [];
+        return is_array($seen['modes'] ?? null) ? $seen['modes'] : [];
     }
 
     /**

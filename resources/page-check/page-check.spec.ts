@@ -16,12 +16,39 @@ import { join } from 'node:path';
  * Light alone is not enough either: the invented token failed only in dark.
  */
 
-const pages = (process.env.PAGE_CHECK_PAGES ?? '').split('\n').map((p) => p.trim()).filter((p) => p.startsWith('/'));
 // Public pages open on the public site when the project declares one apart from the E2E base URL
 // (a cabinet on account.example and the site on example): on the base URL '/' was the sign-in page
 // and every public page a redirect (tk-page-check-split-host-and-fragments).
 const base = process.env.PLAYWRIGHT_PUBLIC_URL || process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:9502';
+// One page per line: its path, and a tab and the tenant host it answers on when it has one.
+const entries = (process.env.PAGE_CHECK_PAGES ?? '').split('\n')
+    .map((line) => { const [path, host] = line.split('\t'); return { path: (path ?? '').trim(), host: (host ?? '').trim().toLowerCase() }; })
+    .filter((e) => e.path.startsWith('/'))
+    // A plain host name only: it goes into a browser launch argument. Any other is not opened at
+    // all, never on the base URL instead: the page is the tenant's (review, dev#392).
+    .filter((e) => e.host === '' || /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(e.host))
+    // A name the URL cannot carry (tenant.123 reads as an IPv4 address and is ignored) is not opened
+    // at all: opened on the base host it would be filed as the tenant's page (review, dev#392).
+    .filter((e) => e.host === '' || urlOf(e.path, e.host).hostname === e.host);
+const pages = entries.map((e) => e.path);
 const out = process.env.PAGE_CHECK_OUT ?? '';
+// A tenant's page answers only on its host (idea-verify-page-check-needs-tenant-origin): on the bare
+// base URL '/' was another site's fallback and /blog a 404. The browser opens http://<host>:<port>
+// and reaches the base URL's server: the host names resolve there, so cookies and redirects keep it.
+// Only the checked endpoint is mapped: <host>:<the base URL's port>. The same name on another port
+// resolves as it would without the check (review, dev#392).
+const hosts = [...new Set(entries.map((e) => e.host).filter((h) => h !== ''))];
+if (hosts.length > 0) {
+    const baseUrl = new URL(base);
+    const port = baseUrl.port !== '' ? baseUrl.port : (baseUrl.protocol === 'https:' ? '443' : '80');
+    test.use({ launchOptions: { args: [`--host-resolver-rules=${hosts.map((h) => `MAP ${h}:${port} ${baseUrl.hostname}`).join(', ')}`] } });
+}
+/** Where a page is opened: the base URL, on its tenant's host when it has one. */
+function urlOf(path: string, host: string): URL {
+    const url = new URL(path, base);
+    if (host !== '') url.hostname = host;
+    return url;
+}
 const AXE_RULES = ['color-contrast', 'label', 'button-name', 'link-name', 'document-title', 'html-has-lang'];
 
 type View = { status: number; html: boolean; fragment?: boolean; noContent?: boolean; findings: string[]; stylesheets: string[]; landed?: string; firstStatus?: number; error?: string; screenshot?: string };
@@ -79,13 +106,18 @@ test('the page check has pages to open', () => {
     expect(pages.length, 'PAGE_CHECK_PAGES names at least one page').toBeGreaterThan(0);
 });
 
-for (const path of pages) {
-    test(`page ${path}`, async ({ browser }) => {
+for (const { path, host } of entries) {
+    const opened = urlOf(path, host);
+    test(`page ${path}${host !== '' ? ` on ${host}` : ''}`, async ({ browser }) => {
         const modes: Record<string, View> = {};
-        const file = createHash('sha256').update(path).digest('hex');
+        // One file per path, and per host for a tenant's page: PageCheckResult::fileName() (review, dev#392).
+        const file = createHash('sha256').update(host !== '' ? `${host}\t${path}` : path).digest('hex');
         // Before the first request: a server started after this did not give every answer below (review, dev#388).
         const openedAt = Date.now() / 1000;
         for (const mode of ['light', 'dark'] as const) {
+            // Certificates are checked as before, on a tenant host too: an HTTPS base URL whose server
+            // has no certificate for the tenant's name leaves that page incomplete, never passed, and
+            // no other request of the page loses its check (review, dev#392).
             const context = await browser.newContext({ colorScheme: mode, viewport: { width: 1100, height: 800 } });
             const page = await context.newPage();
             const errors: string[] = [];
@@ -94,7 +126,7 @@ for (const path of pages) {
             try {
                 // The response once the page has loaded; a page that keeps polling never goes idle,
                 // and that is no reason to call it unreachable.
-                const response = await page.goto(new URL(path, base).href, { waitUntil: 'load' });
+                const response = await page.goto(opened.href, { waitUntil: 'load' });
                 await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
                 const status = response?.status() ?? 0;
                 // An HTML fragment (a partial a page loads into itself, /gallery/cards) is no page: it has
@@ -128,7 +160,7 @@ for (const path of pages) {
                 // Where it ended: a redirect to a sign-in page shows that page, not this one. The query
                 // and the origin count too: /shop?view=other or another host is another page.
                 const end = new URL(page.url());
-                const landed = end.origin !== new URL(base).origin ? end.href : end.pathname + end.search;
+                const landed = end.origin !== opened.origin ? end.href : end.pathname + end.search;
                 const screenshot = join(out, `${file}-${mode}.png`);
                 if (html) await page.screenshot({ path: screenshot, fullPage: true }).catch(() => undefined);
                 // The route's own first answer, before any redirect it gave: a 3xx is the server
@@ -145,7 +177,8 @@ for (const path of pages) {
                 // Only an aborted navigation is asked again: a reset or a timeout stays the failure it was,
                 // and is never turned into a skip by a second answer (independent review, dev#260).
                 const answered = String(e).includes('net::ERR_ABORTED')
-                    ? await context.request.get(new URL(path, base).href, { maxRedirects: 0 }).then((r) => r.status()).catch(() => 0)
+                    // Asked of the base URL with the tenant's Host: this client does not use the browser's host rules.
+                    ? await context.request.get(new URL(path, base).href, { maxRedirects: 0, headers: host !== '' ? { Host: opened.host } : {} }).then((r) => r.status()).catch(() => 0)
                     : 0;
                 modes[mode] = answered === 204 || answered === 205
                     ? { status: answered, html: false, noContent: true, findings: [], stylesheets: [] }
@@ -155,7 +188,7 @@ for (const path of pages) {
             }
         }
         // The origin it opened: a 404 a payload declares is judged only on this workspace's own app (review, dev#388).
-        writeFileSync(join(out, `${file}.json`), JSON.stringify({ path, origin: new URL(base).origin, openedAt, modes }, null, 1));
+        writeFileSync(join(out, `${file}.json`), JSON.stringify({ path, origin: new URL(base).origin, host, openedAt, modes }, null, 1));
 
         // A mode never reached is no pass either: PageCheckResult reads it as incomplete, and the log says so.
         const norm = (p: string) => { try { return decodeURIComponent(p).replace(/\/+$/, ''); } catch { return p.replace(/\/+$/, ''); } };
