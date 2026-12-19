@@ -216,6 +216,25 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
     }
 
+    /** Review, dev#393: a conversion git cannot run is said as such, not as a missing receipt. */
+    #[Test]
+    public function a_manifest_git_cannot_convert_is_reported_as_that(): void
+    {
+        $this->write('.gitattributes', "composer.json filter=broken\n");
+        $this->git('add .gitattributes && %s commit -q -m "a manifest behind a filter"');
+        $this->git('config filter.broken.clean cat && %s config filter.broken.smudge false && %s config filter.broken.required true'); // cleans as is, fails to check out
+        $this->run_(waived: true, skipRead: self::WITHOUT);
+        $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
+
+        try {
+            (new ReceiptForCommit($this->root))->find('', $this->head());
+            self::fail('a conversion that failed read as no receipt');
+        } catch (\RuntimeException $e) {
+            self::assertStringStartsWith('ai:verify:covers cannot read composer.json of commit ' . substr($this->head(), 0, 12) . ' as a checkout would (git --attr-source, git 2.40 or later, and the filters its attributes name): ', $e->getMessage());
+            self::assertStringContainsString('broken', $e->getMessage(), 'git\'s own reason is in it');
+        }
+    }
+
     /** Review, dev#393: a kept proof that no longer holds does not answer the close's own check either. */
     #[Test]
     public function a_kept_proof_resting_on_a_lost_waiver_answers_no_scenario(): void

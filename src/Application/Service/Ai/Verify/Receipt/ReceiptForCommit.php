@@ -133,9 +133,18 @@ final readonly class ReceiptForCommit
                 continue;
             }
             if ($pending === []) {
-                $blob = $m[2] === 'blob' ? $this->git(['--attr-source=' . $sha, 'cat-file', '--filters', $sha . ':' . $path]) : null;
+                if ($m[2] !== 'blob') {
+                    return null;
+                }
+                // The blob is there: a conversion git cannot run is no missing receipt. Said as it
+                // is, since verifying again cannot fix it (review, dev#393).
+                $error = '';
+                $blob = $this->git(['--attr-source=' . $sha, 'cat-file', '--filters', $sha . ':' . $path], $error);
+                if ($blob === null) {
+                    throw new \RuntimeException(sprintf('ai:verify:covers cannot read %s of commit %s as a checkout would (git --attr-source, git 2.40 or later, and the filters its attributes name): %s', $path, substr($sha, 0, 12), trim($error) !== '' ? trim($error) : 'git gave no reason'));
+                }
 
-                return $blob === null ? null : hash('sha256', $blob);
+                return hash('sha256', $blob);
             }
             if ($m[2] !== 'tree') {
                 return null;
@@ -146,15 +155,21 @@ final readonly class ReceiptForCommit
         return null;
     }
 
-    /** @param list<string> $args */
-    private function git(array $args): ?string
+    /**
+     * @param list<string> $args
+     * @param-out string $error what git said on stderr
+     */
+    private function git(array $args, ?string &$error = null): ?string
     {
-        $proc = proc_open(['git', '-C', $this->projectRoot, '-c', 'safe.directory=' . $this->projectRoot, ...$args], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        $error = '';
+        $proc = proc_open(['git', '-C', $this->projectRoot, '-c', 'safe.directory=' . $this->projectRoot, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (!is_resource($proc)) {
             return null;
         }
         $out = stream_get_contents($pipes[1]);
         fclose($pipes[1]);
+        $error = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[2]);
 
         return proc_close($proc) === 0 && is_string($out) ? $out : null;
     }
