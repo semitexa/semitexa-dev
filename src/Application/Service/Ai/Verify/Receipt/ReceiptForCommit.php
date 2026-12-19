@@ -67,7 +67,16 @@ final readonly class ReceiptForCommit
             if (($receipt['changed_during_run'] ?? []) !== []) {
                 continue;
             }
-            $tree = array_filter($receipt['tree'], static fn ($hash): bool => is_string($hash));
+            // It skipped phpstan on a manifest that has changed since (tk-verify-phpstan-waiver-bound-to-manifest).
+            if (!(new VerifyReceipts($this->projectRoot))->waiverHolds($receipt)) {
+                continue;
+            }
+            $tree = [];
+            foreach ($receipt['tree'] as $path => $hash) {
+                if (is_string($hash)) {
+                    $tree[(string) $path] = $hash;
+                }
+            }
             yield $receipt['id'] => $tree;
         }
     }
