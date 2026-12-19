@@ -157,6 +157,19 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         self::assertNull((new ReceiptForCommit($this->root))->find('', $this->head()), 'the root manifest still matches the waiver; the one the link leads to does not');
     }
 
+    /** Review, dev#393: a link target is a literal path, not a pathspec: `:(glob)manifest.json` is that file. */
+    #[Test]
+    public function a_manifest_named_like_pathspec_magic_is_that_file(): void
+    {
+        rename($this->root . '/composer.json', $this->root . '/:(glob)manifest.json');
+        symlink(':(glob)manifest.json', $this->root . '/composer.json');
+        $this->git('add -A && %s reset -q -- src tests && %s commit -q -m "a manifest with a magic name"');
+        $id = $this->run_(waived: true);
+        $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
+
+        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
+    }
+
     /** Review, dev#393: a manifest reached through a linked directory is found, not refused. */
     #[Test]
     public function a_manifest_behind_a_linked_directory_is_found(): void

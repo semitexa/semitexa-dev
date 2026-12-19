@@ -109,7 +109,8 @@ final readonly class ReceiptForCommit
                 continue;
             }
             $path = implode('/', [...$resolved, $part]);
-            $entry = $this->git(['ls-tree', $sha, '--', $path]);
+            // A literal path: a file named like pathspec magic (`:(glob)x`) is still that file (review, dev#393).
+            $entry = $this->git(['--literal-pathspecs', 'ls-tree', $sha, '--', $path]);
             if ($entry === null || preg_match('/\A(\d{6}) (blob|tree) [0-9a-f]+\t/', $entry, $m) !== 1) {
                 return null;
             }
