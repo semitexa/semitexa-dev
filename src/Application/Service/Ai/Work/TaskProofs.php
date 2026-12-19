@@ -84,8 +84,7 @@ final readonly class TaskProofs
         }
         // Receipts are pruned within days: no run left says nothing against a proof kept on the task,
         // unless it rests on a phpstan waiver whose manifest has changed since (review, dev#393).
-        $kept = $task->proof !== null && $task->proof->waivedOn !== [] && !(new VerifyReceipts($this->projectRoot))->waiverHolds(['waived_on' => $task->proof->waivedOn]) ? null : $task->proof;
-        $proof = $runs === [] ? $kept : $this->proofIn($task, $runs);
+        $proof = $runs === [] ? $this->kept($task) : $this->proofIn($task, $runs);
         // The write keeps the rule refusalToClose() checks first: a reason never
         // stands over a failing run, even one that finished between the check and
         // this read (review, dev#284). Such a close is left unproven, and counts nothing.
@@ -162,7 +161,7 @@ final readonly class TaskProofs
             return self::changedSinceApproval($task->id);
         }
         // The proof settle() will keep: the retained one when no receipt is left to read, as settleOn() does.
-        if (($refused = TaskAcceptance::refusal($task->id, $task->accept, $claims, ($runs === [] ? $task->proof : $this->proofIn($task, $runs))->tests ?? [])) !== null) {
+        if (($refused = TaskAcceptance::refusal($task->id, $task->accept, $claims, ($runs === [] ? $this->kept($task) : $this->proofIn($task, $runs))->tests ?? [])) !== null) {
             return $refused;
         }
         if ($because !== null) {
@@ -174,6 +173,17 @@ final readonly class TaskProofs
         }
 
         return "task '{$task->id}' " . self::NO_PROOF . ": no passing ai:verify run for it holds a test of its code. Run `bin/semitexa ai:verify --trace={$task->traceId} --files={$files}` and close again, or, when no test can prove it, close with `--no-proof-because=\"<why>\"`; the reason is kept on the task.";
+    }
+
+    /**
+     * The proof kept on the task, as both the close's check and its write read it: one resting on
+     * a phpstan waiver whose manifest has changed since holds no more (review, dev#393).
+     */
+    private function kept(Task $task): ?TaskProof
+    {
+        $proof = $task->proof;
+
+        return $proof !== null && $proof->waivedOn !== [] && !(new VerifyReceipts($this->projectRoot))->waiverHolds(['waived_on' => $proof->waivedOn]) ? null : $proof;
     }
 
     public function find(Task $task): ?TaskProof

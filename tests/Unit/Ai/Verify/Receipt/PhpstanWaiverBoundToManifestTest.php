@@ -101,6 +101,35 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
     }
 
+    /** Review, dev#393: a committed composer.json that is a symlink is read as PHP reads it, through the link. */
+    #[Test]
+    public function the_push_gate_follows_a_committed_manifest_symlink(): void
+    {
+        rename($this->root . '/composer.json', $this->root . '/manifest.json');
+        symlink('manifest.json', $this->root . '/composer.json');
+        $this->git('add composer.json manifest.json && %s commit -q -m "a linked manifest"');
+        $id = $this->run_(waived: true);
+        $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
+
+        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
+    }
+
+    /** Review, dev#393: a kept proof that no longer holds does not answer the close's own check either. */
+    #[Test]
+    public function a_kept_proof_resting_on_a_lost_waiver_answers_no_scenario(): void
+    {
+        $this->run_(waived: true);
+        $task = new Task('tk-a', 'ep-a', 't', TaskStatus::IN_PROGRESS, 'fix_bug', 'low', [], null, 'tk-a', self::NOW, self::NOW);
+        $closed = (new TaskProofs($this->root))->settle($task, TaskStatus::DONE);
+        exec('rm -rf ' . escapeshellarg($this->root . '/' . VerifyReceipts::DIR));
+        $kept = new \ReflectionMethod(TaskProofs::class, 'kept');
+        self::assertSame($closed->proof, $kept->invoke(new TaskProofs($this->root), $closed));
+
+        $this->write('composer.json', self::WITH);
+
+        self::assertNull($kept->invoke(new TaskProofs($this->root), $closed));
+    }
+
     /** Review, dev#393: the waiver is bound to the bytes the skip was decided on, not to a later read. */
     #[Test]
     public function the_receipt_binds_the_bytes_the_skip_read_not_the_ones_there_at_its_writing(): void

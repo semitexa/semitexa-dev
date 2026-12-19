@@ -84,16 +84,42 @@ final readonly class ReceiptForCommit
         }
     }
 
-    /** sha256 of the project's composer.json in that commit, null when it has none or git cannot say. */
+    /**
+     * sha256 of the project's composer.json in that commit, as PHP reads it: a committed symlink is
+     * followed within the commit (review, dev#393). Null when it has none or git cannot say.
+     */
     private function manifestAt(string $sha): ?string
     {
-        $proc = proc_open(['git', '-C', $this->projectRoot, '-c', 'safe.directory=' . $this->projectRoot, 'show', $sha . ':' . VerifyReceipts::MANIFEST], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        $path = VerifyReceipts::MANIFEST;
+        for ($hops = 0; $hops < 8; $hops++) {
+            $entry = $this->git(['ls-tree', $sha, '--', $path]);
+            if ($entry === null || preg_match('/\A(\d{6}) blob [0-9a-f]+\t/', $entry, $m) !== 1) {
+                return null;
+            }
+            $blob = $this->git(['show', $sha . ':' . $path]);
+            if ($blob === null || $m[1] !== '120000') {
+                return $blob === null ? null : hash('sha256', $blob);
+            }
+            $target = ltrim((string) preg_replace('#(^|/)\./#', '$1', (dirname($path) === '.' ? '' : dirname($path) . '/') . $blob), '/');
+            if (str_starts_with($target, '../') || str_contains($target, '/../')) {
+                return null; // a link out of the repository is nothing the commit holds
+            }
+            $path = $target;
+        }
+
+        return null;
+    }
+
+    /** @param list<string> $args */
+    private function git(array $args): ?string
+    {
+        $proc = proc_open(['git', '-C', $this->projectRoot, '-c', 'safe.directory=' . $this->projectRoot, ...$args], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
         if (!is_resource($proc)) {
             return null;
         }
         $out = stream_get_contents($pipes[1]);
         fclose($pipes[1]);
 
-        return proc_close($proc) === 0 && is_string($out) ? hash('sha256', $out) : null;
+        return proc_close($proc) === 0 && is_string($out) ? $out : null;
     }
 }
