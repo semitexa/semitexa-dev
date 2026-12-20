@@ -39,6 +39,8 @@ use Symfony\Component\Console\Application;
  */
 final class PagesThatShowTheChangeTest extends TestCase
 {
+    use AmbientTenants;
+
     private const DEMO = '@project-layouts-semitexa-demo/';
 
     private const ROUTES = [
@@ -60,6 +62,7 @@ final class PagesThatShowTheChangeTest extends TestCase
 
     protected function setUp(): void
     {
+        $this->setAmbientTenantsAside();
         $this->root = sys_get_temp_dir() . '/page-users-' . bin2hex(random_bytes(4));
         mkdir($this->root . '/var/run/verify-e2e/run-1/pages', 0777, true);
         $demo = 'packages/semitexa-demo/src/Application/View/templates/';
@@ -76,12 +79,17 @@ final class PagesThatShowTheChangeTest extends TestCase
 
     protected function tearDown(): void
     {
-        // Back to what the registry held, whatever the test asserted: later tests inherit nothing.
-        if ($this->slotsBefore !== null) {
-            (new \ReflectionProperty(LayoutSlotRegistry::class, 'slots'))->setValue(null, $this->slotsBefore);
-            $this->slotsBefore = null;
+        try {
+            // Back to what the registry held, whatever the test asserted: later tests inherit nothing.
+            if ($this->slotsBefore !== null) {
+                (new \ReflectionProperty(LayoutSlotRegistry::class, 'slots'))->setValue(null, $this->slotsBefore);
+                $this->slotsBefore = null;
+            }
+            exec('rm -rf ' . escapeshellarg($this->root));
+        } finally {
+            // Whatever the cleanup threw: later tests get the project's tenants back (review, dev#394).
+            $this->putAmbientTenantsBack();
         }
-        exec('rm -rf ' . escapeshellarg($this->root));
     }
 
     #[Test]
