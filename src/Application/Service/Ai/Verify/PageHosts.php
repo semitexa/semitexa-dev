@@ -72,59 +72,19 @@ final class PageHosts
     /**
      * The host of the URL the page check opens pages on, read as the spec reads it:
      * PLAYWRIGHT_PUBLIC_URL, then PLAYWRIGHT_BASE_URL, then http://localhost:9502.
+     *
+     * One form only: http(s)://, a host of letters, digits, dots and hyphens, an optional port,
+     * then a path, query or fragment or nothing. A host this reads is the one new URL() reads, so
+     * an address here is compared as written, and only a canonical one matches a tenant. Any
+     * other form (an address spelled 127.1 or 0x7f.0.0.1, %-encoded, user information, a
+     * backslash) is read as no host: the first tenant by id is listed, as before this choice
+     * existed, rather than a second parser guessing what the browser makes of it (review, dev#397).
      */
     private static function baseHost(): string
     {
-        $base = getenv('PLAYWRIGHT_PUBLIC_URL') ?: getenv('PLAYWRIGHT_BASE_URL') ?: 'http://localhost:9502';
-        // new URL() strips the spaces around it and writes an address the canonical way (127.1 is
-        // 127.0.0.1): compared raw, the base URL's address never matched the tenant's (review, dev#397).
-        $host = parse_url(trim((string) $base), PHP_URL_HOST);
+        $base = trim((string) (getenv('PLAYWRIGHT_PUBLIC_URL') ?: getenv('PLAYWRIGHT_BASE_URL') ?: 'http://localhost:9502'));
 
-        return is_string($host) ? self::canonicalAddress(strtolower($host)) : '';
-    }
-
-    /**
-     * An IPv4 host as a URL writes it: one to four parts, each decimal, octal (a leading 0) or hex
-     * (0x), the last one filling the bytes the others left (WHATWG URL, IPv4 parser). A host whose
-     * last part is no number is a name and comes back as it is; so does one no URL accepts.
-     */
-    private static function canonicalAddress(string $host): string
-    {
-        $parts = explode('.', $host);
-        if (count($parts) > 1 && end($parts) === '') {
-            array_pop($parts);
-        }
-        if ($parts === [] || count($parts) > 4) {
-            return $host;
-        }
-        $numbers = [];
-        foreach ($parts as $part) {
-            $number = match (true) {
-                preg_match('/\A0x[0-9a-f]*\z/', $part) === 1 => (int) hexdec(substr($part, 2) ?: '0'),
-                preg_match('/\A0[0-7]+\z/', $part) === 1 => (int) octdec(substr($part, 1)),
-                preg_match('/\A\d+\z/', $part) === 1 && strlen($part) <= 10 => (int) $part,
-                default => null,
-            };
-            if ($number === null) {
-                return $host;
-            }
-            $numbers[] = $number;
-        }
-        $last = array_pop($numbers);
-        foreach ($numbers as $number) {
-            if ($number > 255) {
-                return $host;
-            }
-        }
-        if ($last >= 256 ** (4 - count($numbers))) {
-            return $host;
-        }
-        $address = $last;
-        foreach ($numbers as $i => $number) {
-            $address += $number * 256 ** (3 - $i);
-        }
-
-        return long2ip((int) $address);
+        return preg_match('~\Ahttps?://([a-z0-9.-]+)(?::\d{1,5})?(?:[/?#][^\\\\]*)?\z~i', $base, $m) === 1 ? strtolower($m[1]) : '';
     }
 
     /** Four decimal parts of 0 to 255, none with a leading zero: 127.0.0.1, not 127.1 or 010.0.0.1. */
