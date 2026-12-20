@@ -31,14 +31,25 @@ final readonly class ReceiptForCommit
         $prefix = $repository === '' ? '' : rtrim($repository, '/') . '/';
         $receipts = new VerifyReceipts($this->projectRoot);
         $manifest = false; // read once, and only for a receipt that waived something (review, dev#393)
+        $unconverted = null;
         foreach ($this->passingTrees() as $id => [$tree, $receipt]) {
             // It skipped phpstan on a manifest other than the commit's (tk-verify-phpstan-waiver-bound-
             // to-manifest). The project's composer.json is the root repository's: a root commit is
             // held against its own manifest; a package's commit against the project's checkout.
             $now = null;
             if ($repository === '' && array_key_exists('waived_on', $receipt)) {
-                if ($manifest === false) {
-                    $manifest = $this->manifestAt($sha);
+                if ($manifest === false && $unconverted === null) {
+                    try {
+                        $manifest = $this->manifestAt($sha);
+                    } catch (\RuntimeException $e) {
+                        $unconverted = $e;
+                    }
+                }
+                // A manifest git cannot convert decides no waived receipt, and no other one either:
+                // a receipt that waived nothing still vouches; the failure is said only if none does
+                // (review, dev#393).
+                if ($unconverted !== null) {
+                    continue;
                 }
                 $now = [VerifyReceipts::MANIFEST => $manifest];
             }
@@ -58,6 +69,9 @@ final readonly class ReceiptForCommit
             if ($coverage['commits'] !== [] && $coverage['unresolved'] === [] && $coverage['unchecked'] === [] && $coverage['differs'] === []) {
                 return $id;
             }
+        }
+        if ($unconverted !== null) {
+            throw $unconverted;
         }
 
         return null;

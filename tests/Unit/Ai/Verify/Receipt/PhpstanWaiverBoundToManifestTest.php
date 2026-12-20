@@ -235,6 +235,24 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         }
     }
 
+    /** Review, dev#393: a manifest git cannot convert does not take away a receipt that waived nothing. */
+    #[Test]
+    public function a_manifest_git_cannot_convert_leaves_an_unwaived_receipt_standing(): void
+    {
+        $this->write('.gitattributes', "composer.json filter=broken\n");
+        $this->git('add .gitattributes && %s commit -q -m "a manifest behind a filter"');
+        $this->git('config filter.broken.clean cat && %s config filter.broken.smudge false && %s config filter.broken.required true');
+        $unwaived = $this->run_(waived: false);
+        // Named a day earlier, so the waived run below is read first (newest first by file name).
+        $written = glob($this->root . '/' . VerifyReceipts::DIR . '/rcpt-*.json') ?: [];
+        self::assertCount(1, $written);
+        rename($written[0], dirname($written[0]) . '/rcpt-20000101-000000-000000.json');
+        $this->run_(waived: true, skipRead: self::WITHOUT);
+        $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
+
+        self::assertSame($unwaived, (new ReceiptForCommit($this->root))->find('', $this->head()));
+    }
+
     /** Review, dev#393: a filter that says a lot on stderr while it converts does not stall the gate. */
     #[Test]
     public function a_filter_loud_on_stderr_does_not_stall_the_gate(): void
