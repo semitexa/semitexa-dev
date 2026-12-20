@@ -24,11 +24,19 @@ final class PageHosts
     public static function forModule(string $module): ?string
     {
         $unusable = null;
-        // Two tenants serving one module both answer; the first usable one by id is enough.
+        $address = null;
+        // Two tenants serving one module both answer; the first usable one by id is enough. A host
+        // name before an IPv4 literal: the spec opens a literal only when the base URL is on it, so
+        // a literal chosen first could leave a module whose other tenant was there unopened
+        // (review, dev#395).
         foreach (TenantModuleScopeResolver::scopesForModule($module) as $tenant) {
             $domain = getenv('TENANT_' . strtoupper($tenant) . '_DOMAIN');
             $domain = is_string($domain) ? strtolower(trim($domain)) : '';
             if ($domain === '') {
+                continue;
+            }
+            if (self::ipv4Literal($domain)) {
+                $address ??= $domain;
                 continue;
             }
             if (self::usable($domain)) {
@@ -37,7 +45,7 @@ final class PageHosts
             $unusable ??= (string) preg_replace('/[^a-z0-9.-]/', '?', $domain);
         }
 
-        return $unusable;
+        return $address ?? $unusable;
     }
 
     /**

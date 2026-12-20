@@ -38,6 +38,10 @@ final class PageHostsTest extends TestCase
         'TENANT_OK_DOMAIN' => 'shared.example.test',
         'TENANT_HEXONLY_MODULES' => 'HexOnly',
         'TENANT_HEXONLY_DOMAIN' => 'tenant.0x1F',
+        'TENANT_AADDR_MODULES' => 'Mixed, IpOnly',
+        'TENANT_AADDR_DOMAIN' => '10.0.0.5',
+        'TENANT_ZNAME_MODULES' => 'Mixed',
+        'TENANT_ZNAME_DOMAIN' => 'mixed.example.test',
     ];
 
     /** @var array<string, string|false> what each variable held before the test */
@@ -78,6 +82,8 @@ final class PageHostsTest extends TestCase
         self::assertFalse(PageHosts::usable('127.1'), 'not canonical: a URL rewrites it');
         self::assertFalse(PageHosts::usable('010.0.0.1'), 'a leading zero reads as octal');
         self::assertFalse(PageHosts::usable('256.0.0.1'));
+        self::assertSame('mixed.example.test', PageHosts::forModule('Mixed'), 'a host name before an address, whatever the tenant order (review, dev#395)');
+        self::assertSame('10.0.0.5', PageHosts::forModule('IpOnly'), 'an address when it is all there is');
         self::assertSame('tenant.123', PageHosts::forModule('Num'));
         self::assertFalse(PageHosts::usable('tenant.123'), 'tenant.123 reads as an address: no URL carries it as a host name');
         self::assertTrue(PageHosts::usable('docs.example.test'));
