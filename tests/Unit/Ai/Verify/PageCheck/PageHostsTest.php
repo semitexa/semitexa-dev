@@ -72,6 +72,12 @@ final class PageHostsTest extends TestCase
         self::assertSame('odd.test?--no-sandbox', PageHosts::forModule('Odd'), 'kept as the tenant\'s, with nothing but a host name\'s characters');
         self::assertFalse(PageHosts::usable('odd.test?--no-sandbox'));
         self::assertNull(PageHosts::forModule(''));
+        // tk-page-check-stylesheet-credit-by-origin: a canonical IPv4 literal is that address already.
+        self::assertTrue(PageHosts::usable('127.0.0.1'));
+        self::assertTrue(PageHosts::usable('10.20.30.255'));
+        self::assertFalse(PageHosts::usable('127.1'), 'not canonical: a URL rewrites it');
+        self::assertFalse(PageHosts::usable('010.0.0.1'), 'a leading zero reads as octal');
+        self::assertFalse(PageHosts::usable('256.0.0.1'));
         self::assertSame('tenant.123', PageHosts::forModule('Num'));
         self::assertFalse(PageHosts::usable('tenant.123'), 'tenant.123 reads as an address: no URL carries it as a host name');
         self::assertTrue(PageHosts::usable('docs.example.test'));

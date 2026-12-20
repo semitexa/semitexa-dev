@@ -808,7 +808,7 @@ final class PagesThatShowTheChangeTest extends TestCase
     /** @param array<string, array<string, mixed>> $modes */
     private function seen(string $path, array $modes): void
     {
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName($path), json_encode(['path' => $path, 'modes' => $modes]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName($path), json_encode(['origin' => 'http://localhost:9502', 'path' => $path, 'modes' => $modes]));
     }
 
     private function checker(): PageCheckResult
