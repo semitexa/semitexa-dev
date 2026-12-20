@@ -36,7 +36,9 @@ final class PageHosts
                 continue;
             }
             if (self::ipv4Literal($domain)) {
-                $address ??= $domain;
+                // Of two addresses, the one the base URL is on: the spec opens no other
+                // (tk-page-check-ip-tenant-matching-base-host).
+                $address = $address === null || ($domain === self::baseHost() && $address !== $domain) ? $domain : $address;
                 continue;
             }
             if (self::usable($domain)) {
@@ -65,6 +67,18 @@ final class PageHosts
 
         return preg_match('/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\z/', $host) === 1
             && preg_match('/(?:\A|\.)(?:\d+|0x[0-9a-f]*)\z/', $host) !== 1;
+    }
+
+    /**
+     * The host of the URL the page check opens pages on, read as the spec reads it:
+     * PLAYWRIGHT_PUBLIC_URL, then PLAYWRIGHT_BASE_URL, then http://localhost:9502.
+     */
+    private static function baseHost(): string
+    {
+        $base = getenv('PLAYWRIGHT_PUBLIC_URL') ?: getenv('PLAYWRIGHT_BASE_URL') ?: 'http://localhost:9502';
+        $host = parse_url((string) $base, PHP_URL_HOST);
+
+        return is_string($host) ? strtolower($host) : '';
     }
 
     /** Four decimal parts of 0 to 255, none with a leading zero: 127.0.0.1, not 127.1 or 010.0.0.1. */

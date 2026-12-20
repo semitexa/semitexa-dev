@@ -42,6 +42,12 @@ final class PageHostsTest extends TestCase
         'TENANT_AADDR_DOMAIN' => '10.0.0.5',
         'TENANT_ZNAME_MODULES' => 'Mixed',
         'TENANT_ZNAME_DOMAIN' => 'mixed.example.test',
+        'TENANT_IPA_MODULES' => 'TwoAddresses',
+        'TENANT_IPA_DOMAIN' => '10.0.0.7',
+        'TENANT_IPB_MODULES' => 'TwoAddresses',
+        'TENANT_IPB_DOMAIN' => '127.0.0.1',
+        'PLAYWRIGHT_PUBLIC_URL' => '',
+        'PLAYWRIGHT_BASE_URL' => 'http://127.0.0.1:9502',
     ];
 
     /** @var array<string, string|false> what each variable held before the test */
@@ -84,6 +90,14 @@ final class PageHostsTest extends TestCase
         self::assertFalse(PageHosts::usable('256.0.0.1'));
         self::assertSame('mixed.example.test', PageHosts::forModule('Mixed'), 'a host name before an address, whatever the tenant order (review, dev#395)');
         self::assertSame('10.0.0.5', PageHosts::forModule('IpOnly'), 'an address when it is all there is');
+        // tk-page-check-ip-tenant-matching-base-host: the spec opens only the address the base URL is on.
+        self::assertSame('127.0.0.1', PageHosts::forModule('TwoAddresses'), 'of two addresses, the base URL\'s, though it comes second by id');
+        putenv('PLAYWRIGHT_BASE_URL=http://10.0.0.7:9502');
+        self::assertSame('10.0.0.7', PageHosts::forModule('TwoAddresses'));
+        putenv('PLAYWRIGHT_BASE_URL=http://localhost:9502');
+        self::assertSame('10.0.0.7', PageHosts::forModule('TwoAddresses'), 'neither is the base URL\'s: the first by id, left incomplete by the spec');
+        putenv('PLAYWRIGHT_PUBLIC_URL=http://127.0.0.1:8080');
+        self::assertSame('127.0.0.1', PageHosts::forModule('TwoAddresses'), 'the public URL wins over the base URL, as in the spec');
         self::assertSame('tenant.123', PageHosts::forModule('Num'));
         self::assertFalse(PageHosts::usable('tenant.123'), 'tenant.123 reads as an address: no URL carries it as a host name');
         self::assertTrue(PageHosts::usable('docs.example.test'));
