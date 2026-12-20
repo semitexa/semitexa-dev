@@ -20,6 +20,8 @@ use Semitexa\Dev\Application\Service\Ai\Verify\VerificationTarget;
  */
 final class PageHostsTest extends TestCase
 {
+    use AmbientTenants;
+
     private const ENV = [
         'TENANT_SITE_MODULES' => 'Site, semitexa-site',
         'TENANT_SITE_DOMAIN' => 'Example.test',
@@ -43,6 +45,7 @@ final class PageHostsTest extends TestCase
 
     protected function setUp(): void
     {
+        $this->setAmbientTenantsAside();
         foreach (self::ENV as $key => $value) {
             $this->before[$key] = getenv($key);
             putenv("{$key}={$value}");
@@ -55,6 +58,7 @@ final class PageHostsTest extends TestCase
         foreach ($this->before as $key => $value) {
             putenv($value === false ? $key : "{$key}={$value}");
         }
+        $this->putAmbientTenantsBack();
     }
 
     #[Test]

@@ -39,6 +39,8 @@ use Symfony\Component\Console\Application;
  */
 final class PagesThatShowTheChangeTest extends TestCase
 {
+    use AmbientTenants;
+
     private const DEMO = '@project-layouts-semitexa-demo/';
 
     private const ROUTES = [
@@ -60,6 +62,7 @@ final class PagesThatShowTheChangeTest extends TestCase
 
     protected function setUp(): void
     {
+        $this->setAmbientTenantsAside();
         $this->root = sys_get_temp_dir() . '/page-users-' . bin2hex(random_bytes(4));
         mkdir($this->root . '/var/run/verify-e2e/run-1/pages', 0777, true);
         $demo = 'packages/semitexa-demo/src/Application/View/templates/';
@@ -82,6 +85,7 @@ final class PagesThatShowTheChangeTest extends TestCase
             $this->slotsBefore = null;
         }
         exec('rm -rf ' . escapeshellarg($this->root));
+        $this->putAmbientTenantsBack();
     }
 
     #[Test]
