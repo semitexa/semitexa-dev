@@ -129,7 +129,7 @@ final class PageCheckVerificationTest extends TestCase
     #[Test]
     public function a_non_html_error_fails_rather_than_being_skipped(): void
     {
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/broken'), json_encode(['path' => '/broken', 'modes' => ['light' => ['status' => 500, 'html' => false, 'findings' => [], 'stylesheets' => []], 'dark' => ['status' => 500, 'html' => false, 'findings' => [], 'stylesheets' => []]]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/broken'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/broken', 'modes' => ['light' => ['status' => 500, 'html' => false, 'findings' => [], 'stylesheets' => []], 'dark' => ['status' => 500, 'html' => false, 'findings' => [], 'stylesheets' => []]]]));
 
         self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/broken', 'run-1')->status);
     }
@@ -150,7 +150,7 @@ final class PageCheckVerificationTest extends TestCase
     #[Test]
     public function a_result_that_does_not_say_what_was_checked_is_no_pass(): void
     {
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/bare'), json_encode(['path' => '/bare', 'modes' => ['light' => ['status' => 200], 'dark' => ['status' => 200]]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/bare'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/bare', 'modes' => ['light' => ['status' => 200], 'dark' => ['status' => 200]]]));
 
         $result = $this->check('/bare', 'run-1');
         self::assertSame(VerificationResult::STATUS_INCOMPLETE, $result->status);
@@ -162,7 +162,7 @@ final class PageCheckVerificationTest extends TestCase
     public function a_page_that_redirected_elsewhere_is_no_pass(): void
     {
         $view = ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => [], 'landed' => '/login'];
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/account'), json_encode(['path' => '/account', 'modes' => ['light' => $view, 'dark' => $view]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/account'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/account', 'modes' => ['light' => $view, 'dark' => $view]]));
 
         $result = $this->check('/account', 'run-1');
         self::assertSame(VerificationResult::STATUS_INCOMPLETE, $result->status);
@@ -178,7 +178,7 @@ final class PageCheckVerificationTest extends TestCase
     public function a_deliberate_redirect_to_a_clean_page_is_a_skip_that_does_not_block(): void
     {
         $view = ['status' => 200, 'firstStatus' => 302, 'html' => true, 'findings' => [], 'stylesheets' => [], 'landed' => '/gallery'];
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/'), json_encode(['path' => '/', 'modes' => ['light' => $view, 'dark' => $view]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/', 'modes' => ['light' => $view, 'dark' => $view]]));
 
         $result = $this->check('/', 'run-1');
         self::assertSame(VerificationResult::STATUS_SKIPPED, $result->status);
@@ -200,14 +200,14 @@ final class PageCheckVerificationTest extends TestCase
             'an error on the landing page' => [['status' => 500] + $good, ['status' => 500] + $good],
         ];
         foreach ($cases as $name => [$light, $dark]) {
-            file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/'), json_encode(['path' => '/', 'modes' => ['light' => $light, 'dark' => $dark]]));
+            file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/', 'modes' => ['light' => $light, 'dark' => $dark]]));
             $result = $this->check('/', 'run-1');
             self::assertTrue($result->required, $name);
             self::assertContains($result->status, [VerificationResult::STATUS_INCOMPLETE, VerificationResult::STATUS_FAIL], $name);
         }
 
         // A changed stylesheet the landing page does not load is not shown there.
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/'), json_encode(['path' => '/', 'modes' => ['light' => $good, 'dark' => $good]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/', 'modes' => ['light' => $good, 'dark' => $good]]));
         self::assertTrue($this->check('/', 'run-1', ['packages/semitexa-platform-ui/src/Application/Static/css/components.css'])->required);
 
         // Review, dev#263: every changed stylesheet, each on its own; one of two loaded is not enough,
@@ -215,7 +215,7 @@ final class PageCheckVerificationTest extends TestCase
         $components = 'packages/semitexa-platform-ui/src/Application/Static/css/components.css';
         $layouts = 'packages/semitexa-theme/src/Application/Static/css/layouts.css';
         $loadsComponents = ['stylesheets' => ['http://localhost/' . $components]] + $good;
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/'), json_encode(['path' => '/', 'modes' => ['light' => $loadsComponents, 'dark' => $loadsComponents]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/', 'modes' => ['light' => $loadsComponents, 'dark' => $loadsComponents]]));
         self::assertTrue($this->check('/', 'run-1', [$components, $layouts])->required, 'one of two changed stylesheets loaded');
         self::assertTrue($this->check('/', 'run-1', [$components, $layouts, 'src/modules/Gallery/src/Application/View/templates/pages/gallery.html.twig'])->required, 'a template beside them');
         self::assertFalse($this->check('/', 'run-1', [$components, 'src/modules/Gallery/src/Application/View/templates/pages/gallery.html.twig'])->required, 'every changed stylesheet loaded: the skip holds');
@@ -227,7 +227,7 @@ final class PageCheckVerificationTest extends TestCase
     {
         $light = ['status' => 200, 'html' => true, 'findings' => ['color-contrast x3'], 'stylesheets' => [], 'landed' => '/shop'];
         $dark = ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => [], 'landed' => '/shop?view=other'];
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/shop'), json_encode(['path' => '/shop', 'modes' => ['light' => $light, 'dark' => $dark]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/shop'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/shop', 'modes' => ['light' => $light, 'dark' => $dark]]));
 
         $result = $this->check('/shop', 'run-1');
         self::assertSame(VerificationResult::STATUS_FAIL, $result->status);
@@ -250,7 +250,7 @@ final class PageCheckVerificationTest extends TestCase
     public function a_status_that_is_not_a_number_is_a_malformed_result(): void
     {
         $view = ['status' => '200', 'html' => true, 'findings' => [], 'stylesheets' => []];
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/s'), json_encode(['path' => '/s', 'modes' => ['light' => $view, 'dark' => $view]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/s'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/s', 'modes' => ['light' => $view, 'dark' => $view]]));
 
         self::assertStringContainsString('malformed', (string) $this->check('/s', 'run-1')->signal);
     }
@@ -466,7 +466,7 @@ final class PageCheckVerificationTest extends TestCase
     #[Test]
     public function a_page_seen_in_one_mode_only_is_not_a_pass(): void
     {
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/x'), json_encode(['path' => '/x', 'modes' => ['light' => ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => []]]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/x'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/x', 'modes' => ['light' => ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => []]]]));
 
         self::assertSame(VerificationResult::STATUS_INCOMPLETE, $this->check('/x', 'run-1')->status);
     }
@@ -485,7 +485,7 @@ final class PageCheckVerificationTest extends TestCase
     #[Test]
     public function a_response_that_is_not_html_is_skipped(): void
     {
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/feed'), json_encode(['path' => '/feed', 'modes' => ['light' => ['status' => 200, 'html' => false, 'findings' => [], 'stylesheets' => []], 'dark' => ['status' => 200, 'html' => false, 'findings' => [], 'stylesheets' => []]]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/feed'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/feed', 'modes' => ['light' => ['status' => 200, 'html' => false, 'findings' => [], 'stylesheets' => []], 'dark' => ['status' => 200, 'html' => false, 'findings' => [], 'stylesheets' => []]]]));
 
         self::assertSame(VerificationResult::STATUS_SKIPPED, $this->check('/feed', 'run-1')->status);
     }
@@ -521,7 +521,7 @@ final class PageCheckVerificationTest extends TestCase
     public function an_html_fragment_is_skipped_and_said_to_be_one(): void
     {
         $view = ['status' => 200, 'html' => false, 'fragment' => true, 'findings' => [], 'stylesheets' => []];
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/gallery/cards'), json_encode(['path' => '/gallery/cards', 'modes' => ['light' => $view, 'dark' => $view]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/gallery/cards'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/gallery/cards', 'modes' => ['light' => $view, 'dark' => $view]]));
 
         $result = $this->check('/gallery/cards', 'run-1');
         self::assertSame(VerificationResult::STATUS_SKIPPED, $result->status);
@@ -537,7 +537,7 @@ final class PageCheckVerificationTest extends TestCase
     public function a_no_content_answer_is_skipped_and_said_to_be_one(): void
     {
         $view = ['status' => 204, 'html' => false, 'noContent' => true, 'findings' => [], 'stylesheets' => []];
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/gallery/cards'), json_encode(['path' => '/gallery/cards', 'modes' => ['light' => $view, 'dark' => $view]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/gallery/cards'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/gallery/cards', 'modes' => ['light' => $view, 'dark' => $view]]));
 
         $result = $this->check('/gallery/cards', 'run-1');
         self::assertSame(VerificationResult::STATUS_SKIPPED, $result->status);
@@ -549,7 +549,7 @@ final class PageCheckVerificationTest extends TestCase
     public function no_content_is_said_only_of_a_204_or_205(): void
     {
         $claimed = ['status' => 200, 'html' => false, 'noContent' => true, 'findings' => [], 'stylesheets' => []];
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/feed'), json_encode(['path' => '/feed', 'modes' => ['light' => $claimed, 'dark' => ['status' => 205] + $claimed]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/feed'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/feed', 'modes' => ['light' => $claimed, 'dark' => ['status' => 205] + $claimed]]));
 
         $result = $this->check('/feed', 'run-1');
         self::assertSame(VerificationResult::STATUS_SKIPPED, $result->status);
@@ -566,7 +566,7 @@ final class PageCheckVerificationTest extends TestCase
         $css = 'packages/semitexa-platform-ui/src/Application/Static/css/components.css';
         $page = ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => ['http://localhost/' . $css]];
         foreach ([[], [$css]] as $triggers) {
-            file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/mixed'), json_encode(['path' => '/mixed', 'modes' => [
+            file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/mixed'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/mixed', 'modes' => [
                 'light' => ['status' => 204, 'html' => false, 'noContent' => true, 'findings' => [], 'stylesheets' => []],
                 'dark' => $page,
             ]]));
@@ -581,7 +581,7 @@ final class PageCheckVerificationTest extends TestCase
     #[Test]
     public function no_content_beside_a_mode_not_reached_is_reported_as_not_reached(): void
     {
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/half'), json_encode(['path' => '/half', 'modes' => [
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/half'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/half', 'modes' => [
             'light' => ['status' => 204, 'html' => false, 'noContent' => true, 'findings' => [], 'stylesheets' => []],
             'dark' => ['status' => 0, 'html' => true, 'findings' => [], 'stylesheets' => [], 'error' => 'net::ERR_CONNECTION_RESET'],
         ]]));
@@ -606,7 +606,7 @@ final class PageCheckVerificationTest extends TestCase
             '/feed' => ['status' => 200, 'html' => false, 'findings' => [], 'stylesheets' => []],
         ];
         foreach ($views as $path => $view) {
-            file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName($path), json_encode(['path' => $path, 'modes' => ['light' => $view, 'dark' => $view]]));
+            file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName($path), json_encode(['origin' => 'http://localhost:9502', 'path' => $path, 'modes' => ['light' => $view, 'dark' => $view]]));
             $result = $this->check($path, 'run-1');
             self::assertSame(VerificationResult::STATUS_SKIPPED, $result->status, $path);
             self::assertFalse($result->required, "{$path} is no page: its skip must not make the run incomplete");
@@ -618,14 +618,14 @@ final class PageCheckVerificationTest extends TestCase
 
         // Review, dev#262: /shop redirected to a non-HTML /feed is not /shop answering; still required.
         $redirected = ['status' => 200, 'html' => false, 'findings' => [], 'stylesheets' => [], 'landed' => '/feed'];
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/shop'), json_encode(['path' => '/shop', 'modes' => ['light' => $redirected, 'dark' => $redirected]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/shop'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/shop', 'modes' => ['light' => $redirected, 'dark' => $redirected]]));
         $toFeed = $this->check('/shop', 'run-1');
         self::assertSame(VerificationResult::STATUS_INCOMPLETE, $toFeed->status);
         self::assertTrue($toFeed->required);
         self::assertStringContainsString('redirected to /feed', (string) $toFeed->signal);
 
         // A page that is one, not reached, is still required and still incomplete.
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/shop'), json_encode(['path' => '/shop', 'modes' => ['light' => ['status' => 0, 'html' => true, 'findings' => [], 'stylesheets' => [], 'error' => 'reset'], 'dark' => ['status' => 0, 'html' => true, 'findings' => [], 'stylesheets' => [], 'error' => 'reset']]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/shop'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/shop', 'modes' => ['light' => ['status' => 0, 'html' => true, 'findings' => [], 'stylesheets' => [], 'error' => 'reset'], 'dark' => ['status' => 0, 'html' => true, 'findings' => [], 'stylesheets' => [], 'error' => 'reset']]]));
         $unreached = $this->check('/shop', 'run-1');
         self::assertTrue($unreached->required);
         self::assertFalse((new VerifyReportSerializer())->completed([$passed, $unreached]));
@@ -647,7 +647,7 @@ final class PageCheckVerificationTest extends TestCase
     public function a_fragment_reached_by_a_redirect_is_not_the_page_asked_for(): void
     {
         $view = ['status' => 200, 'html' => false, 'fragment' => true, 'findings' => [], 'stylesheets' => [], 'landed' => '/gallery/cards'];
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/shop'), json_encode(['path' => '/shop', 'modes' => ['light' => $view, 'dark' => $view]]));
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/shop'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/shop', 'modes' => ['light' => $view, 'dark' => $view]]));
 
         $result = $this->check('/shop', 'run-1');
         self::assertSame(VerificationResult::STATUS_INCOMPLETE, $result->status);
@@ -684,6 +684,24 @@ final class PageCheckVerificationTest extends TestCase
         self::assertSame(VerificationResult::STATUS_INCOMPLETE, $this->check('/other', 'run-1', [$platform])->status, 'a components.css of another directory');
         $this->seen('/skin', ['light' => [200, []], 'dark' => [200, []]], ['http://localhost/assets/skins/default/tokens.css']);
         self::assertSame(VerificationResult::STATUS_PASS, $this->check('/skin', 'run-1', ['packages/semitexa-theme/src/Application/Static/css/skins/default/tokens.css'])->status, 'a skin served from /assets/skins/');
+    }
+
+    /**
+     * tk-page-check-stylesheet-credit-by-origin: a stylesheet at the changed one's path, served by
+     * another host (a CDN, another site), is another file; only the app the page was opened on
+     * earns the credit.
+     */
+    #[Test]
+    public function a_stylesheet_from_another_host_is_not_the_changed_one(): void
+    {
+        $css = 'src/modules/ThemeDemo/src/Application/Static/css/theme-demo.css';
+        $this->seen('/cdn', ['light' => [200, []], 'dark' => [200, []]], ['https://cdn.example.net/assets/theme-demo/css/theme-demo.css']);
+        $result = $this->check('/cdn', 'run-1', [$css]);
+        self::assertSame(VerificationResult::STATUS_INCOMPLETE, $result->status);
+        self::assertStringContainsString('does not load theme-demo.css', (string) $result->signal);
+
+        $this->seen('/own', ['light' => [200, []], 'dark' => [200, []]], ['http://LOCALHOST:9502/assets/theme-demo/css/theme-demo.css?v=2']);
+        self::assertSame(VerificationResult::STATUS_PASS, $this->check('/own', 'run-1', [$css])->status, 'the base URL\'s own host, in any case');
     }
 
     /**

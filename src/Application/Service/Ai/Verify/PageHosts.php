@@ -24,11 +24,19 @@ final class PageHosts
     public static function forModule(string $module): ?string
     {
         $unusable = null;
-        // Two tenants serving one module both answer; the first usable one by id is enough.
+        $address = null;
+        // Two tenants serving one module both answer; the first usable one by id is enough. A host
+        // name before an IPv4 literal: the spec opens a literal only when the base URL is on it, so
+        // a literal chosen first could leave a module whose other tenant was there unopened
+        // (review, dev#395).
         foreach (TenantModuleScopeResolver::scopesForModule($module) as $tenant) {
             $domain = getenv('TENANT_' . strtoupper($tenant) . '_DOMAIN');
             $domain = is_string($domain) ? strtolower(trim($domain)) : '';
             if ($domain === '') {
+                continue;
+            }
+            if (self::ipv4Literal($domain)) {
+                $address ??= $domain;
                 continue;
             }
             if (self::usable($domain)) {
@@ -37,18 +45,32 @@ final class PageHosts
             $unusable ??= (string) preg_replace('/[^a-z0-9.-]/', '?', $domain);
         }
 
-        return $unusable;
+        return $address ?? $unusable;
     }
 
     /**
      * Whether the page check can open a page on this host: a plain host name only (it becomes a
      * browser launch argument), and not one whose last label is a number, decimal or hex
-     * (tenant.123, tenant.0x1f): a URL reads that as an IPv4 address and cannot carry it.
+     * (tenant.123, tenant.0x1f): a URL reads that as an IPv4 address and cannot carry it. A
+     * canonical IPv4 literal is the exception: it is that address already.
      */
     public static function usable(string $host): bool
     {
+        // A canonical IPv4 literal is carried as it is: the spec opens it without a resolver
+        // mapping, and only when the base URL is on that same address
+        // (tk-page-check-stylesheet-credit-by-origin).
+        if (self::ipv4Literal($host)) {
+            return true;
+        }
+
         return preg_match('/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\z/', $host) === 1
             && preg_match('/(?:\A|\.)(?:\d+|0x[0-9a-f]*)\z/', $host) !== 1;
+    }
+
+    /** Four decimal parts of 0 to 255, none with a leading zero: 127.0.0.1, not 127.1 or 010.0.0.1. */
+    public static function ipv4Literal(string $host): bool
+    {
+        return preg_match('/\A(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\z/', $host) === 1;
     }
 
     /** One line of ai:verify --list-pages: the path, and a tab and the host when it has one. */

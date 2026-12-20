@@ -70,7 +70,7 @@ final readonly class PageCheckResult
             return self::notRun($target, "{$path} was NOT opened: its tenant's domain {$onHost} is not a host name a URL can carry; fix TENANT_<ID>_DOMAIN");
         }
         $raw = @file_get_contents("{$dir}/pages/" . self::fileName($path, $onHost));
-        $seen = is_string($raw) ? json_decode($raw, true) : null;
+        $seen = self::ownStylesheets(is_string($raw) ? json_decode($raw, true) : null);
         // What the browser saw on another host is no evidence for this page (review, dev#392).
         if (is_array($seen) && ($seen['host'] ?? '') !== $onHost) {
             return self::notRun($target, "{$path} was NOT opened on " . ($onHost !== '' ? $onHost : 'the base URL') . ': the page check filed it for another host');
@@ -304,6 +304,38 @@ final readonly class PageCheckResult
         return false;
     }
 
+    /**
+     * What the browser filed, keeping only the stylesheets this workspace's app served: those from
+     * the host the page was opened on or the base URL's. One from any other host (a CDN, another
+     * site) at the same path is another file, and earned the credit of the changed one, which
+     * could excuse an off-site page (tk-page-check-stylesheet-credit-by-origin). By host name:
+     * the spec writes absolute hrefs, and an href with no host is the page's own.
+     */
+    private static function ownStylesheets(mixed $seen): mixed
+    {
+        if (!is_array($seen) || !is_array($seen['modes'] ?? null)) {
+            return $seen;
+        }
+        $origin = $seen['origin'] ?? null;
+        $own = array_filter([
+            is_string($origin) ? strtolower((string) parse_url($origin, PHP_URL_HOST)) : '',
+            is_string($seen['host'] ?? null) ? strtolower($seen['host']) : '',
+        ], static fn (string $host): bool => $host !== '');
+        foreach ($seen['modes'] as $mode => $view) {
+            if (!is_array($view) || !is_array($view['stylesheets'] ?? null)) {
+                continue;
+            }
+            $view['stylesheets'] = array_values(array_filter($view['stylesheets'], static function (mixed $href) use ($own): bool {
+                $host = is_string($href) ? parse_url($href, PHP_URL_HOST) : null;
+
+                return $host === null || in_array(strtolower((string) $host), $own, true);
+            }));
+            $seen['modes'][$mode] = $view;
+        }
+
+        return $seen;
+    }
+
     /** @return array<mixed> what the browser filed for the page, [] when nothing */
     private function modesOf(string $path, string $host): array
     {
@@ -311,7 +343,7 @@ final readonly class PageCheckResult
             return [];
         }
         $raw = @file_get_contents($this->projectRoot . '/' . E2eSpecResultCheck::RESULTS_DIR . "/{$this->runId}/pages/" . self::fileName($path, $host));
-        $seen = is_string($raw) ? json_decode($raw, true) : null;
+        $seen = self::ownStylesheets(is_string($raw) ? json_decode($raw, true) : null);
         // Filed for another host, it is not this page's, in settlement as in check() (review, dev#392).
         if (!is_array($seen) || ($seen['host'] ?? '') !== $host) {
             return [];
