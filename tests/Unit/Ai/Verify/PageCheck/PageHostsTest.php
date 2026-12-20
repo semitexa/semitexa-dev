@@ -46,6 +46,11 @@ final class PageHostsTest extends TestCase
         'TENANT_IPA_DOMAIN' => '10.0.0.7',
         'TENANT_IPB_MODULES' => 'TwoAddresses',
         'TENANT_IPB_DOMAIN' => '127.0.0.1',
+        // Review, dev#397: what a second parser made of 0x1000…0 and 127.0.0.09, so a regression is caught.
+        'TENANT_IPC_MODULES' => 'TwoAddresses',
+        'TENANT_IPC_DOMAIN' => '0.0.0.0',
+        'TENANT_IPD_MODULES' => 'TwoAddresses',
+        'TENANT_IPD_DOMAIN' => '127.0.0.9',
         'PLAYWRIGHT_PUBLIC_URL' => '',
         'PLAYWRIGHT_BASE_URL' => 'http://127.0.0.1:9502',
     ];
