@@ -255,6 +255,18 @@ final class TaskProofsTest extends TestCase
         self::assertSame('rcpt-old', (new TaskProofs($this->root))->settle($kept, TaskStatus::DONE)->proof?->receipt);
     }
 
+    /** tk-verify-legacy-proof-waiver-after-prune: a proof saved before the waiver binding cannot say it held none. */
+    public function test_closing_again_on_a_proof_saved_before_the_waiver_binding_needs_a_fresh_run(): void
+    {
+        $legacy = TaskProof::fromStored(['receipt' => 'rcpt-old', 'at' => self::NOW, 'tests' => ['phpunit:X'], 'commits' => []]);
+        self::assertNotNull($legacy);
+        self::assertFalse($legacy->bound);
+        self::assertNull((new TaskProofs($this->root))->settle($this->task()->withProof($legacy), TaskStatus::DONE)->proof);
+
+        $stored = TaskProof::fromStored((new TaskProof('rcpt-new', self::NOW, ['phpunit:X'], []))->toArray());
+        self::assertSame('rcpt-new', (new TaskProofs($this->root))->settle($this->task()->withProof($stored), TaskStatus::DONE)->proof?->receipt, 'saved with its binding, it is kept');
+    }
+
     public function test_closing_again_after_a_red_run_drops_the_proof(): void
     {
         $this->run_('fail', [['id' => 'phpunit:X', 'type' => 'phpunit', 'status' => 'fail']]);

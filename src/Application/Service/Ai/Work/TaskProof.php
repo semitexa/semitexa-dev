@@ -31,13 +31,20 @@ final readonly class TaskProof
          * @var array<string, string>
          */
         public array $waivedOn = [],
+        /**
+         * Whether the proof was saved with its waiver binding. One saved before that binding
+         * (dev#393) says nothing of a waiver either way: an empty waivedOn may be a run that
+         * waived phpstan on a manifest since changed (tk-verify-legacy-proof-waiver-after-prune).
+         */
+        public bool $bound = true,
     ) {}
 
-    /** @return array{receipt: string, at: string, tests: list<string>, commits: array<string, list<string>>, waived_on?: array<string, string>} */
+    /** @return array{receipt: string, at: string, tests: list<string>, commits: array<string, list<string>>, waived_on?: array<string, string>, waiver_bound?: true} */
     public function toArray(): array
     {
         return ['receipt' => $this->receipt, 'at' => $this->at, 'tests' => $this->tests, 'commits' => $this->commits]
-            + ($this->waivedOn === [] ? [] : ['waived_on' => $this->waivedOn]);
+            + ($this->waivedOn === [] ? [] : ['waived_on' => $this->waivedOn])
+            + ($this->bound ? ['waiver_bound' => true] : []);
     }
 
     /** Anything short of a receipt and its time is no proof. */
@@ -66,6 +73,8 @@ final readonly class TaskProof
             array_values(array_filter(is_array($row['tests'] ?? null) ? $row['tests'] : [], is_string(...))),
             $commits,
             $waivedOn,
+            // Bound when it says so, or carries a binding: a proof from before dev#393 has neither.
+            ($row['waiver_bound'] ?? null) === true || $waivedOn !== [],
         );
     }
 }
