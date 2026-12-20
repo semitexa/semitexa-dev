@@ -177,13 +177,18 @@ final readonly class TaskProofs
 
     /**
      * The proof kept on the task, as both the close's check and its write read it: one resting on
-     * a phpstan waiver whose manifest has changed since holds no more (review, dev#393).
+     * a phpstan waiver whose manifest has changed since holds no more (review, dev#393), and one
+     * saved before that binding cannot say whether it rested on one, so it takes a fresh ai:verify
+     * (tk-verify-legacy-proof-waiver-after-prune).
      */
     private function kept(Task $task): ?TaskProof
     {
         $proof = $task->proof;
+        if ($proof === null || !$proof->bound) {
+            return null;
+        }
 
-        return $proof !== null && $proof->waivedOn !== [] && !(new VerifyReceipts($this->projectRoot))->waiverHolds(['waived_on' => $proof->waivedOn]) ? null : $proof;
+        return $proof->waivedOn !== [] && !(new VerifyReceipts($this->projectRoot))->waiverHolds(['waived_on' => $proof->waivedOn]) ? null : $proof;
     }
 
     public function find(Task $task): ?TaskProof
