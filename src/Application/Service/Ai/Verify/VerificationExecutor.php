@@ -430,7 +430,7 @@ final class VerificationExecutor
         }
 
         if (($absent = $this->phpstanRunner->absence()) !== null) { // no analyser installed
-            return $absent['required'] ? $this->failed($target, $absent['signal']) : $this->skipped($target, $absent['signal'], required: false);
+            return $absent['required'] ? $this->failed($target, $absent['signal']) : $this->skipped($target, $absent['signal'], required: false, waivedOn: isset($absent['manifest_sha256']) ? ['composer.json' => $absent['manifest_sha256']] : []);
         }
 
         $result = $this->phpstanRunner->run($existing);
@@ -655,15 +655,15 @@ final class VerificationExecutor
         return is_dir($candidate) ? $candidate : null;
     }
 
-    private function skipped(VerificationTarget $target, string $reason, bool $required = true): VerificationResult
+    /** @param array<string, string> $waivedOn the bytes an opt-out was decided on (review, dev#393) */
+    private function skipped(VerificationTarget $target, string $reason, bool $required = true, array $waivedOn = []): VerificationResult
     {
         return new VerificationResult(
             target:   $target,
             status:   $required ? VerificationResult::STATUS_INCOMPLETE : VerificationResult::STATUS_SKIPPED,
             exitCode: $required ? 1 : 0,
             signal:   $reason,
-            required: $required,
-        );
+            required: $required, waivedOn: $waivedOn);
     }
 
     /**

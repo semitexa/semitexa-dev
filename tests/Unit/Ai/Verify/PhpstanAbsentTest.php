@@ -49,6 +49,8 @@ final class PhpstanAbsentTest extends TestCase
         self::assertSame([VerificationResult::STATUS_SKIPPED, 0, false], [$result->status, $result->exitCode, $result->required]);
         self::assertSame(PhpstanRunner::NOT_IN_PROJECT, $result->signal);
         self::assertStringContainsString('composer require --dev phpstan/phpstan', $result->signal);
+        // The bytes the skip was decided on travel with it to the receipt (review, dev#393).
+        self::assertSame(['composer.json' => hash_file('sha256', $this->root . '/composer.json')], $result->waivedOn);
         $passed = new VerificationResult(new VerificationTarget(VerificationTarget::TYPE_SYNTAX, 'syntax', 'r', ['src/Shop.php']), VerificationResult::STATUS_PASS, 0, 'ok');
         self::assertSame('pass', (new \ReflectionMethod(AiVerifyCommand::class, 'verdict'))->invoke(new AiVerifyCommand(), [$passed, $result]));
     }

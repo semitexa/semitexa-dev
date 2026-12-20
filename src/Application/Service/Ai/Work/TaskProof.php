@@ -23,12 +23,21 @@ final readonly class TaskProof
         public string $at,
         public array $tests,
         public array $commits,
+        /**
+         * The manifest a phpstan waiver of that run was decided on, path => sha256; [] when it
+         * waived nothing. Kept, so the proof outlives its receipt bound as the receipt was
+         * (review, dev#393).
+         *
+         * @var array<string, string>
+         */
+        public array $waivedOn = [],
     ) {}
 
-    /** @return array{receipt: string, at: string, tests: list<string>, commits: array<string, list<string>>} */
+    /** @return array{receipt: string, at: string, tests: list<string>, commits: array<string, list<string>>, waived_on?: array<string, string>} */
     public function toArray(): array
     {
-        return ['receipt' => $this->receipt, 'at' => $this->at, 'tests' => $this->tests, 'commits' => $this->commits];
+        return ['receipt' => $this->receipt, 'at' => $this->at, 'tests' => $this->tests, 'commits' => $this->commits]
+            + ($this->waivedOn === [] ? [] : ['waived_on' => $this->waivedOn]);
     }
 
     /** Anything short of a receipt and its time is no proof. */
@@ -44,11 +53,19 @@ final readonly class TaskProof
             }
         }
 
+        $waivedOn = [];
+        foreach (is_array($row['waived_on'] ?? null) ? $row['waived_on'] : [] as $path => $hash) {
+            if (is_string($hash)) {
+                $waivedOn[(string) $path] = $hash;
+            }
+        }
+
         return new self(
             $row['receipt'],
             $row['at'],
             array_values(array_filter(is_array($row['tests'] ?? null) ? $row['tests'] : [], is_string(...))),
             $commits,
+            $waivedOn,
         );
     }
 }
