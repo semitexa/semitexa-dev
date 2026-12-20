@@ -82,7 +82,16 @@ final class PageHosts
      */
     private static function baseHost(): string
     {
-        $base = trim((string) (getenv('PLAYWRIGHT_PUBLIC_URL') ?: getenv('PLAYWRIGHT_BASE_URL') ?: 'http://localhost:9502'));
+        // Absent only when unset or empty, as JavaScript's || reads it: '0' is a value there (review, dev#397).
+        $base = 'http://localhost:9502';
+        foreach (['PLAYWRIGHT_PUBLIC_URL', 'PLAYWRIGHT_BASE_URL'] as $name) {
+            $value = getenv($name);
+            if (is_string($value) && $value !== '') {
+                $base = $value;
+                break;
+            }
+        }
+        $base = trim($base);
 
         // A port past 65535 is no URL to new URL() either (review, dev#397).
         return preg_match('~\Ahttps?://([a-z0-9.-]+)(?::(\d{1,5}))?(?:[/?#][^\\\\]*)?\z~i', $base, $m) === 1 && (int) ($m[2] ?? 0) <= 65535 ? strtolower($m[1]) : '';

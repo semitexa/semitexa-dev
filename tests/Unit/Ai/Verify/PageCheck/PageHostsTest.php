@@ -103,6 +103,9 @@ final class PageHostsTest extends TestCase
         self::assertSame('10.0.0.7', PageHosts::forModule('TwoAddresses'), 'neither is the base URL\'s: the first by id, left incomplete by the spec');
         putenv('PLAYWRIGHT_PUBLIC_URL=http://127.0.0.1:8080');
         self::assertSame('127.0.0.1', PageHosts::forModule('TwoAddresses'), 'the public URL wins over the base URL, as in the spec');
+        putenv('PLAYWRIGHT_PUBLIC_URL=0');
+        putenv('PLAYWRIGHT_BASE_URL=http://127.0.0.1:9502');
+        self::assertSame('10.0.0.7', PageHosts::forModule('TwoAddresses'), "a public URL of '0' is set, as the spec's || reads it: no URL, the first by id");
         putenv('PLAYWRIGHT_PUBLIC_URL=');
         // Review, dev#397: one URL form, read the same by PHP and by new URL(); any other is no host.
         foreach ([' http://127.0.0.1:9502 ', 'https://127.0.0.1', 'http://127.0.0.1:65535', 'http://127.0.0.1:9502/path?x=1#top'] as $base) {
