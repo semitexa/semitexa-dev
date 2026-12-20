@@ -235,6 +235,19 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         }
     }
 
+    /** Review, dev#393: a filter that says a lot on stderr while it converts does not stall the gate. */
+    #[Test]
+    public function a_filter_loud_on_stderr_does_not_stall_the_gate(): void
+    {
+        $this->git('config filter.loud.clean cat && %s config filter.loud.smudge ' . escapeshellarg('sh -c "yes x | head -c 262144 >&2; cat"')); // 256 KiB on stderr, then the bytes as they are
+        $this->write('.gitattributes', "composer.json filter=loud\n");
+        $this->git('add .gitattributes && %s commit -q -m "a manifest behind a loud filter"');
+        $id = $this->run_(waived: true);
+        $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
+
+        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
+    }
+
     /** Review, dev#393: a kept proof that no longer holds does not answer the close's own check either. */
     #[Test]
     public function a_kept_proof_resting_on_a_lost_waiver_answers_no_scenario(): void

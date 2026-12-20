@@ -162,15 +162,25 @@ final readonly class ReceiptForCommit
     private function git(array $args, ?string &$error = null): ?string
     {
         $error = '';
-        $proc = proc_open(['git', '-C', $this->projectRoot, '-c', 'safe.directory=' . $this->projectRoot, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-        if (!is_resource($proc)) {
+        // stderr goes to a file, not a second pipe: read one pipe after the other and a filter that
+        // fills stderr before git finishes stdout waits forever (review, dev#393).
+        $errorFile = tempnam(sys_get_temp_dir(), 'semitexa-git-');
+        if ($errorFile === false) {
             return null;
         }
-        $out = stream_get_contents($pipes[1]);
-        fclose($pipes[1]);
-        $error = (string) stream_get_contents($pipes[2]);
-        fclose($pipes[2]);
+        try {
+            $proc = proc_open(['git', '-C', $this->projectRoot, '-c', 'safe.directory=' . $this->projectRoot, ...$args], [1 => ['pipe', 'w'], 2 => ['file', $errorFile, 'w']], $pipes);
+            if (!is_resource($proc)) {
+                return null;
+            }
+            $out = stream_get_contents($pipes[1]);
+            fclose($pipes[1]);
+            $code = proc_close($proc);
+            $error = (string) file_get_contents($errorFile);
+        } finally {
+            @unlink($errorFile);
+        }
 
-        return proc_close($proc) === 0 && is_string($out) ? $out : null;
+        return $code === 0 && is_string($out) ? $out : null;
     }
 }
