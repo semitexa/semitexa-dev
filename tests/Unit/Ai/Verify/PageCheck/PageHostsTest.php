@@ -105,11 +105,11 @@ final class PageHostsTest extends TestCase
         self::assertSame('127.0.0.1', PageHosts::forModule('TwoAddresses'), 'the public URL wins over the base URL, as in the spec');
         putenv('PLAYWRIGHT_PUBLIC_URL=');
         // Review, dev#397: one URL form, read the same by PHP and by new URL(); any other is no host.
-        foreach ([' http://127.0.0.1:9502 ', 'https://127.0.0.1', 'http://127.0.0.1:9502/path?x=1#top'] as $base) {
+        foreach ([' http://127.0.0.1:9502 ', 'https://127.0.0.1', 'http://127.0.0.1:65535', 'http://127.0.0.1:9502/path?x=1#top'] as $base) {
             putenv('PLAYWRIGHT_BASE_URL=' . $base);
             self::assertSame('127.0.0.1', PageHosts::forModule('TwoAddresses'), $base);
         }
-        foreach (['http://127.1:9502', 'http://0x7f.0.0.1:9502', 'http://127.0.0.09:9502', 'http://0x10000000000000000:9502', 'http://%31%32%37.0.0.1:9502', 'http://10.0.0.9\\@127.0.0.1:9502', 'http://u@127.0.0.1:9502', 'http://127.0.0.1:9502\\x'] as $base) {
+        foreach (['http://127.1:9502', 'http://0x7f.0.0.1:9502', 'http://127.0.0.09:9502', 'http://0x10000000000000000:9502', 'http://%31%32%37.0.0.1:9502', 'http://10.0.0.9\\@127.0.0.1:9502', 'http://u@127.0.0.1:9502', 'http://127.0.0.1:99999', 'http://127.0.0.1:9502\\x'] as $base) {
             putenv('PLAYWRIGHT_BASE_URL=' . $base);
             self::assertSame('10.0.0.7', PageHosts::forModule('TwoAddresses'), $base . ' is not the one form: the first by id, as before');
         }

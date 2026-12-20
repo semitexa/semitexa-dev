@@ -84,7 +84,8 @@ final class PageHosts
     {
         $base = trim((string) (getenv('PLAYWRIGHT_PUBLIC_URL') ?: getenv('PLAYWRIGHT_BASE_URL') ?: 'http://localhost:9502'));
 
-        return preg_match('~\Ahttps?://([a-z0-9.-]+)(?::\d{1,5})?(?:[/?#][^\\\\]*)?\z~i', $base, $m) === 1 ? strtolower($m[1]) : '';
+        // A port past 65535 is no URL to new URL() either (review, dev#397).
+        return preg_match('~\Ahttps?://([a-z0-9.-]+)(?::(\d{1,5}))?(?:[/?#][^\\\\]*)?\z~i', $base, $m) === 1 && (int) ($m[2] ?? 0) <= 65535 ? strtolower($m[1]) : '';
     }
 
     /** Four decimal parts of 0 to 255, none with a leading zero: 127.0.0.1, not 127.1 or 010.0.0.1. */
