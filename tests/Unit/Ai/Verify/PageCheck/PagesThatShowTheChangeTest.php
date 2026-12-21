@@ -345,6 +345,84 @@ final class PagesThatShowTheChangeTest extends TestCase
         self::assertTrue((new VerifyReportSerializer())->completed($settled));
     }
 
+    /**
+     * The 404 page of a closed feature loads none of the open one's styles
+     * (tk-os-signup-accept-not-found): /os/signup failed every change to shell.css.
+     */
+    #[Test]
+    public function a_404_by_design_without_the_changed_stylesheet_is_excused_only_when_another_page_showed_it(): void
+    {
+        $sheet = 'http://localhost/assets/showcase-kit/css/nav.css';
+        $signUp = $this->closedFeature('/signup', []);
+        $alone = $this->checker()->check($signUp);
+
+        self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$alone->status, $alone->required]);
+        self::assertSame('/signup answers 404 by design (the sign-up page answers 404 until the site opens it) and does not load every changed stylesheet: it cannot show the change', $alone->signal);
+        $unshown = $this->checker()->settle([$alone])[0];
+        self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$unshown->status, $unshown->required]);
+        self::assertStringContainsString('no other opened page showed nav.css', $unshown->signal);
+
+        $this->seen('/', $this->clean([$sheet]));
+        $settled = $this->checker()->settle([$alone, $this->check('/', [self::NAV])]);
+        // Excused, crediting nothing: the change was seen on the other page.
+        self::assertSame([VerificationResult::STATUS_SKIPPED, false, []], [$settled[0]->status, $settled[0]->required, $settled[0]->target->triggeredBy]);
+        self::assertTrue((new VerifyReportSerializer())->completed($settled));
+
+        // Loaded in one mode only, it was not seen in the other.
+        $half = $this->clean([$sheet]);
+        $half['dark']['stylesheets'] = [];
+        $this->seen('/', $half);
+        self::assertSame(VerificationResult::STATUS_INCOMPLETE, $this->checker()->settle([$alone, $this->check('/', [self::NAV])])[0]->status);
+    }
+
+    /** A template asks nothing more of a 404 by design than when it changed alone: the page passes then, crediting nothing. */
+    #[Test]
+    public function a_404_by_design_is_settled_by_its_stylesheets_whatever_template_changed_too(): void
+    {
+        $template = 'packages/semitexa-demo/src/Application/View/templates/pages/home.html.twig';
+        touch($this->root . '/' . $template, time() - 3600);
+        $this->seen('/', $this->clean(['http://localhost/assets/showcase-kit/css/nav.css']));
+
+        $alone = $this->checker()->check($this->closedFeature('/signup', [], [$template]));
+        self::assertSame([VerificationResult::STATUS_PASS, []], [$alone->status, $alone->target->triggeredBy]);
+        $both = $this->checker()->check($this->closedFeature('/signup', [], [$template, self::NAV]));
+        $settled = $this->checker()->settle([$both, $this->check('/', [$template, self::NAV])]);
+        self::assertSame([VerificationResult::STATUS_SKIPPED, VerificationResult::STATUS_PASS], [$settled[0]->status, $settled[1]->status]);
+    }
+
+    /** Anything wrong with the page itself is a failure, and no other page excuses it. */
+    #[Test]
+    public function a_404_by_design_with_a_finding_of_its_own_stays_a_failure(): void
+    {
+        $this->seen('/', $this->clean(['http://localhost/assets/showcase-kit/css/nav.css']));
+        $result = $this->checker()->check($this->closedFeature('/signup', ['color-contrast x2']));
+        $settled = $this->checker()->settle([$result, $this->check('/', [self::NAV])]);
+
+        self::assertSame(VerificationResult::STATUS_FAIL, $settled[0]->status);
+        self::assertStringContainsString('light: color-contrast x2', $settled[0]->signal);
+    }
+
+    /**
+     * A page that answered 404 in both modes, loading no stylesheet, whose payload says it is by design.
+     *
+     * @param list<string> $findings
+     * @param list<string> $triggers
+     */
+    private function closedFeature(string $path, array $findings, array $triggers = [self::NAV]): VerificationTarget
+    {
+        $payload = $this->root . '/SignUpPayload.php';
+        file_put_contents($payload, "<?php\n// verify:accept-not-found the sign-up page answers 404 until the site opens it\nfinal class SignUpPayload {}\n");
+        $this->write(self::NAV, 'a {}');
+        foreach ([$payload, $this->root . '/' . self::NAV] as $file) {
+            touch($file, time() - 3600);
+        }
+        touch($this->root . '/var/run/semitexa.pid', time() - 60);
+        $view = ['status' => 404, 'html' => true, 'findings' => ['console: Failed to load resource: the server responded with a status of 404 (Not Found)', ...$findings], 'stylesheets' => []];
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName($path), json_encode(['origin' => 'http://localhost:9502', 'path' => $path, 'openedAt' => microtime(true), 'modes' => ['light' => $view, 'dark' => $view]]));
+
+        return new VerificationTarget(VerificationTarget::TYPE_PAGE, "page:{$path}", 'test', $triggers, commandInput: ['path' => $path, 'declared_in' => $payload]);
+    }
+
     #[Test]
     public function a_plan_whose_every_page_went_to_another_site_is_incomplete(): void
     {

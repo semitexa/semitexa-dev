@@ -163,33 +163,16 @@ final readonly class PageCheckResult
                 . 'the server answers from the code before that change, not this one. Restart it (bin/semitexa server:restart app) and verify again');
         }
 
-        // 404 by design: a page a site has not switched on (sign-up while registration is closed)
-        // answers 404 with a page of its own, and its payload says so on a line of its own,
-        // `// verify:accept-not-found <why>` (tk-page-check-deliberate-not-found). Only with the
-        // server known to have loaded that file, both modes an HTML 404 and nothing else found:
-        // the document's own "Failed to load resource" line once per mode, nothing more. Without
-        // the line a 404 stays the failure it may be (review, dev#226).
-        $declaredIn = is_string($target->commandInput['declared_in'] ?? null) ? $target->commandInput['declared_in'] : '';
-        $accepted = $notFound === count(self::MODES) && $missing === [] && $nonHtmlModes === []
-            ? self::acceptedNotFound($declaredIn)
-            : null;
-        // The answers must come from this workspace's app, started after the file was saved and
-        // before the browser's first request: a configured URL may reach another instance, and a
-        // restart during the check would vouch for answers its process never gave (review, dev#388).
-        $openedAt = $seen['openedAt'] ?? null;
-        if ($accepted !== null && self::openedHere($seen['origin'] ?? null)
-            && (is_int($openedAt) || is_float($openedAt)) && $this->declaredBeforeServerStart($declaredIn, (float) $openedAt)
-            && $this->savedBefore($target->triggeredBy, (float) $openedAt)
-            && self::withoutOwnNotFound($found) === []
-            && !$this->anyStylesheetUnloaded($target->triggeredBy, self::stylesheetsIn($seen['modes'], 'light'))
-            && !$this->anyStylesheetUnloaded($target->triggeredBy, self::stylesheetsIn($seen['modes'], 'dark'))) {
-            $shown = is_string($target->commandInput['path'] ?? null) ? $target->commandInput['path'] : '';
+        // 404 by design, said by the payload ({@see DeliberateNotFound}): judged as the page it shows.
+        $byDesign = (new DeliberateNotFound($this->projectRoot))->reason($target, $seen);
+        if ($byDesign !== null) {
+            if ($this->unloadedIn($target->triggeredBy, $seen['modes'])) {
+                // The page of a closed feature may load none of the open one's styles: no failure of the
+                // change, and no look at it. Required until settle() finds it shown on another page.
+                return self::notRun($target, "{$path} answers 404 by design ({$byDesign}) and does not load every changed stylesheet: it cannot show the change");
+            }
 
-            // The page's verdict, not coverage: a declared 404 may render another template than
-            // the changed one that chose the page, so it vouches for no changed file (review, dev#388).
-            $verdictOnly = new VerificationTarget($target->type, $target->id, $target->reason, [], $target->commandName, $target->commandInput, $target->filePath, $target->testFilter);
-
-            return new VerificationResult($verdictOnly, VerificationResult::STATUS_PASS, 0, sprintf('%s answers 404 by design (%s), opened in light and dark: no contrast, label or skin finding; credits no changed file', $shown, $accepted));
+            return new VerificationResult(self::creditingNothing($target), VerificationResult::STATUS_PASS, 0, sprintf('%s answers 404 by design (%s), opened in light and dark: no contrast, label or skin finding; credits no changed file', $path, $byDesign));
         }
 
         // A page in one mode and no page in the other is not "no page": what the other mode showed was
@@ -254,6 +237,10 @@ final readonly class PageCheckResult
      * to open, not what Twig rendered there (`include ['a', 'b']` renders the first that exists),
      * and nothing the browser files tells one template from another (review, dev#312).
      *
+     * A page that answers 404 by design is settled the same way when it does not load a changed
+     * stylesheet: the 404 page of a closed feature cannot show the open one's styles
+     * (tk-os-signup-accept-not-found).
+     *
      * @param list<VerificationResult> $results
      * @return list<VerificationResult>
      */
@@ -264,19 +251,29 @@ final readonly class PageCheckResult
                 continue;
             }
             $path = self::pathOf($result->target);
-            $offSite = self::sentOffSite($this->modesOf($path, self::hostOf($result->target)));
-            if ($offSite === null) {
+            $seen = $this->seen($path, self::hostOf($result->target));
+            $modes = self::modesIn($seen);
+            $offSite = self::sentOffSite($modes);
+            $byDesign = $offSite === null ? (new DeliberateNotFound($this->projectRoot))->reason($result->target, $seen) : null;
+            if ($offSite === null && $byDesign === null) {
                 continue;
             }
+            // A 404 by design is judged by the stylesheets alone: it passes for a changed template, crediting nothing.
+            $toShow = $offSite !== null ? $result->target->triggeredBy : array_values(array_filter($result->target->triggeredBy, static fn (string $file): bool => str_ends_with($file, '.css')));
             try {
-                $unshown = array_values(array_filter($result->target->triggeredBy, fn (string $file): bool => !$this->shownOnAnotherPage($file, $results)));
+                if ($offSite === null && !$this->unloadedIn($toShow, $modes)) {
+                    continue; // incomplete for a reason of its own
+                }
+                $unshown = array_values(array_filter($toShow, fn (string $file): bool => !$this->shownOnAnotherPage($file, $results)));
             } catch (\RuntimeException $e) {
                 // An asset manifest that could not be read: reported as the executor reports one thrown from check().
                 $results[$i] = self::notRun($result->target, 'verification could not complete: ' . SignalText::compress($e->getMessage()));
                 continue;
             }
-            $results[$i] = $unshown === [] && $result->target->triggeredBy !== []
-                ? new VerificationResult($result->target, VerificationResult::STATUS_SKIPPED, 0, "{$path} {$offSite} in light and dark: another site, which cannot show the change; another opened page showed it", required: false)
+            $results[$i] = $unshown === [] && $toShow !== []
+                ? new VerificationResult($offSite !== null ? $result->target : self::creditingNothing($result->target), VerificationResult::STATUS_SKIPPED, 0, $offSite !== null
+                    ? "{$path} {$offSite} in light and dark: another site, which cannot show the change; another opened page showed it"
+                    : "{$path} answers 404 by design ({$byDesign}) and does not load every changed stylesheet; another opened page showed them", required: false)
                 : self::notRun($result->target, $result->signal . '; no other opened page showed ' . implode(', ', array_map('basename', $unshown !== [] ? $unshown : ['it'])));
         }
 
@@ -294,9 +291,9 @@ final readonly class PageCheckResult
             if ($result->target->type !== VerificationTarget::TYPE_PAGE || $result->status !== VerificationResult::STATUS_PASS || !in_array($file, $result->target->triggeredBy, true)) {
                 continue;
             }
-            $modes = $this->modesOf(self::pathOf($result->target), self::hostOf($result->target));
+            $modes = self::modesIn($this->seen(self::pathOf($result->target), self::hostOf($result->target)));
             // A pass says any changed stylesheet loaded: this one has to, in both modes.
-            if (!$this->anyStylesheetUnloaded([$file], $modes['light']['stylesheets'] ?? null) && !$this->anyStylesheetUnloaded([$file], $modes['dark']['stylesheets'] ?? null)) {
+            if (!$this->unloadedIn([$file], $modes)) {
                 return true;
             }
         }
@@ -337,18 +334,24 @@ final readonly class PageCheckResult
     }
 
     /** @return array<mixed> what the browser filed for the page, [] when nothing */
-    private function modesOf(string $path, string $host): array
+    private function seen(string $path, string $host): array
     {
         if ($this->runId === null || preg_match('/\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\z/', $this->runId) !== 1) {
             return [];
         }
         $raw = @file_get_contents($this->projectRoot . '/' . E2eSpecResultCheck::RESULTS_DIR . "/{$this->runId}/pages/" . self::fileName($path, $host));
         $seen = self::ownStylesheets(is_string($raw) ? json_decode($raw, true) : null);
-        // Filed for another host, it is not this page's, in settlement as in check() (review, dev#392).
-        if (!is_array($seen) || ($seen['host'] ?? '') !== $host) {
-            return [];
-        }
 
+        // Filed for another host, it is not this page's, in settlement as in check() (review, dev#392).
+        return is_array($seen) && ($seen['host'] ?? '') === $host ? $seen : [];
+    }
+
+    /**
+     * @param array<mixed> $seen
+     * @return array<mixed>
+     */
+    private static function modesIn(array $seen): array
+    {
         return is_array($seen['modes'] ?? null) ? $seen['modes'] : [];
     }
 
@@ -377,127 +380,34 @@ final readonly class PageCheckResult
         return "answers {$code} to {$landing}";
     }
 
-    /** Whether $file changed after the running server started (its pid file is written at start). */
     /**
-     * The reason a payload gives for answering 404 by design: a line `// verify:accept-not-found
-     * <why>` in the file that declares the route, the why 20 characters or more. Null without one.
-     */
-    private static function acceptedNotFound(string $file): ?string
-    {
-        $source = $file !== '' ? @file_get_contents($file) : false;
-        if (!is_string($source)) {
-            return null;
-        }
-        // A `//` comment token of PHP's own, not a line inside a /* block */ or a string that
-        // looks like one, and alone on its line, not after code (review, dev#388); the reason on
-        // that line, 20 characters or more.
-        // PHP's own line ends: byte-mode \R also splits on 0x85, a byte inside UTF-8 letters (review, dev#388).
-        $lines = preg_split('/\r\n|\r|\n/', $source) ?: [];
-        foreach (token_get_all($source) as $token) {
-            if (!is_array($token) || $token[0] !== T_COMMENT || !str_starts_with($token[1], '//')) {
-                continue;
-            }
-            $line = $lines[$token[2] - 1] ?? '';
-            $at = strpos($line, $token[1]);
-            if ($at === false || trim(substr($line, 0, $at)) !== '') {
-                continue;
-            }
-            if (preg_match('#\A//[ \t]*verify:accept-not-found[ \t]+([^\r\n]*)#', $token[1], $m) === 1) {
-                $why = trim($m[1]);
-
-                return mb_strlen($why) >= 20 ? $why : null;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Whether every changed file that chose the page was saved before the browser's first
-     * request: a template edited after the page was looked at would take credit for a look at
-     * its older bytes (review, dev#388). A file that cannot be read is no evidence.
+     * Whether a changed stylesheet is not loaded in one of the modes.
      *
      * @param list<string> $triggers
+     * @param array<mixed> $modes
      */
-    private function savedBefore(array $triggers, float $openedAt): bool
+    private function unloadedIn(array $triggers, array $modes): bool
     {
-        foreach ($triggers as $file) {
-            $path = is_file($file) ? $file : $this->projectRoot . '/' . ltrim($file, '/');
-            $saved = @filemtime($path);
-            if ($saved === false || !is_readable($path) || $saved >= (int) floor($openedAt)) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /**
-     * The findings left once a 404's own are taken out: "HTTP 404" and one console line for the
-     * document per mode. A second such line is a stylesheet or a script that is missing too.
-     *
-     * @param list<string> $found
-     * @return list<string>
-     */
-    private static function withoutOwnNotFound(array $found): array
-    {
-        $left = [];
-        $taken = [];
-        foreach ($found as $finding) {
-            foreach (self::MODES as $mode) {
-                if ($finding === "{$mode}: HTTP 404") {
-                    continue 2;
-                }
-                if ($finding === "{$mode}: console: Failed to load resource: the server responded with a status of 404 (Not Found)" && !isset($taken[$mode])) {
-                    $taken[$mode] = true;
-                    continue 2;
-                }
-            }
-            $left[] = $finding;
-        }
-
-        return $left;
-    }
-
-    /** @param array<mixed> $modes */
-    private static function stylesheetsIn(array $modes, string $mode): mixed
-    {
-        $view = $modes[$mode] ?? null;
-
-        return is_array($view) ? $view['stylesheets'] ?? null : null;
-    }
-
-    /** The runner's default, inside the app's own network: loopback. A configured public URL is not. */
-    private static function openedHere(mixed $origin): bool
-    {
-        $host = is_string($origin) ? parse_url($origin, PHP_URL_HOST) : null;
-
-        return in_array($host, ['localhost', '127.0.0.1', '[::1]'], true);
-    }
-
-    /**
-     * Positive evidence one server process loaded the file and gave every answer: its pid file
-     * strictly newer than the file and older than the browser's first request. The same second
-     * is no evidence: a file saved just after the start shares it, and a server started during
-     * the check never gave the answers before it (review, dev#388).
-     */
-    private function declaredBeforeServerStart(string $file, float $openedAt): bool
-    {
-        $declared = $file !== '' ? @filemtime($file) : false;
-        if ($declared === false) {
-            return false;
-        }
-        foreach (['var/run/semitexa.pid', 'var/swoole.pid'] as $pid) {
-            $started = @filemtime($this->projectRoot . '/' . $pid);
-            if ($started !== false) {
-                // Whole seconds: a pid file of second 100 may be a start at 100.8, after a request at 100.2.
-                return $declared < $started && $started < (int) floor($openedAt);
+        foreach (self::MODES as $mode) {
+            $view = $modes[$mode] ?? null;
+            if ($this->anyStylesheetUnloaded($triggers, is_array($view) ? $view['stylesheets'] ?? null : null)) {
+                return true;
             }
         }
 
         return false;
     }
 
+    /**
+     * The target of a page's verdict that is no coverage: a declared 404 may render another template
+     * than the changed one that chose the page, so it vouches for no changed file (review, dev#388).
+     */
+    private static function creditingNothing(VerificationTarget $target): VerificationTarget
+    {
+        return new VerificationTarget($target->type, $target->id, $target->reason, [], $target->commandName, $target->commandInput, $target->filePath, $target->testFilter);
+    }
+
+    /** Whether $file changed after the running server started (its pid file is written at start). */
     private function declaredSinceServerStart(string $file): bool
     {
         $declared = $file !== '' ? @filemtime($file) : false;
