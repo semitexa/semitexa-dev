@@ -36,7 +36,9 @@ final class PageHosts
                 continue;
             }
             if (self::ipv4Literal($domain)) {
-                $address ??= $domain;
+                // Of two addresses, the one the base URL is on: the spec opens no other
+                // (tk-page-check-ip-tenant-matching-base-host).
+                $address = $address === null || ($domain === self::baseHost() && $address !== $domain) ? $domain : $address;
                 continue;
             }
             if (self::usable($domain)) {
@@ -65,6 +67,34 @@ final class PageHosts
 
         return preg_match('/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\z/', $host) === 1
             && preg_match('/(?:\A|\.)(?:\d+|0x[0-9a-f]*)\z/', $host) !== 1;
+    }
+
+    /**
+     * The host of the URL the page check opens pages on, read as the spec reads it:
+     * PLAYWRIGHT_PUBLIC_URL, then PLAYWRIGHT_BASE_URL, then http://localhost:9502.
+     *
+     * One form only: http(s)://, a host of letters, digits, dots and hyphens, an optional port,
+     * then a path, query or fragment or nothing. A host this reads is the one new URL() reads, so
+     * an address here is compared as written, and only a canonical one matches a tenant. Any
+     * other form (an address spelled 127.1 or 0x7f.0.0.1, %-encoded, user information, a
+     * backslash) is read as no host: the first tenant by id is listed, as before this choice
+     * existed, rather than a second parser guessing what the browser makes of it (review, dev#397).
+     */
+    private static function baseHost(): string
+    {
+        // Absent only when unset or empty, as JavaScript's || reads it: '0' is a value there (review, dev#397).
+        $base = 'http://localhost:9502';
+        foreach (['PLAYWRIGHT_PUBLIC_URL', 'PLAYWRIGHT_BASE_URL'] as $name) {
+            $value = getenv($name);
+            if (is_string($value) && $value !== '') {
+                $base = $value;
+                break;
+            }
+        }
+        $base = trim($base);
+
+        // A port past 65535 is no URL to new URL() either (review, dev#397).
+        return preg_match('~\Ahttps?://([a-z0-9.-]+)(?::(\d{1,5}))?(?:[/?#][^\\\\]*)?\z~i', $base, $m) === 1 && (int) ($m[2] ?? 0) <= 65535 ? strtolower($m[1]) : '';
     }
 
     /** Four decimal parts of 0 to 255, none with a leading zero: 127.0.0.1, not 127.1 or 010.0.0.1. */

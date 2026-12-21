@@ -42,6 +42,17 @@ final class PageHostsTest extends TestCase
         'TENANT_AADDR_DOMAIN' => '10.0.0.5',
         'TENANT_ZNAME_MODULES' => 'Mixed',
         'TENANT_ZNAME_DOMAIN' => 'mixed.example.test',
+        'TENANT_IPA_MODULES' => 'TwoAddresses',
+        'TENANT_IPA_DOMAIN' => '10.0.0.7',
+        'TENANT_IPB_MODULES' => 'TwoAddresses',
+        'TENANT_IPB_DOMAIN' => '127.0.0.1',
+        // Review, dev#397: what a second parser made of 0x1000…0 and 127.0.0.09, so a regression is caught.
+        'TENANT_IPC_MODULES' => 'TwoAddresses',
+        'TENANT_IPC_DOMAIN' => '0.0.0.0',
+        'TENANT_IPD_MODULES' => 'TwoAddresses',
+        'TENANT_IPD_DOMAIN' => '127.0.0.9',
+        'PLAYWRIGHT_PUBLIC_URL' => '',
+        'PLAYWRIGHT_BASE_URL' => 'http://127.0.0.1:9502',
     ];
 
     /** @var array<string, string|false> what each variable held before the test */
@@ -84,6 +95,27 @@ final class PageHostsTest extends TestCase
         self::assertFalse(PageHosts::usable('256.0.0.1'));
         self::assertSame('mixed.example.test', PageHosts::forModule('Mixed'), 'a host name before an address, whatever the tenant order (review, dev#395)');
         self::assertSame('10.0.0.5', PageHosts::forModule('IpOnly'), 'an address when it is all there is');
+        // tk-page-check-ip-tenant-matching-base-host: the spec opens only the address the base URL is on.
+        self::assertSame('127.0.0.1', PageHosts::forModule('TwoAddresses'), 'of two addresses, the base URL\'s, though it comes second by id');
+        putenv('PLAYWRIGHT_BASE_URL=http://10.0.0.7:9502');
+        self::assertSame('10.0.0.7', PageHosts::forModule('TwoAddresses'));
+        putenv('PLAYWRIGHT_BASE_URL=http://localhost:9502');
+        self::assertSame('10.0.0.7', PageHosts::forModule('TwoAddresses'), 'neither is the base URL\'s: the first by id, left incomplete by the spec');
+        putenv('PLAYWRIGHT_PUBLIC_URL=http://127.0.0.1:8080');
+        self::assertSame('127.0.0.1', PageHosts::forModule('TwoAddresses'), 'the public URL wins over the base URL, as in the spec');
+        putenv('PLAYWRIGHT_PUBLIC_URL=0');
+        putenv('PLAYWRIGHT_BASE_URL=http://127.0.0.1:9502');
+        self::assertSame('10.0.0.7', PageHosts::forModule('TwoAddresses'), "a public URL of '0' is set, as the spec's || reads it: no URL, the first by id");
+        putenv('PLAYWRIGHT_PUBLIC_URL=');
+        // Review, dev#397: one URL form, read the same by PHP and by new URL(); any other is no host.
+        foreach ([' http://127.0.0.1:9502 ', 'https://127.0.0.1', 'http://127.0.0.1:65535', 'http://127.0.0.1:9502/path?x=1#top'] as $base) {
+            putenv('PLAYWRIGHT_BASE_URL=' . $base);
+            self::assertSame('127.0.0.1', PageHosts::forModule('TwoAddresses'), $base);
+        }
+        foreach (['http://127.1:9502', 'http://0x7f.0.0.1:9502', 'http://127.0.0.09:9502', 'http://0x10000000000000000:9502', 'http://%31%32%37.0.0.1:9502', 'http://10.0.0.9\\@127.0.0.1:9502', 'http://u@127.0.0.1:9502', 'http://127.0.0.1:99999', 'http://127.0.0.1:9502\\x'] as $base) {
+            putenv('PLAYWRIGHT_BASE_URL=' . $base);
+            self::assertSame('10.0.0.7', PageHosts::forModule('TwoAddresses'), $base . ' is not the one form: the first by id, as before');
+        }
         self::assertSame('tenant.123', PageHosts::forModule('Num'));
         self::assertFalse(PageHosts::usable('tenant.123'), 'tenant.123 reads as an address: no URL carries it as a host name');
         self::assertTrue(PageHosts::usable('docs.example.test'));
