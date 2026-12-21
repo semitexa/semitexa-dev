@@ -178,7 +178,7 @@ final class StructuralOutlierBudgetTest extends TestCase
         'semitexa-media/src/Domain/Model/MediaVariant.php' => [33, 261],
         'semitexa-weave/src/Application/Service/GraphStore.php' => [32, 685],
         'semitexa-webhooks/src/Domain/Model/InboundDelivery.php' => [32, 122],
-        'semitexa-platform-settings/src/Application/Service/SettingsStore.php' => [31, 473],
+        'semitexa-platform-settings/src/Application/Service/SettingsStore.php' => [26, 439],
         // 31/443 -> 32/471 on 2026-09-18, and this one DOES add a method, so it
         // is a decision rather than a recording.
         //
