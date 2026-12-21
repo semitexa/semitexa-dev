@@ -1,8 +1,8 @@
 {
     "artifact": "semitexa.dev.capability-index/v1",
-    "generated_at": "2026-12-15T22:16:24+00:00",
+    "generated_at": "2026-12-21T22:26:19+00:00",
     "source_version": "dev-master@f2123f4",
-    "count": 88,
+    "count": 89,
     "packages": [
         "semitexa/api",
         "semitexa/assistant",
@@ -56,7 +56,7 @@
     "not_packages": {
         "semitexa-companion": "browser extension"
     },
-    "content_hash": "4fab300bd8b3adc55506858bb16ceacf83c4904dfb39c8127805aa2633c1b2f3",
+    "content_hash": "6f6d9372ff15bcdf3e381bbe8dbc15b08db819cf2c05b3de4d6c67ffb7fccb3c",
     "capabilities": [
         {
             "id": "api.external",
@@ -651,6 +651,22 @@
             "declared_by": "Semitexa\\TicTacToe\\Capabilities",
             "declared_by_short": "Capabilities",
             "package": "semitexa/tictactoe"
+        },
+        {
+            "id": "os.users-extension",
+            "summary": "A module adds its own column to the OS Users grid, a section to the user card, or an action button there, without touching semitexa/os.",
+            "use_when": "A product keeps data about its users (a plan, a subscription, their projects) that its operators need to see and act on next to the account.",
+            "avoid_when": "The data is universal to every Semitexa install: it belongs in platform-user and the Users app itself.",
+            "replaces": [
+                "a second admin screen that lists the same users with the product's columns",
+                "a fork of the Users app"
+            ],
+            "usage": "#[AsService]\n#[AsUsersExtension(order: 10)]\nfinal class PlanOfUser implements UsersColumnInterface, UserCardSectionInterface, UserCardActionInterface\n{\n    public function column(): UiField { return Field::text('plan')->label('Plan'); }\n    public function values(array $userIds): array { /* one query: id => plan */ }\n    public function title(): string { return 'Billing'; }\n    public function render(PlatformUser $user, UserPrincipal $visitor): ?string { /* HTML, escaped, or null */ }\n    public function name(): string { return 'billing.refund'; }\n    public function label(): string { return 'Refund the last payment'; }\n    public function confirm(): ?string { return 'Refund it?'; }\n    public function offers(PlatformUser $user, UserPrincipal $visitor): bool { return $visitor->isOwner(); }\n    public function run(PlatformUser $user, UserPrincipal $visitor): UiFormSubmitActionResult { \u2026 }\n}",
+            "see_also": "os.app",
+            "kind": "mechanism",
+            "declared_by": "Semitexa\\Os\\Attribute\\AsUsersExtension",
+            "declared_by_short": "AsUsersExtension",
+            "package": "semitexa/os"
         },
         {
             "id": "platform-user.identity",
