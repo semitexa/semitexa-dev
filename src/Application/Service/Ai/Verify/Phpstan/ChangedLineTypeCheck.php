@@ -37,6 +37,7 @@ use Semitexa\Dev\Application\Service\Ai\Verify\ShellProcessRunner;
  * yet is still this change. Against HEAD it had no changed line: the run that
  * failed before the commit passed after it, on the same bytes, and the push
  * hook took that pass (2026-12-21). HEAD is the base of a branch with no upstream.
+ * With an upstream git cannot find any more, the whole file counts.
  * A file git does not track is new: all of it changed. So is one whose
  * changes git cannot tell (outside any repository, a failed diff), and a
  * renamed one (the diff cannot pair it): a gate that cannot narrow reports
@@ -231,7 +232,11 @@ final class ChangedLineTypeCheck
         if (str_starts_with((string) $this->baseRef, '-') || $this->processRunner->run([...$git, 'ls-files', '--error-unmatch', '--', basename($abs)], $dir)['exit'] !== 0) {
             return null;
         }
-        $diff = $this->processRunner->run([...$git, 'diff', '-U0', '--no-color', '--no-ext-diff', '--text', $this->baseRef ?? $this->pushedBase($git, $dir), '--', basename($abs)], $dir);
+        $base = $this->baseRef ?? $this->pushedBase($git, $dir);
+        if ($base === null) {
+            return null;
+        }
+        $diff = $this->processRunner->run([...$git, 'diff', '-U0', '--no-color', '--no-ext-diff', '--text', $base, '--', basename($abs)], $dir);
         if ($diff['exit'] !== 0) {
             return null;
         }
@@ -252,13 +257,22 @@ final class ChangedLineTypeCheck
 
     /**
      * The last commit this branch shares with its upstream: everything after it is not pushed yet.
+     * HEAD for a branch that has no upstream. Null when it has one git cannot compare with (its
+     * remote branch was deleted and pruned): what is not pushed is unknown then, not nothing.
      *
      * @param list<string> $git
      */
-    private function pushedBase(array $git, string $dir): string
+    private function pushedBase(array $git, string $dir): ?string
     {
         $base = $this->processRunner->run([...$git, 'merge-base', 'HEAD', '@{upstream}'], $dir);
+        if ($base['exit'] === 0 && preg_match('/^[0-9a-f]{40,64}$/', trim($base['output'])) === 1) {
+            return trim($base['output']);
+        }
+        $branch = $this->processRunner->run([...$git, 'symbolic-ref', '-q', '--short', 'HEAD'], $dir);
+        if ($branch['exit'] !== 0) {
+            return 'HEAD';
+        }
 
-        return $base['exit'] === 0 && preg_match('/^[0-9a-f]{40,64}$/', trim($base['output'])) === 1 ? trim($base['output']) : 'HEAD';
+        return $this->processRunner->run([...$git, 'config', '--get', 'branch.' . trim($branch['output']) . '.merge'], $dir)['exit'] === 0 ? null : 'HEAD';
     }
 }
