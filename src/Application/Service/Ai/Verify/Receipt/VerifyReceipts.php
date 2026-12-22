@@ -83,7 +83,7 @@ final class VerifyReceipts
             // message, of any check: it may quote a secret, and whoever is on the machine can read a receipt.
             'phpstan'      => self::phpstanSites((array) ($envelope['violations'] ?? [])),
             'processes'    => $processes,
-            'tree'         => $treeBefore ?? $now,
+            'tree'         => self::namable($treeBefore ?? $now),
             'changed_during_run' => $changedDuringRun,
         ];
         // A check passed over because the manifest opted out of it holds only for that manifest
@@ -120,6 +120,24 @@ final class VerifyReceipts
         }
 
         return $envelope + ['receipt' => ['id' => $id, 'path' => self::DIR . '/' . $id . '.json', 'digest' => $receipt['digest']]];
+    }
+
+    /**
+     * A name that is not UTF-8 is kept with its bytes replaced, which may be another file's name: its
+     * hash is left out, so the receipt covers neither.
+     *
+     * @param array<string, ?string> $tree
+     * @return array<string, ?string>
+     */
+    private static function namable(array $tree): array
+    {
+        foreach ($tree as $path => $hash) {
+            if (!mb_check_encoding((string) $path, 'UTF-8')) {
+                $tree[$path] = self::UNREADABLE;
+            }
+        }
+
+        return $tree;
     }
 
     /**

@@ -97,6 +97,18 @@ final class VerifyReceiptsTest extends TestCase
         self::assertCount(2, glob($this->root . '/' . VerifyReceipts::DIR . '/*') ?: [], 'no half-written file is left');
     }
 
+    /** Review, dev#400: the replaced name of a file that was checked is the name of one that was not. */
+    public function test_a_file_whose_name_is_not_utf8_covers_no_other(): void
+    {
+        foreach (["src/A\xFF.php", "src/A\u{FFFD}.php", 'src/B.php'] as $path) {
+            file_put_contents($this->root . '/' . $path, "<?php // same\n");
+        }
+        $receipts = new VerifyReceipts($this->root);
+        $receipts->attach(['changed_files' => [['path' => "src/A\xFF.php"], ['path' => 'src/B.php']]] + $this->envelope('pass'), []);
+
+        self::assertSame(["src/A\u{FFFD}.php"], $receipts->uncovered(["src/A\u{FFFD}.php", 'src/B.php']));
+    }
+
     public function test_an_empty_trace_is_no_trace(): void
     {
         $previous = getenv('SEMITEXA_AI_TRACE_ID');
