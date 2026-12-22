@@ -23,15 +23,12 @@ final class LintRunnerTest extends TestCase
     #[Test]
     public function a_memory_limit_too_low_for_the_lints_is_raised(): void
     {
-        $before = (string) ini_get('memory_limit');
-        // Below what the lints need, and above whatever this test process holds by now.
-        ini_set('memory_limit', '511M');
-        try {
-            new LintRunner(new Application());
-            $during = ini_get('memory_limit');
-        } finally {
-            ini_set('memory_limit', $before);
-        }
+        // In a process of its own: PHP refuses a limit below what a process already holds, and
+        // the whole suite holds more than the lints need by the time it comes here.
+        $autoload = (new \ReflectionClass(\Composer\Autoload\ClassLoader::class))->getFileName();
+        self::assertIsString($autoload);
+        $code = 'require $argv[1]; new ' . LintRunner::class . '(new ' . Application::class . '()); echo ini_get("memory_limit");';
+        $during = shell_exec(implode(' ', array_map(escapeshellarg(...), [PHP_BINARY, '-d', 'memory_limit=128M', '-r', $code, dirname($autoload, 2) . '/autoload.php'])));
 
         self::assertSame('512M', $during);
     }
