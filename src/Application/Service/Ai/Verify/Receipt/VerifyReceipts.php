@@ -61,9 +61,10 @@ final class VerifyReceipts
                 $changedDuringRun[] = (string) $path;
             }
         }
+        $id = 'rcpt-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(3));
         $receipt = [
             'artifact'     => 'semitexa-dev.verify-receipt/v1',
-            'id'           => 'rcpt-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(3)),
+            'id'           => $id,
             'generated_at' => $envelope['generated_at'] ?? gmdate(DATE_ATOM),
             'argv'         => array_values(array_map(static fn (mixed $arg): string => is_scalar($arg) ? (string) $arg : '', (array) ($_SERVER['argv'] ?? []))),
             'cwd'          => (string) getcwd(),
@@ -78,8 +79,11 @@ final class VerifyReceipts
                 'exit_code'     => $r['exit_code'] ?? null,
                 'signal_sha256' => hash('sha256', is_string($r['signal'] ?? null) ? $r['signal'] : ''),
             ] : [], array_values((array) ($envelope['results'] ?? []))),
+            // Where phpstan found what: with the signal's hash alone, a type error read as a flake. Never a
+            // message, of any check: it may quote a secret, and whoever is on the machine can read a receipt.
+            'phpstan'      => self::phpstanSites((array) ($envelope['violations'] ?? [])),
             'processes'    => $processes,
-            'tree'         => $treeBefore ?? $now,
+            'tree'         => self::namable($treeBefore ?? $now),
             'changed_during_run' => $changedDuringRun,
         ];
         // A check passed over because the manifest opted out of it holds only for that manifest
@@ -89,14 +93,24 @@ final class VerifyReceipts
         if (($waived = self::waivedOn((array) ($envelope['results'] ?? []))) !== null) {
             $receipt['waived_on'] = $waived;
         }
-        $receipt['digest'] = self::digest($receipt);
 
         try {
+            // Bytes JSON cannot carry (a branch name in argv that is not UTF-8) are replaced, not a reason
+            // to leave the run out: a failed one that went unrecorded left an older pass its files' last word.
+            /** @var array<string, mixed> $receipt */
+            $receipt = json_decode(json_encode($receipt, JSON_INVALID_UTF8_SUBSTITUTE | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+            $receipt['digest'] = self::digest($receipt);
             $dir = $this->projectRoot . '/' . self::DIR;
             if (!is_dir($dir)) {
                 @mkdir($dir, 0775, true);
             }
-            if (@file_put_contents($dir . '/' . $receipt['id'] . '.json', json_encode($receipt, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n") === false) {
+            $json = json_encode($receipt, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            // Under another name until it is whole: half a file under a receipt's name made the push hook
+            // refuse every commit until it was gone.
+            $file = $dir . '/' . $id . '.json';
+            if (@file_put_contents($file . '.part', $json . "\n") === false || !@rename($file . '.part', $file)) {
+                @unlink($file . '.part');
+
                 return $envelope;
             }
             $this->prune($dir);
@@ -105,7 +119,46 @@ final class VerifyReceipts
             return $envelope;
         }
 
-        return $envelope + ['receipt' => ['id' => $receipt['id'], 'path' => self::DIR . '/' . $receipt['id'] . '.json', 'digest' => $receipt['digest']]];
+        return $envelope + ['receipt' => ['id' => $id, 'path' => self::DIR . '/' . $id . '.json', 'digest' => $receipt['digest']]];
+    }
+
+    /**
+     * A name that is not UTF-8 is kept with its bytes replaced, which may be another file's name: its
+     * hash is left out, and that file's too when the run checked both, so the receipt covers neither.
+     *
+     * @param array<string, ?string> $tree
+     * @return array<string, ?string>
+     */
+    private static function namable(array $tree): array
+    {
+        foreach ($tree as $path => $hash) {
+            if (!mb_check_encoding((string) $path, 'UTF-8')) {
+                $tree[$path] = self::UNREADABLE;
+                $written = json_decode((string) json_encode((string) $path, JSON_INVALID_UTF8_SUBSTITUTE), true);
+                if (is_string($written) && array_key_exists($written, $tree)) {
+                    $tree[$written] = self::UNREADABLE;
+                }
+            }
+        }
+
+        return $tree;
+    }
+
+    /**
+     * @param array<array-key, mixed> $violations
+     * @return list<string> `path:line rule`, the first twenty
+     */
+    private static function phpstanSites(array $violations): array
+    {
+        $sites = [];
+        foreach ($violations as $v) {
+            if (is_array($v) && is_string($v['check'] ?? null) && str_starts_with($v['check'], 'phpstan_') && is_string($v['path'] ?? null)) {
+                $rule = is_string($v['identifier'] ?? null) ? $v['identifier'] : '';
+                $sites[] = mb_scrub($v['path'] . ':' . (is_int($v['line'] ?? null) ? $v['line'] : 0) . ' ' . $rule, 'UTF-8');
+            }
+        }
+
+        return array_slice($sites, 0, 20);
     }
 
     /**
@@ -271,6 +324,17 @@ final class VerifyReceipts
     public function fingerprintOf(array $paths): array
     {
         return $this->fingerprint($paths);
+    }
+
+    /**
+     * Whether these files are what the receipt's tree says they were. One that could not be read, or
+     * whose name could not be written, never is: two such are not the same content.
+     *
+     * @param array<string, ?string> $tree
+     */
+    public function unchanged(array $tree): bool
+    {
+        return !in_array(self::UNREADABLE, $tree, true) && $this->fingerprint(array_map('strval', array_keys($tree))) == $tree;
     }
 
     /**

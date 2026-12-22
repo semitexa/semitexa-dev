@@ -32,8 +32,12 @@ use Semitexa\Dev\Application\Service\Ai\Verify\ShellProcessRunner;
  * stay unseen.
  *
  * Changed lines come from `git diff -U0 <base>` in the file's own repository:
- * HEAD, or the ref ai:verify --git-ref measures the change against (against
- * HEAD a committed change has no changed line, and its errors went unseen).
+ * the ref ai:verify --git-ref measures the change against, or else the last
+ * commit the branch shares with its upstream, so a commit that is not pushed
+ * yet is still this change. Against HEAD it had no changed line: the run that
+ * failed before the commit passed after it, on the same bytes, and the push
+ * hook took that pass (2026-12-21). HEAD is the base of a branch with no upstream.
+ * With an upstream git cannot find any more, the whole file counts.
  * A file git does not track is new: all of it changed. So is one whose
  * changes git cannot tell (outside any repository, a failed diff), and a
  * renamed one (the diff cannot pair it): a gate that cannot narrow reports
@@ -52,7 +56,8 @@ final class ChangedLineTypeCheck
         private readonly string $projectRoot,
         private readonly ProcessRunner $processRunner = new ShellProcessRunner(),
         private readonly ?PhpstanRunner $phpstan = null,
-        private readonly string $baseRef = 'HEAD',
+        /** What the change is measured against; null: what is not pushed yet. */
+        private readonly ?string $baseRef = null,
     ) {}
 
     /** @param list<string> $relativePaths */
@@ -211,7 +216,7 @@ final class ChangedLineTypeCheck
     }
 
     /**
-     * @return array<int, true>|null the changed line numbers; null = the whole file
+     * @return array<int, true>|null the changed line numbers; null = the whole file, a new one
      */
     private function changedLines(string $relativePath): ?array
     {
@@ -224,25 +229,59 @@ final class ChangedLineTypeCheck
 
         // Not a repository, or a file git does not track: every line is new.
         // A ref that reads as an option is no base either (GitRefChanges refuses it too).
-        if (str_starts_with($this->baseRef, '-') || $this->processRunner->run([...$git, 'ls-files', '--error-unmatch', '--', basename($abs)], $dir)['exit'] !== 0) {
+        if (str_starts_with((string) $this->baseRef, '-') || $this->processRunner->run([...$git, 'ls-files', '--error-unmatch', '--', basename($abs)], $dir)['exit'] !== 0) {
             return null;
         }
-        $diff = $this->processRunner->run([...$git, 'diff', '-U0', '--no-color', '--no-ext-diff', '--text', $this->baseRef, '--', basename($abs)], $dir);
-        if ($diff['exit'] !== 0) {
-            return null;
-        }
+        $base = $this->baseRef ?? $this->pushedBase($git, $dir);
+        if ($base === null) {
+            // Every line, not null: this file is not new, so its callers are held to what it declares.
+            // Line 0 is what PHPStan says of the file as a whole.
+            $source = @file($abs, FILE_IGNORE_NEW_LINES);
 
+            return $source === false ? null : array_fill(0, count($source) + 1, true);
+        }
         $lines = [];
-        preg_match_all('/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/m', $diff['output'], $hunks, PREG_SET_ORDER);
-        foreach ($hunks as $hunk) {
-            $start = (int) $hunk[1];
-            // No count is one line; +N,0 is a deletion, no line of this file.
-            $count = isset($hunk[2]) ? (int) $hunk[2] : 1;
-            for ($line = $start; $line < $start + $count; $line++) {
-                $lines[$line] = true;
+        // HEAD too: an edit that brings back what upstream still has, after a commit fixed it, is an edit.
+        foreach ($this->baseRef === null ? array_unique([$base, 'HEAD']) : [$base] as $from) {
+            $diff = $this->processRunner->run([...$git, 'diff', '-U0', '--no-color', '--no-ext-diff', '--text', $from, '--', basename($abs)], $dir);
+            if ($diff['exit'] !== 0) {
+                return null;
+            }
+            preg_match_all('/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/m', $diff['output'], $hunks, PREG_SET_ORDER);
+            foreach ($hunks as $hunk) {
+                $start = (int) $hunk[1];
+                // No count is one line; +N,0 is a deletion, no line of this file.
+                $count = isset($hunk[2]) ? (int) $hunk[2] : 1;
+                for ($line = $start; $line < $start + $count; $line++) {
+                    $lines[$line] = true;
+                }
             }
         }
 
         return $lines;
+    }
+
+    /**
+     * The last commit this branch shares with its upstream: everything after it is not pushed yet.
+     * HEAD for a branch that has no upstream. Null when it has one git cannot compare with (its
+     * remote branch was deleted and pruned): what is not pushed is unknown then, not nothing.
+     *
+     * @param list<string> $git
+     */
+    private function pushedBase(array $git, string $dir): ?string
+    {
+        $base = $this->processRunner->run([...$git, 'merge-base', 'HEAD', '@{upstream}'], $dir);
+        if ($base['exit'] === 0 && preg_match('/^[0-9a-f]{40,64}$/', trim($base['output'])) === 1) {
+            return trim($base['output']);
+        }
+        $branch = $this->processRunner->run([...$git, 'symbolic-ref', '-q', 'HEAD'], $dir);
+        if ($branch['exit'] !== 0) {
+            return 'HEAD';
+        }
+
+        // Not --short: with a tag of the same name it says heads/<branch>.
+        $name = preg_replace('~^refs/heads/~', '', trim($branch['output']));
+
+        return $this->processRunner->run([...$git, 'config', '--get', "branch.{$name}.merge"], $dir)['exit'] === 0 ? null : 'HEAD';
     }
 }

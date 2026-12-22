@@ -61,6 +61,81 @@ final class VerifyReceiptsTest extends TestCase
         self::assertSame('tk-held', $found);
     }
 
+    /** With its hash alone, a type error read as a flake (2026-12-21). A message may quote a secret: none is kept. */
+    public function test_it_names_where_phpstan_failed_and_keeps_no_message(): void
+    {
+        $envelope = [
+            'results' => [
+                ['id' => 'phpstan_di:1-files', 'type' => 'phpstan_di', 'status' => 'fail', 'exit_code' => 1, 'signal' => "phpstan_types: 'secret-token' given"],
+                ['id' => 'phpunit:LoginTest', 'type' => 'phpunit', 'status' => 'fail', 'exit_code' => 1, 'signal' => "expected 'secret-token'"],
+            ],
+            'violations' => [
+                ['check' => 'phpstan_types', 'path' => 'src/A.php', 'line' => 3, 'identifier' => 'argument.type', 'message' => "'secret-token' given"],
+                ['check' => 'phpunit', 'path' => 'tests/LoginTest.php', 'line' => 9, 'identifier' => 'phpunit', 'message' => "expected 'secret-token'"],
+            ],
+        ] + $this->envelope('fail');
+
+        $json = (string) file_get_contents($this->root . '/' . (new VerifyReceipts($this->root))->attach($envelope, [])['receipt']['path']);
+
+        self::assertSame(['src/A.php:3 argument.type'], json_decode($json, true)['phpstan']);
+        self::assertStringNotContainsString('secret-token', $json);
+    }
+
+    /** Review, dev#400: a failed run whose argv is not UTF-8 went unrecorded, and an older pass kept its word. */
+    public function test_a_run_with_bytes_json_cannot_carry_is_still_recorded(): void
+    {
+        $receipts = new VerifyReceipts($this->root);
+        $receipts->attach($this->envelope('pass'), []);
+        $path = $this->envelope('pass')['changed_files'][0]['path'];
+        self::assertSame([], $receipts->uncovered([$path]), 'the pass covers it');
+
+        $envelope = $receipts->attach($this->envelope('fail'), [['argv' => ["branch.caf\xE9.merge"]]]);
+
+        $receipt = json_decode((string) file_get_contents($this->root . '/' . $envelope['receipt']['path']), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(["branch.caf\u{FFFD}.merge"], $receipt['processes'][0]['argv']);
+        self::assertSame([$path], $receipts->uncovered([$path]), 'the failure is the last word');
+        self::assertCount(2, glob($this->root . '/' . VerifyReceipts::DIR . '/*') ?: [], 'no half-written file is left');
+    }
+
+    /** Review, dev#400: the replaced name of a file that was checked is the name of one that was not. */
+    public function test_a_file_whose_name_is_not_utf8_covers_no_other(): void
+    {
+        foreach (["src/A\xFF.php", "src/A\u{FFFD}.php", 'src/B.php'] as $path) {
+            file_put_contents($this->root . '/' . $path, "<?php // same\n");
+        }
+        $receipts = new VerifyReceipts($this->root);
+        $receipts->attach(['changed_files' => [['path' => "src/A\xFF.php"], ['path' => 'src/B.php']]] + $this->envelope('pass'), []);
+
+        self::assertSame(["src/A\u{FFFD}.php"], $receipts->uncovered(["src/A\u{FFFD}.php", 'src/B.php']));
+    }
+
+    /** Review, dev#400: both names were checked, one key was written, and it kept the hash of one. */
+    public function test_two_files_written_under_one_name_are_both_uncovered(): void
+    {
+        foreach (["src/A\x80.php", "src/A\u{FFFD}.php", 'src/B.php'] as $path) {
+            file_put_contents($this->root . '/' . $path, "<?php // same\n");
+        }
+        $receipts = new VerifyReceipts($this->root);
+        $receipts->attach(['changed_files' => [['path' => "src/A\x80.php"], ['path' => "src/A\u{FFFD}.php"], ['path' => 'src/B.php']]] + $this->envelope('pass'), []);
+
+        self::assertSame(["src/A\u{FFFD}.php"], $receipts->uncovered(["src/A\u{FFFD}.php", 'src/B.php']));
+    }
+
+    /** Review, dev#400: receipts are other runs' evidence, and a run that cannot be recorded removes none. */
+    // verify:accept-test-change replaces test_a_failed_run_that_cannot_be_recorded_takes_the_older_pass_away: removing receipts lost failures and other tasks' proof
+    public function test_a_run_that_cannot_be_recorded_leaves_the_other_receipts(): void
+    {
+        file_put_contents($this->root . '/src/A.php', "<?php\n");
+        $receipts = new VerifyReceipts($this->root);
+        $kept = $receipts->attach(['changed_files' => [['path' => 'src/A.php']]] + $this->envelope('fail'), [])['receipt'];
+        self::assertIsArray($kept);
+
+        $fail = ['changed_files' => [['path' => 'src/A.php']], 'generated_at' => NAN] + $this->envelope('fail');
+        self::assertSame(array_keys($fail), array_keys($receipts->attach($fail, [])), 'no receipt was written');
+        self::assertSame([$this->root . '/' . $kept['path']], glob($this->root . '/' . VerifyReceipts::DIR . '/*'));
+        self::assertSame(['src/A.php'], $receipts->uncovered(['src/A.php']));
+    }
+
     public function test_an_empty_trace_is_no_trace(): void
     {
         $previous = getenv('SEMITEXA_AI_TRACE_ID');

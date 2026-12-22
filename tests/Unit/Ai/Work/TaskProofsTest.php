@@ -228,6 +228,15 @@ final class TaskProofsTest extends TestCase
         self::assertNull($this->find());
     }
 
+    /** Review, dev#400: a file whose name could not be written, and one that cannot be read now, were "the same". */
+    public function test_a_file_nobody_could_read_is_never_unchanged(): void
+    {
+        $this->run_('pass', [self::PHPUNIT], ['Other.php' => 'x'], extra: ['tree' => ['Code.php' => 'unreadable']]);
+        mkdir($this->root . '/Code.php'); // what cannot be read has that same mark
+
+        self::assertNull($this->find());
+    }
+
     public function test_an_unreadable_receipt_is_passed_over(): void
     {
         $id = $this->run_('pass', [self::PHPUNIT]);

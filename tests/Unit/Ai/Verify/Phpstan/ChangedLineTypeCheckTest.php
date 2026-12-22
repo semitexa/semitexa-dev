@@ -111,6 +111,69 @@ final class ChangedLineTypeCheckTest extends TestCase
         self::assertSame(PhpstanRunResult::STATUS_PASS, $againstHead->status, 'the working tree is clean against HEAD');
     }
 
+    /**
+     * A real repository: the run that failed before the commit passed after it, on the same bytes,
+     * and the push hook took that pass (2026-12-21). Pushed, the lines are no longer this change.
+     */
+    #[Test]
+    public function a_commit_that_is_not_pushed_is_still_this_change(): void
+    {
+        $dir = sys_get_temp_dir() . '/changed-line-pushed-' . bin2hex(random_bytes(5));
+        $git = static function (string $arguments) use ($dir): void {
+            exec('git -c user.name=t -c user.email=t@example.test -c init.defaultBranch=main -C ' . escapeshellarg($dir . '/work') . ' ' . $arguments . ' 2>&1', $output, $exit);
+            self::assertSame(0, $exit, $arguments . ': ' . implode("\n", $output));
+        };
+        mkdir($dir . '/work', 0777, true);
+        try {
+            $git('init');
+            $git('init --bare ' . escapeshellarg($dir . '/origin.git'));
+            $git('remote add origin ' . escapeshellarg($dir . '/origin.git'));
+            file_put_contents($dir . '/work/A.php', "<?php\n\n");
+            $git('add A.php');
+            $git('commit -m first');
+            $noUpstream = $this->changedIn($dir . '/work');
+            $git('push -u origin HEAD');
+
+            file_put_contents($dir . '/work/A.php', "<?php\n\nstrlen(1);\n");
+            $edited = $this->changedIn($dir . '/work');
+            $git('commit -am second');
+            $committed = $this->changedIn($dir . '/work');
+            $git('push');
+            $pushed = $this->changedIn($dir . '/work');
+            // A commit fixes the line, an edit brings the error back: the line reads as upstream has it.
+            file_put_contents($dir . '/work/A.php', "<?php\n\nstrlen('a');\n");
+            $git('commit -am fixed');
+            file_put_contents($dir . '/work/A.php', "<?php\n\nstrlen(1);\n");
+            $restored = $this->changedIn($dir . '/work');
+            // The remote branch was deleted and pruned: the branch still names an upstream git cannot find.
+            // A tag named as the branch is must not hide that.
+            $git('tag main');
+            $git('for-each-ref --format="delete %(refname)" refs/remotes | git -C ' . escapeshellarg($dir . '/work') . ' update-ref --stdin');
+            file_put_contents($dir . '/work/A.php', "<?php\nclass A {\n    public function send(): void {}\n}\n");
+            $lostCheck = new ChangedLineTypeCheck($dir . '/work');
+            $lost = (new \ReflectionMethod($lostCheck, 'changedLines'))->invoke($lostCheck, 'A.php');
+            $named = (new \ReflectionMethod($lostCheck, 'declaredOn'))->invoke($lostCheck, 'A.php', $lost);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($dir));
+        }
+
+        self::assertSame(
+            ['no upstream' => [], 'edited' => [3], 'committed' => [3], 'pushed' => [], 'restored' => [3]],
+            ['no upstream' => $noUpstream, 'edited' => $edited, 'committed' => $committed, 'pushed' => $pushed, 'restored' => $restored],
+        );
+        self::assertSame(array_fill(0, 5, true), $lost, 'what is not pushed is unknown, so the whole file counts');
+        self::assertSame(['::send()'], $named, 'and a caller in another repository is held to what it declares');
+    }
+
+    /** @return list<int> the lines of A.php that count as changed */
+    private function changedIn(string $root): array
+    {
+        $lines = (new \ReflectionMethod(ChangedLineTypeCheck::class, 'changedLines'))->invoke(new ChangedLineTypeCheck($root), 'A.php');
+        self::assertIsArray($lines, 'null: the whole file');
+
+        return array_map('intval', array_keys($lines));
+    }
+
     #[Test]
     public function what_level_0_already_reported_is_not_reported_twice(): void
     {
