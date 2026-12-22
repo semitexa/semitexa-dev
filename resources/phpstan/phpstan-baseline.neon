@@ -1616,18 +1616,6 @@ parameters:
 			path: packages/semitexa-ssr/src/Domain/Model/DeferredSlotDefinition.php
 
 		-
-			message: '#^Constructor injection is not the DI channel on container\-managed Semitexa\\Tenancy\\Application\\Console\\Command\\TenantListCommand\. Declare dependencies as protected properties with \#\[InjectAsReadonly\], \#\[InjectAsMutable\], or \#\[InjectAsFactory\] \(and \#\[Config\] for scalar configuration\) instead of constructor parameters\. Constructors themselves are not banned — an EMPTY parameterless __construct is still allowed here \(the container never calls it, so a body would not run\); initialization belongs in Semitexa\\Core\\Contract\\InitializesAfterInjectionInterface\:\:initialize\(\)\. Constructors are unrestricted on non\-container\-managed types \(DTOs, payloads, resources, value objects\)\.$#'
-			identifier: semitexa.injectionViaConstructor
-			count: 1
-			path: packages/semitexa-tenancy/src/Application/Console/Command/TenantListCommand.php
-
-		-
-			message: '#^Constructor injection is not the DI channel on container\-managed Semitexa\\Tenancy\\Application\\Console\\Command\\TenantRunCommand\. Declare dependencies as protected properties with \#\[InjectAsReadonly\], \#\[InjectAsMutable\], or \#\[InjectAsFactory\] \(and \#\[Config\] for scalar configuration\) instead of constructor parameters\. Constructors themselves are not banned — an EMPTY parameterless __construct is still allowed here \(the container never calls it, so a body would not run\); initialization belongs in Semitexa\\Core\\Contract\\InitializesAfterInjectionInterface\:\:initialize\(\)\. Constructors are unrestricted on non\-container\-managed types \(DTOs, payloads, resources, value objects\)\.$#'
-			identifier: semitexa.injectionViaConstructor
-			count: 1
-			path: packages/semitexa-tenancy/src/Application/Console/Command/TenantRunCommand.php
-
-		-
 			message: '#^Parameter \#1 \$id of method Semitexa\\Tenancy\\Domain\\Contract\\TenantRepositoryInterface\:\:findActive\(\) expects string, mixed given\.$#'
 			identifier: argument.type
 			count: 1
@@ -1690,12 +1678,6 @@ parameters:
 		-
 			message: '#^Parameter \$name of class Semitexa\\Tenancy\\Domain\\Model\\Tenant constructor expects string, mixed given\.$#'
 			identifier: argument.type
-			count: 1
-			path: packages/semitexa-tenancy/src/Application/Service/ConfigTenantRepository.php
-
-		-
-			message: '#^Property Semitexa\\Tenancy\\Application\\Service\\ConfigTenantRepository\:\:\$tenants \(array\<string, Semitexa\\Tenancy\\Domain\\Model\\Tenant\>\) does not accept array\<Semitexa\\Tenancy\\Domain\\Model\\Tenant\>\.$#'
-			identifier: assign.propertyType
 			count: 1
 			path: packages/semitexa-tenancy/src/Application/Service/ConfigTenantRepository.php
 
