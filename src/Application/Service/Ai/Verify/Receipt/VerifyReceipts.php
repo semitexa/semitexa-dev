@@ -61,9 +61,10 @@ final class VerifyReceipts
                 $changedDuringRun[] = (string) $path;
             }
         }
+        $id = 'rcpt-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(3));
         $receipt = [
             'artifact'     => 'semitexa-dev.verify-receipt/v1',
-            'id'           => 'rcpt-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(3)),
+            'id'           => $id,
             'generated_at' => $envelope['generated_at'] ?? gmdate(DATE_ATOM),
             'argv'         => array_values(array_map(static fn (mixed $arg): string => is_scalar($arg) ? (string) $arg : '', (array) ($_SERVER['argv'] ?? []))),
             'cwd'          => (string) getcwd(),
@@ -92,17 +93,24 @@ final class VerifyReceipts
         if (($waived = self::waivedOn((array) ($envelope['results'] ?? []))) !== null) {
             $receipt['waived_on'] = $waived;
         }
-        $receipt['digest'] = self::digest($receipt);
 
         try {
+            // Bytes JSON cannot carry (a branch name in argv that is not UTF-8) are replaced, not a reason
+            // to leave the run out: a failed one that went unrecorded left an older pass its files' last word.
+            /** @var array<string, mixed> $receipt */
+            $receipt = json_decode(json_encode($receipt, JSON_INVALID_UTF8_SUBSTITUTE | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+            $receipt['digest'] = self::digest($receipt);
             $dir = $this->projectRoot . '/' . self::DIR;
             if (!is_dir($dir)) {
                 @mkdir($dir, 0775, true);
             }
-            // Throws on bytes JSON cannot carry (a branch name that is not UTF-8): an empty file under a
-            // receipt's name made the push hook refuse every commit until it was gone.
             $json = json_encode($receipt, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-            if (@file_put_contents($dir . '/' . $receipt['id'] . '.json', $json . "\n") === false) {
+            // Under another name until it is whole: half a file under a receipt's name made the push hook
+            // refuse every commit until it was gone.
+            $file = $dir . '/' . $id . '.json';
+            if (@file_put_contents($file . '.part', $json . "\n") === false || !@rename($file . '.part', $file)) {
+                @unlink($file . '.part');
+
                 return $envelope;
             }
             $this->prune($dir);
@@ -111,7 +119,7 @@ final class VerifyReceipts
             return $envelope;
         }
 
-        return $envelope + ['receipt' => ['id' => $receipt['id'], 'path' => self::DIR . '/' . $receipt['id'] . '.json', 'digest' => $receipt['digest']]];
+        return $envelope + ['receipt' => ['id' => $id, 'path' => self::DIR . '/' . $id . '.json', 'digest' => $receipt['digest']]];
     }
 
     /**

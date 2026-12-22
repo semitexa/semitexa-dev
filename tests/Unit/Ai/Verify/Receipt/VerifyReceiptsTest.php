@@ -81,14 +81,20 @@ final class VerifyReceiptsTest extends TestCase
         self::assertStringNotContainsString('secret-token', $json);
     }
 
-    /** An empty file under a receipt's name stopped every push: what cannot be encoded is not written, nor named. */
-    public function test_a_receipt_that_cannot_be_encoded_is_not_written(): void
+    /** Review, dev#400: a failed run whose argv is not UTF-8 went unrecorded, and an older pass kept its word. */
+    public function test_a_run_with_bytes_json_cannot_carry_is_still_recorded(): void
     {
-        $envelope = (new VerifyReceipts($this->root))->attach($this->envelope('pass'), [['argv' => ["branch.caf\xE9.merge"]]]);
+        $receipts = new VerifyReceipts($this->root);
+        $receipts->attach($this->envelope('pass'), []);
+        $path = $this->envelope('pass')['changed_files'][0]['path'];
+        self::assertSame([], $receipts->uncovered([$path]), 'the pass covers it');
 
-        self::assertArrayNotHasKey('receipt', $envelope);
-        self::assertSame('pass', $envelope['verdict']);
-        self::assertSame([], glob($this->root . '/' . VerifyReceipts::DIR . '/*') ?: []);
+        $envelope = $receipts->attach($this->envelope('fail'), [['argv' => ["branch.caf\xE9.merge"]]]);
+
+        $receipt = json_decode((string) file_get_contents($this->root . '/' . $envelope['receipt']['path']), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(["branch.caf\u{FFFD}.merge"], $receipt['processes'][0]['argv']);
+        self::assertSame([$path], $receipts->uncovered([$path]), 'the failure is the last word');
+        self::assertCount(2, glob($this->root . '/' . VerifyReceipts::DIR . '/*') ?: [], 'no half-written file is left');
     }
 
     public function test_an_empty_trace_is_no_trace(): void
