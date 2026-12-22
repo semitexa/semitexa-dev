@@ -77,9 +77,9 @@ final class VerifyReceipts
                 'status'        => $r['status'] ?? null,
                 'exit_code'     => $r['exit_code'] ?? null,
                 'signal_sha256' => hash('sha256', is_string($r['signal'] ?? null) ? $r['signal'] : ''),
-                // What a static check that did not pass said: with its hash alone, a type error read as a
-                // flake. Not a test's: its message may hold what the code read at run time, a secret too.
-                ...(($r['status'] ?? null) !== 'pass' && in_array($r['type'] ?? null, ['phpstan_di', 'lint'], true) && is_string($r['signal'] ?? null) ? ['signal' => mb_scrub($r['signal'], 'UTF-8')] : []),
+                // The violation phpstan found (count, rule, file): with its hash alone, a type error read as a
+                // flake. Nothing else's: a test's message, or an analyser's that broke, may hold a secret.
+                ...(($r['status'] ?? null) === 'fail' && ($r['type'] ?? null) === 'phpstan_di' && is_string($r['signal'] ?? null) ? ['signal' => mb_scrub($r['signal'], 'UTF-8')] : []),
             ] : [], array_values((array) ($envelope['results'] ?? []))),
             'processes'    => $processes,
             'tree'         => $treeBefore ?? $now,

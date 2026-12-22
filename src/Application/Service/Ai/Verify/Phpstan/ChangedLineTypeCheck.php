@@ -236,19 +236,21 @@ final class ChangedLineTypeCheck
         if ($base === null) {
             return null;
         }
-        $diff = $this->processRunner->run([...$git, 'diff', '-U0', '--no-color', '--no-ext-diff', '--text', $base, '--', basename($abs)], $dir);
-        if ($diff['exit'] !== 0) {
-            return null;
-        }
-
         $lines = [];
-        preg_match_all('/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/m', $diff['output'], $hunks, PREG_SET_ORDER);
-        foreach ($hunks as $hunk) {
-            $start = (int) $hunk[1];
-            // No count is one line; +N,0 is a deletion, no line of this file.
-            $count = isset($hunk[2]) ? (int) $hunk[2] : 1;
-            for ($line = $start; $line < $start + $count; $line++) {
-                $lines[$line] = true;
+        // HEAD too: an edit that brings back what upstream still has, after a commit fixed it, is an edit.
+        foreach ($this->baseRef === null ? array_unique([$base, 'HEAD']) : [$base] as $from) {
+            $diff = $this->processRunner->run([...$git, 'diff', '-U0', '--no-color', '--no-ext-diff', '--text', $from, '--', basename($abs)], $dir);
+            if ($diff['exit'] !== 0) {
+                return null;
+            }
+            preg_match_all('/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/m', $diff['output'], $hunks, PREG_SET_ORDER);
+            foreach ($hunks as $hunk) {
+                $start = (int) $hunk[1];
+                // No count is one line; +N,0 is a deletion, no line of this file.
+                $count = isset($hunk[2]) ? (int) $hunk[2] : 1;
+                for ($line = $start; $line < $start + $count; $line++) {
+                    $lines[$line] = true;
+                }
             }
         }
 
@@ -268,11 +270,14 @@ final class ChangedLineTypeCheck
         if ($base['exit'] === 0 && preg_match('/^[0-9a-f]{40,64}$/', trim($base['output'])) === 1) {
             return trim($base['output']);
         }
-        $branch = $this->processRunner->run([...$git, 'symbolic-ref', '-q', '--short', 'HEAD'], $dir);
+        $branch = $this->processRunner->run([...$git, 'symbolic-ref', '-q', 'HEAD'], $dir);
         if ($branch['exit'] !== 0) {
             return 'HEAD';
         }
 
-        return $this->processRunner->run([...$git, 'config', '--get', 'branch.' . trim($branch['output']) . '.merge'], $dir)['exit'] === 0 ? null : 'HEAD';
+        // Not --short: with a tag of the same name it says heads/<branch>.
+        $name = preg_replace('~^refs/heads/~', '', trim($branch['output']));
+
+        return $this->processRunner->run([...$git, 'config', '--get', "branch.{$name}.merge"], $dir)['exit'] === 0 ? null : 'HEAD';
     }
 }

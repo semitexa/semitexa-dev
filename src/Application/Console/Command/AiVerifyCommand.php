@@ -155,19 +155,19 @@ final class AiVerifyCommand extends BaseCommand
                         static fn(string $line): mixed => json_decode($line, true, 512, JSON_THROW_ON_ERROR),
                         array_values(array_filter(explode("\n", trim($traceOutput->fetch())))),
                     );
-                    $output->writeln(json_encode($envelope, JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+                    $output->writeln((string) json_encode($envelope, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
 
                     return self::SUCCESS;
                 }
 
                 // The same two records a run WITH changes emits, so a consumer
                 // reads the scan out of one place regardless of the answer.
-                $output->writeln(json_encode(['kind' => 'dirty_scan'] + $scan, JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+                $output->writeln((string) json_encode(['kind' => 'dirty_scan'] + $scan, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
                 $output->writeln((string) json_encode(
                     ['kind' => 'restart'] + $report->restartAdvice([]),
-                    JSON_UNESCAPED_SLASHES,
+                    JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
                 ), OutputInterface::OUTPUT_RAW);
-                $output->writeln(json_encode([
+                $output->writeln((string) json_encode([
                     'kind' => 'verdict',
                     'verdict' => 'nothing_to_verify',
                     // FALSE, and deliberately so. Nothing ran, and `completed`
@@ -179,7 +179,7 @@ final class AiVerifyCommand extends BaseCommand
                     'completed' => $report->completed([]),
                     'counts' => $report->countByStatus([]),
                     'dirty_scan' => $scan,
-                ], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+                ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
 
                 $this->maybeAppendToTrace($input, $output, $emptyPlan, [], 'nothing_to_verify', $envelope);
 
@@ -247,7 +247,7 @@ final class AiVerifyCommand extends BaseCommand
                 static fn(string $line): mixed => json_decode($line, true, 512, JSON_THROW_ON_ERROR),
                 array_values(array_filter(explode("\n", trim($traceOutput->fetch())))),
             );
-            $output->writeln(json_encode($envelope, JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+            $output->writeln((string) json_encode($envelope, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
         } else {
             $this->emitNdjson($output, $plan, $results, $verdict, $impact, $dirtyScan, $unselected);
             $this->maybeAppendToTrace($input, $output, $plan, $results, $verdict, $envelope);
@@ -670,53 +670,53 @@ final class AiVerifyCommand extends BaseCommand
         // mode. A record of its own, dispatchable by `kind` like every other.
         // Raised in review of dev#84.
         if ($dirtyScan !== null) {
-            $output->writeln(json_encode(
+            $output->writeln((string) json_encode(
                 ['kind' => 'dirty_scan'] + $dirtyScan,
-                JSON_UNESCAPED_SLASHES,
+                JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
             ), OutputInterface::OUTPUT_RAW);
         }
 
-        $output->writeln(json_encode([
+        $output->writeln((string) json_encode([
             'kind'            => 'summary',
             'requested_scope' => $plan->scope,
             'effective_scope' => $plan->effectiveScope,
             'changed_files'   => count($plan->changedFiles),
             'targets'         => count($plan->targets),
-        ], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+        ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
 
         if ($impact !== null) {
-            $output->writeln(json_encode([
+            $output->writeln((string) json_encode([
                 'kind'   => 'impact',
                 'impact' => $impact->toSummary(),
                 'files'  => array_map(static fn ($f) => $f->toArray(), $impact->files),
-            ], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+            ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
         }
 
         foreach ($plan->expansions as $note) {
-            $output->writeln(json_encode([
+            $output->writeln((string) json_encode([
                 'kind' => 'expansion',
                 'note' => $note,
-            ], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+            ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
         }
 
         foreach ($plan->targets as $target) {
-            $output->writeln(json_encode([
+            $output->writeln((string) json_encode([
                 'kind'   => 'target',
                 'target' => $report->serializeTarget($target),
-            ], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+            ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
         }
 
         foreach ($results as $result) {
-            $output->writeln(json_encode([
+            $output->writeln((string) json_encode([
                 'kind'   => 'result',
                 'result' => $report->serializeResult($result),
-            ], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+            ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
             foreach ($result->diagnostics as $diagnostic) {
-                $output->writeln(json_encode([
+                $output->writeln((string) json_encode([
                     'kind'      => 'violation',
                     'target_id' => $result->target->id,
                     ...$diagnostic,
-                ], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+                ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
             }
         }
 
@@ -729,7 +729,7 @@ final class AiVerifyCommand extends BaseCommand
         // reader does not look.
         $output->writeln((string) json_encode(
             ['kind' => 'restart'] + $report->restartAdvice($plan->changedFiles, $plan->opensPages()),
-            JSON_UNESCAPED_SLASHES,
+            JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
         ), OutputInterface::OUTPUT_RAW);
 
         $verdictLine = [
@@ -741,7 +741,7 @@ final class AiVerifyCommand extends BaseCommand
         if ($impact !== null) {
             $verdictLine['impact'] = $impact->toSummary();
         }
-        $output->writeln(json_encode($verdictLine, JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+        $output->writeln((string) json_encode($verdictLine, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
     }
 
     private function emitError(OutputInterface $output, string $message, bool $jsonMode): void

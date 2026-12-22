@@ -140,7 +140,14 @@ final class ChangedLineTypeCheckTest extends TestCase
             $committed = $this->changedIn($dir . '/work');
             $git('push');
             $pushed = $this->changedIn($dir . '/work');
+            // A commit fixes the line, an edit brings the error back: the line reads as upstream has it.
+            file_put_contents($dir . '/work/A.php', "<?php\n\nstrlen('a');\n");
+            $git('commit -am fixed');
+            file_put_contents($dir . '/work/A.php', "<?php\n\nstrlen(1);\n");
+            $restored = $this->changedIn($dir . '/work');
             // The remote branch was deleted and pruned: the branch still names an upstream git cannot find.
+            // A tag named as the branch is must not hide that.
+            $git('tag main');
             $git('for-each-ref --format="delete %(refname)" refs/remotes | git -C ' . escapeshellarg($dir . '/work') . ' update-ref --stdin');
             $lost = (new \ReflectionMethod(ChangedLineTypeCheck::class, 'changedLines'))->invoke(new ChangedLineTypeCheck($dir . '/work'), 'A.php');
         } finally {
@@ -148,8 +155,8 @@ final class ChangedLineTypeCheckTest extends TestCase
         }
 
         self::assertSame(
-            ['no upstream' => [], 'edited' => [3], 'committed' => [3], 'pushed' => []],
-            ['no upstream' => $noUpstream, 'edited' => $edited, 'committed' => $committed, 'pushed' => $pushed],
+            ['no upstream' => [], 'edited' => [3], 'committed' => [3], 'pushed' => [], 'restored' => [3]],
+            ['no upstream' => $noUpstream, 'edited' => $edited, 'committed' => $committed, 'pushed' => $pushed, 'restored' => $restored],
         );
         self::assertNull($lost, 'what is not pushed is unknown, so the whole file counts');
     }
