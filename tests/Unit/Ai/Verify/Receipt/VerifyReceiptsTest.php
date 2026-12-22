@@ -81,6 +81,16 @@ final class VerifyReceiptsTest extends TestCase
         self::assertStringNotContainsString('secret-token', $json);
     }
 
+    /** An empty file under a receipt's name stopped every push: what cannot be encoded is not written, nor named. */
+    public function test_a_receipt_that_cannot_be_encoded_is_not_written(): void
+    {
+        $envelope = (new VerifyReceipts($this->root))->attach($this->envelope('pass'), [['argv' => ["branch.caf\xE9.merge"]]]);
+
+        self::assertArrayNotHasKey('receipt', $envelope);
+        self::assertSame('pass', $envelope['verdict']);
+        self::assertSame([], glob($this->root . '/' . VerifyReceipts::DIR . '/*') ?: []);
+    }
+
     public function test_an_empty_trace_is_no_trace(): void
     {
         $previous = getenv('SEMITEXA_AI_TRACE_ID');

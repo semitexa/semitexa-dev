@@ -99,7 +99,10 @@ final class VerifyReceipts
             if (!is_dir($dir)) {
                 @mkdir($dir, 0775, true);
             }
-            if (@file_put_contents($dir . '/' . $receipt['id'] . '.json', json_encode($receipt, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n") === false) {
+            // Throws on bytes JSON cannot carry (a branch name that is not UTF-8): an empty file under a
+            // receipt's name made the push hook refuse every commit until it was gone.
+            $json = json_encode($receipt, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            if (@file_put_contents($dir . '/' . $receipt['id'] . '.json', $json . "\n") === false) {
                 return $envelope;
             }
             $this->prune($dir);
