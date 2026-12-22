@@ -77,6 +77,8 @@ final class VerifyReceipts
                 'status'        => $r['status'] ?? null,
                 'exit_code'     => $r['exit_code'] ?? null,
                 'signal_sha256' => hash('sha256', is_string($r['signal'] ?? null) ? $r['signal'] : ''),
+                // What a check that did not pass said: with its hash alone, a type error read as a flake.
+                ...(($r['status'] ?? null) !== 'pass' && is_string($r['signal'] ?? null) ? ['signal' => mb_scrub($r['signal'], 'UTF-8')] : []),
             ] : [], array_values((array) ($envelope['results'] ?? []))),
             'processes'    => $processes,
             'tree'         => $treeBefore ?? $now,

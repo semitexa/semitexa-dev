@@ -61,6 +61,19 @@ final class VerifyReceiptsTest extends TestCase
         self::assertSame('tk-held', $found);
     }
 
+    /** With its hash alone, a type error read as a flake (2026-12-21); a cut character must not cost the receipt. */
+    public function test_a_check_that_did_not_pass_keeps_what_it_said(): void
+    {
+        $envelope = ['results' => [
+            ['id' => 'phpstan_di:1-files', 'type' => 'phpstan_di', 'status' => 'fail', 'exit_code' => 1, 'signal' => "A.php:3 argument.type \xD0"],
+            ['id' => 'lint:lint:di', 'type' => 'lint', 'status' => 'pass', 'exit_code' => 0, 'signal' => 'fine'],
+        ]] + $this->envelope('fail');
+
+        $receipt = json_decode((string) file_get_contents($this->root . '/' . (new VerifyReceipts($this->root))->attach($envelope, [])['receipt']['path']), true);
+
+        self::assertSame(['A.php:3 argument.type ?', null], [$receipt['targets'][0]['signal'], $receipt['targets'][1]['signal'] ?? null]);
+    }
+
     public function test_an_empty_trace_is_no_trace(): void
     {
         $previous = getenv('SEMITEXA_AI_TRACE_ID');

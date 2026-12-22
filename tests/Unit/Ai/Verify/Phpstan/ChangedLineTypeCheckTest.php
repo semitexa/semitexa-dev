@@ -111,6 +111,54 @@ final class ChangedLineTypeCheckTest extends TestCase
         self::assertSame(PhpstanRunResult::STATUS_PASS, $againstHead->status, 'the working tree is clean against HEAD');
     }
 
+    /**
+     * A real repository: the run that failed before the commit passed after it, on the same bytes,
+     * and the push hook took that pass (2026-12-21). Pushed, the lines are no longer this change.
+     */
+    #[Test]
+    public function a_commit_that_is_not_pushed_is_still_this_change(): void
+    {
+        $dir = sys_get_temp_dir() . '/changed-line-pushed-' . bin2hex(random_bytes(5));
+        $git = static function (string $arguments) use ($dir): void {
+            exec('git -c user.name=t -c user.email=t@example.test -c init.defaultBranch=main -C ' . escapeshellarg($dir . '/work') . ' ' . $arguments . ' 2>&1', $output, $exit);
+            self::assertSame(0, $exit, $arguments . ': ' . implode("\n", $output));
+        };
+        mkdir($dir . '/work', 0777, true);
+        try {
+            $git('init');
+            $git('init --bare ' . escapeshellarg($dir . '/origin.git'));
+            $git('remote add origin ' . escapeshellarg($dir . '/origin.git'));
+            file_put_contents($dir . '/work/A.php', "<?php\n\n");
+            $git('add A.php');
+            $git('commit -m first');
+            $noUpstream = $this->changedIn($dir . '/work');
+            $git('push -u origin HEAD');
+
+            file_put_contents($dir . '/work/A.php', "<?php\n\nstrlen(1);\n");
+            $edited = $this->changedIn($dir . '/work');
+            $git('commit -am second');
+            $committed = $this->changedIn($dir . '/work');
+            $git('push');
+            $pushed = $this->changedIn($dir . '/work');
+        } finally {
+            exec('rm -rf ' . escapeshellarg($dir));
+        }
+
+        self::assertSame(
+            ['no upstream' => [], 'edited' => [3], 'committed' => [3], 'pushed' => []],
+            ['no upstream' => $noUpstream, 'edited' => $edited, 'committed' => $committed, 'pushed' => $pushed],
+        );
+    }
+
+    /** @return list<int> the lines of A.php that count as changed */
+    private function changedIn(string $root): array
+    {
+        $lines = (new \ReflectionMethod(ChangedLineTypeCheck::class, 'changedLines'))->invoke(new ChangedLineTypeCheck($root), 'A.php');
+        self::assertIsArray($lines, 'null: the whole file');
+
+        return array_map('intval', array_keys($lines));
+    }
+
     #[Test]
     public function what_level_0_already_reported_is_not_reported_twice(): void
     {

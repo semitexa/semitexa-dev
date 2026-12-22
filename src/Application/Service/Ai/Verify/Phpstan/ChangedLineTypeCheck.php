@@ -32,8 +32,11 @@ use Semitexa\Dev\Application\Service\Ai\Verify\ShellProcessRunner;
  * stay unseen.
  *
  * Changed lines come from `git diff -U0 <base>` in the file's own repository:
- * HEAD, or the ref ai:verify --git-ref measures the change against (against
- * HEAD a committed change has no changed line, and its errors went unseen).
+ * the ref ai:verify --git-ref measures the change against, or else the last
+ * commit the branch shares with its upstream, so a commit that is not pushed
+ * yet is still this change. Against HEAD it had no changed line: the run that
+ * failed before the commit passed after it, on the same bytes, and the push
+ * hook took that pass (2026-12-21). HEAD is the base of a branch with no upstream.
  * A file git does not track is new: all of it changed. So is one whose
  * changes git cannot tell (outside any repository, a failed diff), and a
  * renamed one (the diff cannot pair it): a gate that cannot narrow reports
@@ -52,7 +55,8 @@ final class ChangedLineTypeCheck
         private readonly string $projectRoot,
         private readonly ProcessRunner $processRunner = new ShellProcessRunner(),
         private readonly ?PhpstanRunner $phpstan = null,
-        private readonly string $baseRef = 'HEAD',
+        /** What the change is measured against; null: what is not pushed yet. */
+        private readonly ?string $baseRef = null,
     ) {}
 
     /** @param list<string> $relativePaths */
@@ -224,10 +228,10 @@ final class ChangedLineTypeCheck
 
         // Not a repository, or a file git does not track: every line is new.
         // A ref that reads as an option is no base either (GitRefChanges refuses it too).
-        if (str_starts_with($this->baseRef, '-') || $this->processRunner->run([...$git, 'ls-files', '--error-unmatch', '--', basename($abs)], $dir)['exit'] !== 0) {
+        if (str_starts_with((string) $this->baseRef, '-') || $this->processRunner->run([...$git, 'ls-files', '--error-unmatch', '--', basename($abs)], $dir)['exit'] !== 0) {
             return null;
         }
-        $diff = $this->processRunner->run([...$git, 'diff', '-U0', '--no-color', '--no-ext-diff', '--text', $this->baseRef, '--', basename($abs)], $dir);
+        $diff = $this->processRunner->run([...$git, 'diff', '-U0', '--no-color', '--no-ext-diff', '--text', $this->baseRef ?? $this->pushedBase($git, $dir), '--', basename($abs)], $dir);
         if ($diff['exit'] !== 0) {
             return null;
         }
@@ -244,5 +248,17 @@ final class ChangedLineTypeCheck
         }
 
         return $lines;
+    }
+
+    /**
+     * The last commit this branch shares with its upstream: everything after it is not pushed yet.
+     *
+     * @param list<string> $git
+     */
+    private function pushedBase(array $git, string $dir): string
+    {
+        $base = $this->processRunner->run([...$git, 'merge-base', 'HEAD', '@{upstream}'], $dir);
+
+        return $base['exit'] === 0 && preg_match('/^[0-9a-f]{40,64}$/', trim($base['output'])) === 1 ? trim($base['output']) : 'HEAD';
     }
 }

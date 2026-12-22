@@ -52,7 +52,7 @@ final class VerificationExecutor
         // as absent, which is how a test pins the no-node verdict.
         private readonly ?string $nodeBinary = null,
         ?ChangedLineTypeCheck $typeCheck = null,
-        // What the change is measured against (ai:verify --git-ref); null: HEAD.
+        // What the change is measured against (ai:verify --git-ref); null: what is not pushed yet.
         ?string $baseRef = null,
         ?TestDatabase $testDatabase = null,
         // Null: no project graph can be opened here, and the UI flow warning says so.
@@ -64,7 +64,7 @@ final class VerificationExecutor
         $this->specLoader = $specLoader ?? new ModuleStructureSpecLoader($projectRoot);
         $this->phpstanRunner = $phpstanRunner ?? new PhpstanRunner($projectRoot, $this->processRunner);
         // A test that hands in its own PhpstanRunner gets no second, real PHPStan run.
-        $this->typeCheck = $typeCheck ?? ($phpstanRunner === null ? new ChangedLineTypeCheck($projectRoot, $this->processRunner, baseRef: $baseRef ?? 'HEAD') : null);
+        $this->typeCheck = $typeCheck ?? ($phpstanRunner === null ? new ChangedLineTypeCheck($projectRoot, $this->processRunner, baseRef: $baseRef) : null);
         $this->lintRunner = new LintRunner($application);
     }
 
