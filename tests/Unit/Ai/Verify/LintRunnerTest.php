@@ -19,6 +19,23 @@ final class LintRunnerTest extends TestCase
 {
     private const WHY = 'Why: a refused inline script fails silently. Learned 2026-09-16: the deferred manifest shipped that way.';
 
+    /** tk-verify-shell-scan-memory: under PHP's 128 MB ai:verify could die between two checks, with no verdict. */
+    #[Test]
+    public function a_memory_limit_too_low_for_the_lints_is_raised(): void
+    {
+        $before = (string) ini_get('memory_limit');
+        // Below what the lints need, and above whatever this test process holds by now.
+        ini_set('memory_limit', '511M');
+        try {
+            new LintRunner(new Application());
+            $during = ini_get('memory_limit');
+        } finally {
+            ini_set('memory_limit', $before);
+        }
+
+        self::assertSame('512M', $during);
+    }
+
     #[Test]
     public function a_failing_lint_names_itself_and_says_why_it_exists(): void
     {

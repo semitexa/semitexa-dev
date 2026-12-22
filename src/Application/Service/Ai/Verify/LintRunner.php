@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Application\Service\Ai\Verify;
 
 use Composer\InstalledVersions;
+use Semitexa\ProjectGraph\Application\Service\Support\GraphBuildMemory;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Command\LazyCommand;
@@ -44,6 +45,10 @@ final class LintRunner
         private readonly Application $application,
         ?\Closure $isInstalled = null,
     ) {
+        // The lints run in this process and the classes they load stay: in the framework's workspace
+        // 91 MB before the first one, 122 after three files of one package. Past PHP's default 128
+        // ai:verify died between two checks, with no verdict (tk-verify-shell-scan-memory).
+        GraphBuildMemory::ensure();
         $this->isInstalled = $isInstalled ?? static fn (string $package): bool => InstalledVersions::isInstalled($package);
     }
 
