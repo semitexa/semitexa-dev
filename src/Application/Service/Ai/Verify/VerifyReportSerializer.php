@@ -110,6 +110,21 @@ final readonly class VerifyReportSerializer
     }
 
     /**
+     * What a check printed, as text JSON can carry: one cut character cost the report, and the trace its event.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    public static function readable(array $row): array
+    {
+        array_walk_recursive($row, static function (mixed &$value): void {
+            $value = is_string($value) ? mb_scrub($value, 'UTF-8') : $value;
+        });
+
+        return $row;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function serializeResult(VerificationResult $result): array
@@ -140,7 +155,7 @@ final readonly class VerifyReportSerializer
         if ($result->waivedOn !== []) {
             $out['waived_on'] = $result->waivedOn;
         }
-        return $out;
+        return self::readable($out);
     }
 
     /**

@@ -586,7 +586,7 @@ final class AiVerifyCommand extends BaseCommand
         $out = [];
         foreach ($results as $r) {
             foreach ($r->diagnostics as $diag) {
-                $out[] = $diag;
+                $out[] = VerifyReportSerializer::readable($diag);
             }
         }
         return $out;

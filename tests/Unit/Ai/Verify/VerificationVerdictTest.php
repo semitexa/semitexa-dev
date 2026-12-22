@@ -60,6 +60,10 @@ final class VerificationVerdictTest extends TestCase
         $result = new VerificationResult($target, 'fail', 1, "cut \xD0", diagnostics: [['message' => "cut \xD0"]]);
         $output = new BufferedOutput();
 
+        // The envelope is what the trace takes, and it refuses what is not UTF-8.
+        $envelope = (new \ReflectionMethod(AiVerifyCommand::class, 'buildEnvelope'))->invoke(new AiVerifyCommand(), new VerificationPlan('standard', 'standard', [], [$target]), [$result], 'fail');
+        self::assertSame(["cut ?", "cut ?"], [$envelope['results'][0]['signal'], $envelope['violations'][0]['message']]);
+
         (new \ReflectionMethod(AiVerifyCommand::class, 'emitNdjson'))->invoke(new AiVerifyCommand(), $output, new VerificationPlan('standard', 'standard', [], [$target]), [$result], 'fail');
 
         $said = [];
@@ -67,7 +71,7 @@ final class VerificationVerdictTest extends TestCase
             $row = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
             $said[$row['kind']] = $row['result']['signal'] ?? $row['message'] ?? null;
         }
-        self::assertSame(["cut \u{FFFD}", "cut \u{FFFD}"], [$said['result'], $said['violation']]);
+        self::assertSame(["cut ?", "cut \u{FFFD}"], [$said['result'], $said['violation']]);
         self::assertArrayHasKey('verdict', $said);
     }
 }

@@ -61,19 +61,24 @@ final class VerifyReceiptsTest extends TestCase
         self::assertSame('tk-held', $found);
     }
 
-    /** With its hash alone, a type error read as a flake (2026-12-21); a cut character must not cost the receipt. */
-    public function test_a_phpstan_violation_is_kept_and_no_other_message(): void
+    /** With its hash alone, a type error read as a flake (2026-12-21). A message may quote a secret: none is kept. */
+    public function test_it_names_where_phpstan_failed_and_keeps_no_message(): void
     {
-        $envelope = ['results' => [
-            ['id' => 'phpstan_di:1-files', 'type' => 'phpstan_di', 'status' => 'fail', 'exit_code' => 1, 'signal' => "A.php:3 argument.type \xD0"],
-            ['id' => 'lint:lint:di', 'type' => 'lint', 'status' => 'pass', 'exit_code' => 0, 'signal' => 'fine'],
-            ['id' => 'phpunit:LoginTest', 'type' => 'phpunit', 'status' => 'fail', 'exit_code' => 1, 'signal' => "expected 'secret-token'"],
-            ['id' => 'phpstan_di:2-files', 'type' => 'phpstan_di', 'status' => 'incomplete', 'exit_code' => 1, 'signal' => 'phpstan output was not valid JSON: secret-token'],
-        ]] + $this->envelope('fail');
+        $envelope = [
+            'results' => [
+                ['id' => 'phpstan_di:1-files', 'type' => 'phpstan_di', 'status' => 'fail', 'exit_code' => 1, 'signal' => "phpstan_types: 'secret-token' given"],
+                ['id' => 'phpunit:LoginTest', 'type' => 'phpunit', 'status' => 'fail', 'exit_code' => 1, 'signal' => "expected 'secret-token'"],
+            ],
+            'violations' => [
+                ['check' => 'phpstan_types', 'path' => 'src/A.php', 'line' => 3, 'identifier' => 'argument.type', 'message' => "'secret-token' given"],
+                ['check' => 'phpunit', 'path' => 'tests/LoginTest.php', 'line' => 9, 'identifier' => 'phpunit', 'message' => "expected 'secret-token'"],
+            ],
+        ] + $this->envelope('fail');
 
-        $receipt = json_decode((string) file_get_contents($this->root . '/' . (new VerifyReceipts($this->root))->attach($envelope, [])['receipt']['path']), true);
+        $json = (string) file_get_contents($this->root . '/' . (new VerifyReceipts($this->root))->attach($envelope, [])['receipt']['path']);
 
-        self::assertSame(['A.php:3 argument.type ?', null, null, null], array_map(static fn (array $t): ?string => $t['signal'] ?? null, $receipt['targets']));
+        self::assertSame(['src/A.php:3 argument.type'], json_decode($json, true)['phpstan']);
+        self::assertStringNotContainsString('secret-token', $json);
     }
 
     public function test_an_empty_trace_is_no_trace(): void
