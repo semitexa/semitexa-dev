@@ -109,6 +109,39 @@ final class VerifyReceiptsTest extends TestCase
         self::assertSame(["src/A\u{FFFD}.php"], $receipts->uncovered(["src/A\u{FFFD}.php", 'src/B.php']));
     }
 
+    /** Review, dev#400: both names were checked, one key was written, and it kept the hash of one. */
+    public function test_two_files_written_under_one_name_are_both_uncovered(): void
+    {
+        foreach (["src/A\x80.php", "src/A\u{FFFD}.php", 'src/B.php'] as $path) {
+            file_put_contents($this->root . '/' . $path, "<?php // same\n");
+        }
+        $receipts = new VerifyReceipts($this->root);
+        $receipts->attach(['changed_files' => [['path' => "src/A\x80.php"], ['path' => "src/A\u{FFFD}.php"], ['path' => 'src/B.php']]] + $this->envelope('pass'), []);
+
+        self::assertSame(["src/A\u{FFFD}.php"], $receipts->uncovered(["src/A\u{FFFD}.php", 'src/B.php']));
+    }
+
+    /** Review, dev#400: a failed run nothing recorded left an older pass its files' last word. */
+    public function test_a_failed_run_that_cannot_be_recorded_takes_the_older_pass_away(): void
+    {
+        foreach (['src/A.php', 'src/B.php'] as $path) {
+            file_put_contents($this->root . '/' . $path, "<?php // same\n");
+        }
+        $receipts = new VerifyReceipts($this->root);
+        foreach (['src/A.php', 'src/B.php'] as $path) {
+            $receipts->attach(['changed_files' => [['path' => $path]]] + $this->envelope('pass'), []);
+        }
+        $unwritable = static fn (string $verdict, array $envelope): array => ['changed_files' => [['path' => 'src/A.php']], 'generated_at' => NAN] + ['verdict' => $verdict] + $envelope;
+
+        $pass = $unwritable('pass', $this->envelope('pass'));
+        self::assertSame(array_keys($pass), array_keys($receipts->attach($pass, [])), 'no receipt was written');
+        self::assertSame([], $receipts->uncovered(['src/A.php', 'src/B.php']), 'a pass that is not recorded takes nothing away');
+
+        $fail = $unwritable('fail', $this->envelope('fail'));
+        self::assertSame(array_keys($fail), array_keys($receipts->attach($fail, [])), 'no receipt was written');
+        self::assertSame(['src/A.php'], $receipts->uncovered(['src/A.php', 'src/B.php']));
+    }
+
     public function test_an_empty_trace_is_no_trace(): void
     {
         $previous = getenv('SEMITEXA_AI_TRACE_ID');
