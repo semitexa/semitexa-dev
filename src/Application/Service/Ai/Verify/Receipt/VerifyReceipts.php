@@ -111,36 +111,15 @@ final class VerifyReceipts
             if (@file_put_contents($file . '.part', $json . "\n") === false || !@rename($file . '.part', $file)) {
                 @unlink($file . '.part');
 
-                return $this->unrecorded($envelope, $receipt);
+                return $envelope;
             }
             $this->prune($dir);
         } catch (\Throwable) {
-            return $this->unrecorded($envelope, $receipt);
+            // A receipt that could not be written is absent, never a failed run.
+            return $envelope;
         }
 
         return $envelope + ['receipt' => ['id' => $id, 'path' => self::DIR . '/' . $id . '.json', 'digest' => $receipt['digest']]];
-    }
-
-    /**
-     * A receipt that could not be written is absent, never a failed run. But a run that clears nothing
-     * is its files' last word, so without it no older receipt may speak for them: those are removed,
-     * which a full disk still allows.
-     *
-     * @param array<string, mixed> $envelope
-     * @param array<string, mixed> $receipt
-     * @return array<string, mixed> the envelope
-     */
-    private function unrecorded(array $envelope, array $receipt): array
-    {
-        $tree = is_array($receipt['tree'] ?? null) ? $receipt['tree'] : [];
-        foreach (self::clears($receipt) ? [] : (glob($this->projectRoot . '/' . self::DIR . '/rcpt-*.json') ?: []) as $file) {
-            $older = json_decode((string) @file_get_contents($file), true);
-            if (is_array($older) && is_array($older['tree'] ?? null) && array_intersect_key($older['tree'], $tree) !== []) {
-                @unlink($file);
-            }
-        }
-
-        return $envelope;
     }
 
     /**
@@ -345,6 +324,17 @@ final class VerifyReceipts
     public function fingerprintOf(array $paths): array
     {
         return $this->fingerprint($paths);
+    }
+
+    /**
+     * Whether these files are what the receipt's tree says they were. One that could not be read, or
+     * whose name could not be written, never is: two such are not the same content.
+     *
+     * @param array<string, ?string> $tree
+     */
+    public function unchanged(array $tree): bool
+    {
+        return !in_array(self::UNREADABLE, $tree, true) && $this->fingerprint(array_map('strval', array_keys($tree))) == $tree;
     }
 
     /**

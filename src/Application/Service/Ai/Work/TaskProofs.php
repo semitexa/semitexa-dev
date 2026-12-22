@@ -217,7 +217,7 @@ final readonly class TaskProofs
             return null;
         }
         $receipts = new VerifyReceipts($this->projectRoot);
-        if ($receipts->fingerprintOf(array_keys($tree)) != $tree) {
+        if (!$receipts->unchanged($tree)) {
             return null;
         }
         // A pass that skipped phpstan on a manifest since changed (tk-verify-phpstan-waiver-bound-to-manifest).

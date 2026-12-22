@@ -121,25 +121,19 @@ final class VerifyReceiptsTest extends TestCase
         self::assertSame(["src/A\u{FFFD}.php"], $receipts->uncovered(["src/A\u{FFFD}.php", 'src/B.php']));
     }
 
-    /** Review, dev#400: a failed run nothing recorded left an older pass its files' last word. */
-    public function test_a_failed_run_that_cannot_be_recorded_takes_the_older_pass_away(): void
+    /** Review, dev#400: receipts are other runs' evidence, and a run that cannot be recorded removes none. */
+    // verify:accept-test-change replaces test_a_failed_run_that_cannot_be_recorded_takes_the_older_pass_away: removing receipts lost failures and other tasks' proof
+    public function test_a_run_that_cannot_be_recorded_leaves_the_other_receipts(): void
     {
-        foreach (['src/A.php', 'src/B.php'] as $path) {
-            file_put_contents($this->root . '/' . $path, "<?php // same\n");
-        }
+        file_put_contents($this->root . '/src/A.php', "<?php\n");
         $receipts = new VerifyReceipts($this->root);
-        foreach (['src/A.php', 'src/B.php'] as $path) {
-            $receipts->attach(['changed_files' => [['path' => $path]]] + $this->envelope('pass'), []);
-        }
-        $unwritable = static fn (string $verdict, array $envelope): array => ['changed_files' => [['path' => 'src/A.php']], 'generated_at' => NAN] + ['verdict' => $verdict] + $envelope;
+        $kept = $receipts->attach(['changed_files' => [['path' => 'src/A.php']]] + $this->envelope('fail'), [])['receipt'];
+        self::assertIsArray($kept);
 
-        $pass = $unwritable('pass', $this->envelope('pass'));
-        self::assertSame(array_keys($pass), array_keys($receipts->attach($pass, [])), 'no receipt was written');
-        self::assertSame([], $receipts->uncovered(['src/A.php', 'src/B.php']), 'a pass that is not recorded takes nothing away');
-
-        $fail = $unwritable('fail', $this->envelope('fail'));
+        $fail = ['changed_files' => [['path' => 'src/A.php']], 'generated_at' => NAN] + $this->envelope('fail');
         self::assertSame(array_keys($fail), array_keys($receipts->attach($fail, [])), 'no receipt was written');
-        self::assertSame(['src/A.php'], $receipts->uncovered(['src/A.php', 'src/B.php']));
+        self::assertSame([$this->root . '/' . $kept['path']], glob($this->root . '/' . VerifyReceipts::DIR . '/*'));
+        self::assertSame(['src/A.php'], $receipts->uncovered(['src/A.php']));
     }
 
     public function test_an_empty_trace_is_no_trace(): void
