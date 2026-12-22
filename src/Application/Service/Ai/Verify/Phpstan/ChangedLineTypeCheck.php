@@ -216,7 +216,7 @@ final class ChangedLineTypeCheck
     }
 
     /**
-     * @return array<int, true>|null the changed line numbers; null = the whole file
+     * @return array<int, true>|null the changed line numbers; null = the whole file, a new one
      */
     private function changedLines(string $relativePath): ?array
     {
@@ -234,7 +234,11 @@ final class ChangedLineTypeCheck
         }
         $base = $this->baseRef ?? $this->pushedBase($git, $dir);
         if ($base === null) {
-            return null;
+            // Every line, not null: this file is not new, so its callers are held to what it declares.
+            // Line 0 is what PHPStan says of the file as a whole.
+            $source = @file($abs, FILE_IGNORE_NEW_LINES);
+
+            return $source === false ? null : array_fill(0, count($source) + 1, true);
         }
         $lines = [];
         // HEAD too: an edit that brings back what upstream still has, after a commit fixed it, is an edit.

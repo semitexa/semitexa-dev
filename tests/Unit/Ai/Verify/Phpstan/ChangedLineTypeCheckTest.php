@@ -149,7 +149,10 @@ final class ChangedLineTypeCheckTest extends TestCase
             // A tag named as the branch is must not hide that.
             $git('tag main');
             $git('for-each-ref --format="delete %(refname)" refs/remotes | git -C ' . escapeshellarg($dir . '/work') . ' update-ref --stdin');
-            $lost = (new \ReflectionMethod(ChangedLineTypeCheck::class, 'changedLines'))->invoke(new ChangedLineTypeCheck($dir . '/work'), 'A.php');
+            file_put_contents($dir . '/work/A.php', "<?php\nclass A {\n    public function send(): void {}\n}\n");
+            $lostCheck = new ChangedLineTypeCheck($dir . '/work');
+            $lost = (new \ReflectionMethod($lostCheck, 'changedLines'))->invoke($lostCheck, 'A.php');
+            $named = (new \ReflectionMethod($lostCheck, 'declaredOn'))->invoke($lostCheck, 'A.php', $lost);
         } finally {
             exec('rm -rf ' . escapeshellarg($dir));
         }
@@ -158,7 +161,8 @@ final class ChangedLineTypeCheckTest extends TestCase
             ['no upstream' => [], 'edited' => [3], 'committed' => [3], 'pushed' => [], 'restored' => [3]],
             ['no upstream' => $noUpstream, 'edited' => $edited, 'committed' => $committed, 'pushed' => $pushed, 'restored' => $restored],
         );
-        self::assertNull($lost, 'what is not pushed is unknown, so the whole file counts');
+        self::assertSame(array_fill(0, 5, true), $lost, 'what is not pushed is unknown, so the whole file counts');
+        self::assertSame(['::send()'], $named, 'and a caller in another repository is held to what it declares');
     }
 
     /** @return list<int> the lines of A.php that count as changed */
