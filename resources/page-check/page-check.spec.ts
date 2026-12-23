@@ -152,7 +152,8 @@ async function send(to: URL, headers: Record<string, string>, body: string): Pro
  * shows it (review, dev#403). Undefined when the page is no sign-in form; 'unsafe' when the account
  * was not sent because of where it would have gone; else where it was sent.
  */
-async function signInWhenAsked(page: Page, opened: URL): Promise<'needed' | 'refused' | 'unsafe' | { sentTo: string } | undefined> {
+async function signInWhenAsked(page: Page, opened: URL, status: number): Promise<'needed' | 'refused' | 'unsafe' | { sentTo: string } | undefined> {
+    if (status === 401 && EMAIL !== '' && PASSWORD !== '' && await signInForm(page) === null) await findSignIn(page, opened);
     const at = new URL(page.url());
     const form = at.origin !== opened.origin || at.pathname === opened.pathname ? null : await signInForm(page);
     if (form === null) return undefined;
@@ -173,6 +174,21 @@ async function signInWhenAsked(page: Page, opened: URL): Promise<'needed' | 'ref
         return 'refused';
     }
     return { sentTo: form.to };
+}
+
+/**
+ * A page that answers 401 and shows no form (a window of an app, which its shell signs in for) does
+ * not say where to sign in. The nearest sign-in page above its path is taken: for /os/app/users
+ * /os/app/login, then /os/login, then /login. None found, the page stays the 401 it is.
+ */
+async function findSignIn(page: Page, opened: URL): Promise<void> {
+    const parts = opened.pathname.split('/').slice(1, -1);
+    for (let depth = parts.length; depth >= 0; depth--) {
+        const at = new URL(['', ...parts.slice(0, depth), 'login'].join('/'), opened);
+        const answer = await page.goto(at.href, { waitUntil: 'load' }).catch(() => null);
+        if (answer !== null && answer.ok() && new URL(page.url()).origin === opened.origin && await signInForm(page) !== null) return;
+    }
+    await page.goto(opened.href, { waitUntil: 'load' });
 }
 
 /** One Set-Cookie line of an answer from there, kept as the browser would have kept it. */
@@ -275,7 +291,7 @@ for (const { path, host } of entries) {
                 // The response once the page has loaded; a page that keeps polling never goes idle,
                 // and that is no reason to call it unreachable.
                 let response = await page.goto(opened.href, { waitUntil: 'load' });
-                const sent = await signInWhenAsked(page, opened);
+                const sent = await signInWhenAsked(page, opened, response?.status() ?? 0);
                 let signIn: View['signIn'] = typeof sent === 'object' ? 'done' : sent;
                 if (typeof sent === 'object') {
                     errors.length = 0;

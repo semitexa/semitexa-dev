@@ -249,7 +249,8 @@ final readonly class PageCheckResult
      *
      * A page that answers 404 by design is settled the same way when it does not load a changed
      * stylesheet: the 404 page of a closed feature cannot show the open one's styles
-     * (tk-os-signup-accept-not-found).
+     * (tk-os-signup-accept-not-found). So is a deliberate redirect to a page of this site that
+     * does not load it ({@see deliberateRedirect()}).
      *
      * @param list<VerificationResult> $results
      * @return list<VerificationResult>
@@ -265,7 +266,9 @@ final readonly class PageCheckResult
             $modes = self::modesIn($seen);
             $offSite = self::sentOffSite($modes);
             $byDesign = $offSite === null ? (new DeliberateNotFound($this->projectRoot))->reason($result->target, $seen) : null;
-            if ($offSite === null && $byDesign === null) {
+            // A redirect on purpose to a clean page of this site shows that page, not this one: the same case.
+            $moved = $offSite === null && $byDesign === null ? $this->deliberateRedirect($path, $modes, []) : null;
+            if ($offSite === null && $byDesign === null && $moved === null) {
                 continue;
             }
             // A 404 by design is judged by the stylesheets alone: it passes for a changed template, crediting nothing.
@@ -283,7 +286,7 @@ final readonly class PageCheckResult
             $results[$i] = $unshown === [] && $toShow !== []
                 ? new VerificationResult($offSite !== null ? $result->target : self::creditingNothing($result->target), VerificationResult::STATUS_SKIPPED, 0, $offSite !== null
                     ? "{$path} {$offSite} in light and dark: another site, which cannot show the change; another opened page showed it"
-                    : "{$path} answers 404 by design ({$byDesign}) and does not load every changed stylesheet; another opened page showed them", required: false)
+                    : ($moved ?? "{$path} answers 404 by design ({$byDesign})") . " and does not load every changed stylesheet; another opened page showed them", required: false)
                 : self::notRun($result->target, $result->signal . '; no other opened page showed ' . implode(', ', array_map('basename', $unshown !== [] ? $unshown : ['it'])));
         }
 
