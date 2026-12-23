@@ -127,7 +127,17 @@ final readonly class PageCheckResult
             $isFragment = ($view['fragment'] ?? false) === true;
             $landed = is_string($view['landed'] ?? null) ? $view['landed'] : $path;
             if (rtrim(rawurldecode($landed), '/') !== rtrim(rawurldecode($path), '/')) {
-                $missing[] = "redirected to {$landed} in {$mode}";
+                $missing[] = "redirected to {$landed} in {$mode}" . match ($view['signIn'] ?? null) {
+                    'needed' => ' (a sign-in form: set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site, and the check signs in)',
+                    'refused' => ' (it did not let the account of CMS_E2E_EMAIL in)',
+                    'unsafe' => ' (a sign-in form the account of CMS_E2E_EMAIL was not sent to: it has to POST to this same origin, over https or on this machine)',
+                    default => '',
+                };
+                continue;
+            }
+            // The page itself still asks for the password: what was looked at is its question, not its content.
+            if (($view['signIn'] ?? null) === 'refused') {
+                $missing[] = "asks to sign in, in {$mode} (it did not let the account of CMS_E2E_EMAIL in)";
                 continue;
             }
             if ($view['html'] === false) {
@@ -525,8 +535,9 @@ final readonly class PageCheckResult
      * the route's own first answer is a 3xx; it lands on the same path of this site in both
      * modes; that landing page was opened as HTML and has no finding. Anything else (a page
      * bouncing by script, a different landing per mode, a landing with a finding or an error)
-     * stays "redirected to", required. Page targets are public routes only (PageRoutes::isPage),
-     * so a protected page sent to sign-in never gets here.
+     * stays "redirected to", required. So does a sign-in form that did not let the check's account
+     * in. With no account given the page is skipped as before, saying how to have it opened: most
+     * projects give none, and a page behind their sign-in is no fault of the change.
      *
      * A changed stylesheet the landing page does not load is not shown there either, so that
      * stays required too.
@@ -541,12 +552,14 @@ final readonly class PageCheckResult
         }
         $landing = null;
         $code = null;
+        $behindSignIn = false;
         foreach (self::MODES as $mode) {
             $view = $modes[$mode] ?? null;
             if (!is_array($view) || !is_string($view['landed'] ?? null) || !str_starts_with($view['landed'], '/')
                 || ($view['html'] ?? null) !== true || !is_int($view['status'] ?? null) || $view['status'] >= 400
                 || !is_int($view['firstStatus'] ?? null) || $view['firstStatus'] < 300 || $view['firstStatus'] >= 400
-                || ($view['findings'] ?? null) !== [] || isset($view['error'])) {
+                || ($view['findings'] ?? null) !== [] || isset($view['error'])
+                || in_array($view['signIn'] ?? null, ['refused', 'unsafe'], true)) {
                 return null;
             }
             if (rtrim(rawurldecode($view['landed']), '/') === rtrim(rawurldecode($path), '/')) {
@@ -560,9 +573,11 @@ final readonly class PageCheckResult
             }
             $landing = $view['landed'];
             $code = $view['firstStatus'];
+            $behindSignIn = $behindSignIn || ($view['signIn'] ?? null) === 'needed';
         }
 
-        return "{$path} answers {$code} to {$landing}, checked there in light and dark: no finding";
+        return "{$path} answers {$code} to {$landing}, checked there in light and dark: no finding"
+            . ($behindSignIn ? '; to have the page itself opened, set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site' : '');
     }
 
     private static function notRun(VerificationTarget $target, string $why): VerificationResult

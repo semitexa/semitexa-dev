@@ -165,6 +165,9 @@ final class StructuralOutlierBudgetTest extends TestCase
         'semitexa-scheduler/src/Domain/Model/ScheduledRun.php' => [53, 352],
         'semitexa-scheduler/src/Domain/Model/ScheduleDefinition.php' => [37, 248],
         'semitexa-workflow/src/Domain/Model/WorkflowInstance.php' => [36, 208],
+        // NEW on 2026-12-23 with withEmail(): one account's fields, a getter and
+        // a with*() each, the same shape as the three above.
+        'semitexa-platform-user/src/Domain/Model/PlatformUser.php' => [30, 308],
         // 1272 -> 1275 on 2026-10-27, NO new method: the injected
         // OsConsoleAccess, so the planner's manifest leaves out a window the
         // person's role is refused (an editor was proposed Prompts).
