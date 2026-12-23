@@ -907,18 +907,6 @@ parameters:
 			path: packages/semitexa-core/src/Server/CorsHandler.php
 
 		-
-			message: '#^Parameter \#1 \$origin of method Semitexa\\Core\\Server\\CorsHandler\:\:isAllowedOrigin\(\) expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: packages/semitexa-core/src/Server/CorsHandler.php
-
-		-
-			message: '#^Parameter \#1 \$origin of method Semitexa\\Core\\Server\\CorsHandler\:\:resolveAllowOrigin\(\) expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: packages/semitexa-core/src/Server/CorsHandler.php
-
-		-
 			message: '#^Cannot access offset ''request_uri'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
 			count: 1
