@@ -25,6 +25,8 @@ const base = process.env.PLAYWRIGHT_PUBLIC_URL || process.env.PLAYWRIGHT_BASE_UR
 const entries = (process.env.PAGE_CHECK_PAGES ?? '').split('\n')
     .map((line) => { const [path, host] = line.split('\t'); return { path: (path ?? '').trim(), host: (host ?? '').trim().toLowerCase() }; })
     .filter((e) => e.path.startsWith('/'))
+    // A path only: //other.example/x would open that site (review, dev#403).
+    .filter((e) => new URL(e.path, base).origin === new URL(base).origin)
     // A plain host name only: it goes into a browser launch argument. Any other is not opened at
     // all, never on the base URL instead: the page is the tenant's (review, dev#392).
     .filter((e) => e.host === '' || /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(e.host))
@@ -113,8 +115,13 @@ async function signInWhenAsked(page: Page, opened: URL): Promise<'needed' | 'ref
     }, undefined, { timeout: 5_000 }).catch(() => null);
     if (sends === null) return 'refused';
     if (sends.method !== 'post' || new URL(sends.to).origin !== opened.origin || !await privateWay(opened)) return 'unsafe';
-    const elsewhere = (url: URL) => url.origin !== opened.origin;
-    await page.route(elsewhere, (route) => route.abort());
+    // Not page.route(): it is not asked about a redirect, and a 307 sends the form on (review, dev#403).
+    const guard = await page.context().newCDPSession(page);
+    guard.on('Fetch.requestPaused', ({ requestId, request }) => {
+        const here = URL.canParse(request.url) && new URL(request.url).origin === opened.origin;
+        (here ? guard.send('Fetch.continueRequest', { requestId }) : guard.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })).catch(() => undefined);
+    });
+    await guard.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
     try {
         await form.locator('input[type="email"], input[name="email"]').first().fill(EMAIL, { timeout: 5_000 });
         await password.fill(PASSWORD, { timeout: 5_000 });
@@ -124,7 +131,7 @@ async function signInWhenAsked(page: Page, opened: URL): Promise<'needed' | 'ref
     } catch {
         return 'refused';
     } finally {
-        await page.unroute(elsewhere);
+        await guard.detach().catch(() => undefined);
     }
 }
 
@@ -202,12 +209,14 @@ for (const { path, host } of entries) {
                 // The response once the page has loaded; a page that keeps polling never goes idle,
                 // and that is no reason to call it unreachable.
                 let response = await page.goto(opened.href, { waitUntil: 'load' });
-                const signIn = await signInWhenAsked(page, opened);
+                let signIn = await signInWhenAsked(page, opened);
                 // Opened again after a refusal too: the form was sent, so the first answer is gone, and what
                 // was typed must not be what is looked at.
                 if (signIn === 'done' || signIn === 'refused') {
                     errors.length = 0;
                     response = await page.goto(opened.href, { waitUntil: 'load' });
+                    // The form went somewhere, and the page still asks: nobody was let in.
+                    if (new URL(page.url()).pathname !== opened.pathname && await page.locator('form input[type="password"]').count() === 1) signIn = 'refused';
                 }
                 await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
                 const status = response?.status() ?? 0;

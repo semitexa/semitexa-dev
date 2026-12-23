@@ -656,6 +656,29 @@ final class PageCheckVerificationTest extends TestCase
         self::assertFalse((new VerifyReportSerializer())->completed([$passed, $unreached]));
     }
 
+    /** Review, dev#403: the account is typed only behind these, in this order; each was tried in the runner against a site that breaks it. */
+    #[Test]
+    public function the_spec_types_the_account_only_after_it_has_checked_where_it_goes(): void
+    {
+        $spec = (string) file_get_contents(dirname(__DIR__, 4) . '/resources/page-check/page-check.spec.ts');
+        self::assertStringContainsString('.filter((e) => new URL(e.path, base).origin === new URL(base).origin)', $spec, '//other.example/x is no page of this site');
+
+        $at = -1;
+        foreach ([
+            "if (sends.method !== 'post' || new URL(sends.to).origin !== opened.origin || !await privateWay(opened)) return 'unsafe';",
+            "guard.on('Fetch.requestPaused',",
+            "guard.send('Fetch.failRequest',",
+            "await guard.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });",
+            '.fill(EMAIL,',
+            'password.fill(PASSWORD,',
+            'await guard.detach()',
+        ] as $step) {
+            self::assertSame(1, substr_count($spec, $step), $step);
+            self::assertGreaterThan($at, strpos($spec, $step), $step);
+            $at = (int) strpos($spec, $step);
+        }
+    }
+
     /** The spec's own fallback: only a 204 or 205 its request got is filed as No Content. */
     #[Test]
     public function the_spec_files_no_content_only_for_what_its_own_request_got(): void
