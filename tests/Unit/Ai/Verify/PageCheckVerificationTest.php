@@ -195,7 +195,9 @@ final class PageCheckVerificationTest extends TestCase
             file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/account'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/account', 'modes' => $modes]));
             $result = $this->check('/account', 'run-1');
             self::assertSame($status, $result->status, $signIn);
-            self::assertSame($signIn === 'refused', str_contains((string) $result->signal, 'asks to sign in, in light (it did not let the account of CMS_E2E_EMAIL in)'), $signIn);
+            self::assertStringStartsWith($signIn === 'refused'
+                ? '/account was NOT checked: asks to sign in, in light (it did not let the account of CMS_E2E_EMAIL in)'
+                : '/account opened in light and dark: no contrast, label or skin finding', (string) $result->signal);
         }
     }
 
@@ -680,7 +682,7 @@ final class PageCheckVerificationTest extends TestCase
         $at = -1;
         foreach ([
             "if (form.method !== 'post' || new URL(form.to).origin !== opened.origin || !await privateWay(opened)) return 'unsafe';",
-            'fields.set(form.password, PASSWORD);',
+            'form.fields[form.password][1] = PASSWORD;',
             'await send(new URL(form.to), {',
         ] as $step) {
             self::assertSame(1, substr_count($spec, $step), $step);

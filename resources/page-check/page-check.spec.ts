@@ -75,7 +75,7 @@ const PASSWORD = process.env.CMS_E2E_PASSWORD ?? '';
 /** Without the account in it: a page may put what was typed into its address, console or text. */
 function scrub(text: string): string {
     for (const secret of [PASSWORD, EMAIL].filter((s) => s !== '')) {
-        for (const form of new Set([secret, encodeURIComponent(secret), new URLSearchParams([['', secret]]).toString().slice(1)])) text = text.replaceAll(form, '***');
+        for (const form of new Set([secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret), new URLSearchParams([['', secret]]).toString().slice(1)])) text = text.replaceAll(form, '***');
     }
     return text;
 }
@@ -97,26 +97,34 @@ async function privateWay(opened: URL): Promise<boolean> {
 }
 
 /** The form that asks for a password, as the browser would send it, with nothing typed into it. */
-async function signInForm(page: Page): Promise<{ to: string; method: string; fields: [string, string][]; email: string; password: string; agent: string } | null> {
+async function signInForm(page: Page): Promise<{ to: string; method: string; fields: [string, string][]; email: number; password: number; agent: string } | null> {
     return page.evaluate(() => {
         const asks = Array.from(document.querySelectorAll('form input[type="password"]')) as HTMLInputElement[];
         const form = asks.length === 1 ? asks[0].form : null;
         if (form === null) return null;
         // The button's own formaction and formmethod win over the form's; with no type it submits too.
         const button = form.querySelector<HTMLElement>('button:not([type="button"]):not([type="reset"]), input[type="submit"]');
+        // Which entry is which, told by the control and not by its name: two may share one. Disabled or unnamed, it has none.
+        const named = Array.from(form.elements).filter((el) => (el as HTMLInputElement).name !== '' && !el.matches(':disabled, button, [type="submit"], [type="reset"], [type="button"], [type="image"], [type="file"]')) as HTMLInputElement[];
+        const at = (field: Element | null): number => {
+            const same = named.filter((el) => el.name === (field as HTMLInputElement | null)?.name);
+            const nth = same.indexOf(field as HTMLInputElement);
+            return nth === -1 ? -1 : fields.map(([name], i) => (name === same[nth].name ? i : -1)).filter((i) => i !== -1)[nth] ?? -1;
+        };
+        const fields = Array.from(new FormData(form, button).entries()).filter((e): e is [string, string] => typeof e[1] === 'string');
         return {
             to: new URL(button?.getAttribute('formaction') ?? form.getAttribute('action') ?? '', document.baseURI).href,
             method: (button?.getAttribute('formmethod') ?? form.getAttribute('method') ?? 'get').toLowerCase(),
-            fields: Array.from(new FormData(form, button).entries()).filter((e): e is [string, string] => typeof e[1] === 'string'),
-            email: form.querySelector('input[type="email"], input[name="email"]')?.getAttribute('name') ?? '',
-            password: asks[0].name,
+            fields,
+            email: at(form.querySelector('input[type="email"], input[name="email"]')),
+            password: at(asks[0]),
             agent: navigator.userAgent,
         };
     });
 }
 
-/** Posts the form to the base URL's server, follows no redirect, and answers with the cookies it set. */
-async function send(to: URL, headers: Record<string, string>, body: string): Promise<string[]> {
+/** Posts the form to the base URL's server, follows no redirect, and answers with its status and the cookies it set. */
+async function send(to: URL, headers: Record<string, string>, body: string): Promise<{ status: number; cookies: string[] }> {
     return new Promise((done, failed) => {
         const request = (to.protocol === 'https:' ? https : http)(to, {
             method: 'POST',
@@ -124,7 +132,7 @@ async function send(to: URL, headers: Record<string, string>, body: string): Pro
             timeout: 10_000,
             // A tenant's host is the base URL's server, as in the browser (see `hosts`).
             lookup: (_name, options, found) => resolve(new URL(base).hostname.replace(/^\[|\]$/g, ''), options, found),
-        }, (response) => { response.resume(); done(response.headers['set-cookie'] ?? []); });
+        }, (response) => { response.resume(); done({ status: response.statusCode ?? 0, cookies: response.headers['set-cookie'] ?? [] }); });
         request.on('timeout', () => request.destroy(new Error('no answer to the sign-in')));
         request.on('error', failed);
         request.end(body);
@@ -144,36 +152,39 @@ async function signInWhenAsked(page: Page, opened: URL): Promise<'needed' | 'ref
     if (form === null) return undefined;
     if (EMAIL === '' || PASSWORD === '') return 'needed';
     if (form.method !== 'post' || new URL(form.to).origin !== opened.origin || !await privateWay(opened)) return 'unsafe';
-    if (form.email === '' || form.password === '') return 'refused';
+    if (form.email === -1 || form.password === -1) return 'refused';
     const context = page.context();
-    const fields = new URLSearchParams(form.fields);
-    fields.set(form.email, EMAIL);
-    fields.set(form.password, PASSWORD);
+    form.fields[form.email][1] = EMAIL;
+    form.fields[form.password][1] = PASSWORD;
     const cookie = (await context.cookies(form.to)).map((c) => `${c.name}=${c.value}`).join('; ');
     try {
-        const set = await send(new URL(form.to), {
+        const answer = await send(new URL(form.to), {
             origin: opened.origin, referer: at.origin + at.pathname, 'user-agent': form.agent, 'sec-fetch-site': 'same-origin', ...(cookie !== '' ? { cookie } : {}),
-        }, fields.toString());
-        for (const line of set) await keepCookie(context, line, opened);
+        }, new URLSearchParams(form.fields).toString());
+        for (const line of answer.cookies) await keepCookie(context, line, new URL(form.to));
+        if (answer.status >= 400) return 'refused';
     } catch {
         return 'refused';
     }
     return { sentTo: form.to };
 }
 
-/** One Set-Cookie line, kept as the browser would have kept it. */
-async function keepCookie(context: BrowserContext, line: string, opened: URL): Promise<void> {
+/** One Set-Cookie line of an answer from there, kept as the browser would have kept it. */
+async function keepCookie(context: BrowserContext, line: string, from: URL): Promise<void> {
     const [pair, ...rest] = line.split(';');
     const name = pair.slice(0, pair.indexOf('=')).trim();
     const has = new Map(rest.map((part) => { const [key, ...value] = part.split('='); return [key.trim().toLowerCase(), value.join('=').trim()] as const; }));
     const age = has.has('max-age') ? Date.now() / 1000 + Number(has.get('max-age')) : (has.has('expires') ? Date.parse(has.get('expires') ?? '') / 1000 : NaN);
-    if (age <= Date.now() / 1000) return context.clearCookies({ name });
+    const domain = has.get('domain') ? '.' + (has.get('domain') ?? '').replace(/^\./, '') : from.hostname;
+    // With no path of its own, the directory of what was asked (RFC 6265, 5.1.4).
+    const path = has.get('path')?.startsWith('/') ? has.get('path') as string : from.pathname.slice(0, from.pathname.lastIndexOf('/')) || '/';
+    if (age <= Date.now() / 1000) return context.clearCookies({ name, domain, path });
     const sameSite = { strict: 'Strict', none: 'None' }[(has.get('samesite') ?? '').toLowerCase()] ?? 'Lax';
     await context.addCookies([{
         name,
         value: pair.slice(pair.indexOf('=') + 1).trim(),
-        domain: has.get('domain') ? '.' + (has.get('domain') ?? '').replace(/^\./, '') : opened.hostname,
-        path: has.get('path') || '/',
+        domain,
+        path,
         expires: Number.isFinite(age) ? age : -1,
         httpOnly: has.has('httponly'),
         secure: has.has('secure'),
