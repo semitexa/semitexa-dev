@@ -174,7 +174,7 @@ final class PageCheckVerificationTest extends TestCase
     #[Test]
     #[TestWith(['needed', '/account was NOT checked: redirected to /login in light (a sign-in form: set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site, and the check signs in)'])]
     #[TestWith(['refused', '/account was NOT checked: redirected to /login in light (it did not let the account of CMS_E2E_EMAIL in)'])]
-    #[TestWith(['unsafe', '/account was NOT checked: redirected to /login in light (a sign-in form the account of CMS_E2E_EMAIL was not typed into: it has to POST to this same origin, over https or on this machine)'])]
+    #[TestWith(['unsafe', '/account was NOT checked: redirected to /login in light (a sign-in form the account of CMS_E2E_EMAIL was not sent to: it has to POST to this same origin, over https or on this machine)'])]
     public function a_page_behind_a_sign_in_says_how_to_have_it_checked(string $signIn, string $says): void
     {
         $view = ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => [], 'landed' => '/login', 'signIn' => $signIn];
@@ -183,6 +183,20 @@ final class PageCheckVerificationTest extends TestCase
         $result = $this->check('/account', 'run-1');
         self::assertSame(VerificationResult::STATUS_INCOMPLETE, $result->status);
         self::assertStringStartsWith($says, (string) $result->signal);
+    }
+
+    /** Review, dev#403: the page asked for may ask itself, with no redirect to tell it by. */
+    #[Test]
+    public function a_page_that_still_asks_to_sign_in_at_its_own_address_is_not_checked(): void
+    {
+        $view = ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => [], 'landed' => '/account', 'signIn' => 'refused'];
+        foreach (['refused' => VerificationResult::STATUS_INCOMPLETE, 'done' => VerificationResult::STATUS_PASS] as $signIn => $status) {
+            $modes = ['light' => ['signIn' => $signIn] + $view, 'dark' => ['signIn' => $signIn] + $view];
+            file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/account'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/account', 'modes' => $modes]));
+            $result = $this->check('/account', 'run-1');
+            self::assertSame($status, $result->status, $signIn);
+            self::assertSame($signIn === 'refused', str_contains((string) $result->signal, 'asks to sign in, in light (it did not let the account of CMS_E2E_EMAIL in)'), $signIn);
+        }
     }
 
     /**
@@ -665,18 +679,15 @@ final class PageCheckVerificationTest extends TestCase
 
         $at = -1;
         foreach ([
-            "if (sends.method !== 'post' || new URL(sends.to).origin !== opened.origin || !await privateWay(opened)) return 'unsafe';",
-            "guard.on('Fetch.requestPaused',",
-            "guard.send('Fetch.failRequest',",
-            "await guard.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });",
-            '.fill(EMAIL,',
-            'password.fill(PASSWORD,',
-            'await guard.detach()',
+            "if (form.method !== 'post' || new URL(form.to).origin !== opened.origin || !await privateWay(opened)) return 'unsafe';",
+            'fields.set(form.password, PASSWORD);',
+            'await send(new URL(form.to), {',
         ] as $step) {
             self::assertSame(1, substr_count($spec, $step), $step);
             self::assertGreaterThan($at, strpos($spec, $step), $step);
             $at = (int) strpos($spec, $step);
         }
+        self::assertSame(0, preg_match('~\.(fill|pressSequentially)\(|keyboard~', $spec), 'nothing is typed into a page: its own code could take it anywhere');
     }
 
     /** The spec's own fallback: only a 204 or 205 its request got is filed as No Content. */

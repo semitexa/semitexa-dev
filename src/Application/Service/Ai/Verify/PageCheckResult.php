@@ -130,9 +130,14 @@ final readonly class PageCheckResult
                 $missing[] = "redirected to {$landed} in {$mode}" . match ($view['signIn'] ?? null) {
                     'needed' => ' (a sign-in form: set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site, and the check signs in)',
                     'refused' => ' (it did not let the account of CMS_E2E_EMAIL in)',
-                    'unsafe' => ' (a sign-in form the account of CMS_E2E_EMAIL was not typed into: it has to POST to this same origin, over https or on this machine)',
+                    'unsafe' => ' (a sign-in form the account of CMS_E2E_EMAIL was not sent to: it has to POST to this same origin, over https or on this machine)',
                     default => '',
                 };
+                continue;
+            }
+            // The page itself still asks for the password: what was looked at is its question, not its content.
+            if (($view['signIn'] ?? null) === 'refused') {
+                $missing[] = "asks to sign in, in {$mode} (it did not let the account of CMS_E2E_EMAIL in)";
                 continue;
             }
             if ($view['html'] === false) {
