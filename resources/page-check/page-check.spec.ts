@@ -6,6 +6,7 @@ import { lookup } from 'node:dns/promises';
 import { request as http } from 'node:http';
 import { request as https } from 'node:https';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { join } from 'node:path';
 
 /**
@@ -105,11 +106,16 @@ async function signInForm(page: Page): Promise<{ to: string; method: string; fie
         // The button's own formaction and formmethod win over the form's; with no type it submits too.
         const button = form.querySelector<HTMLElement>('button:not([type="button"]):not([type="reset"]), input[type="submit"]');
         // Which entry is which, told by the control and not by its name: two may share one. Disabled or unnamed, it has none.
-        const named = Array.from(form.elements).filter((el) => (el as HTMLInputElement).name !== '' && !el.matches(':disabled, button, [type="submit"], [type="reset"], [type="button"], [type="image"], [type="file"]')) as HTMLInputElement[];
+        const named = Array.from(form.elements).filter((el) => (el as HTMLInputElement).name !== '' && (el === button || !el.matches(':disabled, button, [type="submit"], [type="reset"], [type="button"], [type="image"], [type="file"]'))) as HTMLInputElement[];
+        // How many entries a control gives: an unticked box none, a list one per choice.
+        const gives = (el: HTMLInputElement): number => el.matches('[type="checkbox"], [type="radio"]') ? Number(el.checked)
+            : (el instanceof HTMLSelectElement ? Array.from(el.selectedOptions).filter((o) => !o.matches(':disabled')).length : 1);
         const at = (field: Element | null): number => {
             const same = named.filter((el) => el.name === (field as HTMLInputElement | null)?.name);
-            const nth = same.indexOf(field as HTMLInputElement);
-            return nth === -1 ? -1 : fields.map(([name], i) => (name === same[nth].name ? i : -1)).filter((i) => i !== -1)[nth] ?? -1;
+            const place = same.indexOf(field as HTMLInputElement);
+            if (place === -1) return -1;
+            const nth = same.slice(0, place).reduce((sum, el) => sum + gives(el), 0);
+            return fields.map(([name], i) => (name === same[place].name ? i : -1)).filter((i) => i !== -1)[nth] ?? -1;
         };
         const fields = Array.from(new FormData(form, button).entries()).filter((e): e is [string, string] => typeof e[1] === 'string');
         return {
@@ -161,8 +167,8 @@ async function signInWhenAsked(page: Page, opened: URL): Promise<'needed' | 'ref
         const answer = await send(new URL(form.to), {
             origin: opened.origin, referer: at.origin + at.pathname, 'user-agent': form.agent, 'sec-fetch-site': 'same-origin', ...(cookie !== '' ? { cookie } : {}),
         }, new URLSearchParams(form.fields).toString());
-        for (const line of answer.cookies) await keepCookie(context, line, new URL(form.to));
         if (answer.status >= 400) return 'refused';
+        for (const line of answer.cookies) await keepCookie(context, line, new URL(form.to));
     } catch {
         return 'refused';
     }
@@ -175,7 +181,10 @@ async function keepCookie(context: BrowserContext, line: string, from: URL): Pro
     const name = pair.slice(0, pair.indexOf('=')).trim();
     const has = new Map(rest.map((part) => { const [key, ...value] = part.split('='); return [key.trim().toLowerCase(), value.join('=').trim()] as const; }));
     const age = has.has('max-age') ? Date.now() / 1000 + Number(has.get('max-age')) : (has.has('expires') ? Date.parse(has.get('expires') ?? '') / 1000 : NaN);
-    const domain = has.get('domain') ? '.' + (has.get('domain') ?? '').replace(/^\./, '') : from.hostname;
+    // One for another site is dropped, as the browser drops it; an address has no subdomains (RFC 6265, 5.3).
+    const site = (has.get('domain') ?? '').replace(/^\./, '').toLowerCase();
+    if (site !== '' && site !== from.hostname && (isIP(from.hostname.replace(/^\[|\]$/g, '')) !== 0 || !from.hostname.endsWith('.' + site))) return;
+    const domain = site === '' || isIP(site.replace(/^\[|\]$/g, '')) !== 0 ? from.hostname : '.' + site;
     // With no path of its own, the directory of what was asked (RFC 6265, 5.1.4).
     const path = has.get('path')?.startsWith('/') ? has.get('path') as string : from.pathname.slice(0, from.pathname.lastIndexOf('/')) || '/';
     if (age <= Date.now() / 1000) return context.clearCookies({ name, domain, path });

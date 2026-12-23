@@ -684,6 +684,9 @@ final class PageCheckVerificationTest extends TestCase
             "if (form.method !== 'post' || new URL(form.to).origin !== opened.origin || !await privateWay(opened)) return 'unsafe';",
             'form.fields[form.password][1] = PASSWORD;',
             'await send(new URL(form.to), {',
+            "if (answer.status >= 400) return 'refused';",
+            'await keepCookie(context, line, new URL(form.to));',
+            "!from.hostname.endsWith('.' + site))) return;",
         ] as $step) {
             self::assertSame(1, substr_count($spec, $step), $step);
             self::assertGreaterThan($at, strpos($spec, $step), $step);
