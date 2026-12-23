@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Tests\Unit\Ai\Verify;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Core\Attribute\TransportType;
 use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFile;
@@ -167,6 +168,20 @@ final class PageCheckVerificationTest extends TestCase
         $result = $this->check('/account', 'run-1');
         self::assertSame(VerificationResult::STATUS_INCOMPLETE, $result->status);
         self::assertStringContainsString('redirected to /login', (string) $result->signal);
+    }
+
+    /** tk-verify-pages-behind-a-sign-in: the result says what the check needs to open the page. */
+    #[Test]
+    #[TestWith(['needed', '/account was NOT checked: redirected to /login in light (a sign-in form: set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site, and the check signs in)'])]
+    #[TestWith(['refused', '/account was NOT checked: redirected to /login in light (it did not let the account of CMS_E2E_EMAIL in)'])]
+    public function a_page_behind_a_sign_in_says_how_to_have_it_checked(string $signIn, string $says): void
+    {
+        $view = ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => [], 'landed' => '/login', 'signIn' => $signIn];
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/account'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/account', 'modes' => ['light' => $view, 'dark' => $view]]));
+
+        $result = $this->check('/account', 'run-1');
+        self::assertSame(VerificationResult::STATUS_INCOMPLETE, $result->status);
+        self::assertStringStartsWith($says, (string) $result->signal);
     }
 
     /**

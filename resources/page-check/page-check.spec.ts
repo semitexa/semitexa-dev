@@ -59,7 +59,33 @@ function urlOf(path: string, host: string): URL {
 }
 const AXE_RULES = ['color-contrast', 'label', 'button-name', 'link-name', 'document-title', 'html-has-lang'];
 
-type View = { status: number; html: boolean; fragment?: boolean; noContent?: boolean; findings: string[]; stylesheets: string[]; landed?: string; firstStatus?: number; error?: string; screenshot?: string };
+type View = { status: number; html: boolean; fragment?: boolean; noContent?: boolean; findings: string[]; stylesheets: string[]; landed?: string; firstStatus?: number; signIn?: 'needed' | 'refused' | 'done'; error?: string; screenshot?: string };
+
+// A page behind a sign-in is opened as this account: the one the E2E specs use. Without it a change
+// that only such a page shows never got a verdict (tk-verify-pages-behind-a-sign-in).
+const EMAIL = process.env.CMS_E2E_EMAIL ?? '';
+const PASSWORD = process.env.CMS_E2E_PASSWORD ?? '';
+
+/**
+ * When the page asked for sent the visitor to a sign-in form, signs in there. Only on the origin the
+ * check opened: the password goes to no other server. Undefined when the page is no sign-in form.
+ */
+async function signInWhenAsked(page: Page, opened: URL): Promise<'needed' | 'refused' | 'done' | undefined> {
+    const at = new URL(page.url());
+    const password = page.locator('form input[type="password"]');
+    if (at.origin !== opened.origin || at.pathname === opened.pathname || await password.count() !== 1) return undefined;
+    if (EMAIL === '' || PASSWORD === '') return 'needed';
+    const form = page.locator('form', { has: page.locator('input[type="password"]') });
+    try {
+        await form.locator('input[type="email"], input[name="email"]').first().fill(EMAIL, { timeout: 5_000 });
+        await password.fill(PASSWORD, { timeout: 5_000 });
+        await form.locator('button[type="submit"], input[type="submit"]').first().click({ timeout: 5_000 });
+        await page.waitForURL((url) => url.pathname !== at.pathname, { timeout: 10_000 });
+        return 'done';
+    } catch {
+        return 'refused';
+    }
+}
 
 async function look(page: Page): Promise<string[]> {
     return page.evaluate(() => {
@@ -134,7 +160,12 @@ for (const { path, host } of entries) {
             try {
                 // The response once the page has loaded; a page that keeps polling never goes idle,
                 // and that is no reason to call it unreachable.
-                const response = await page.goto(opened.href, { waitUntil: 'load' });
+                let response = await page.goto(opened.href, { waitUntil: 'load' });
+                const signIn = await signInWhenAsked(page, opened);
+                if (signIn === 'done') {
+                    errors.length = 0;
+                    response = await page.goto(opened.href, { waitUntil: 'load' });
+                }
                 await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
                 const status = response?.status() ?? 0;
                 // An HTML fragment (a partial a page loads into itself, /gallery/cards) is no page: it has
@@ -177,7 +208,7 @@ for (const { path, host } of entries) {
                 let first = response?.request() ?? null;
                 while (first?.redirectedFrom()) first = first.redirectedFrom();
                 const firstStatus = (await first?.response())?.status() ?? status;
-                modes[mode] = { status, html, fragment, findings, stylesheets, landed, firstStatus, screenshot: html ? screenshot : undefined };
+                modes[mode] = { status, html, fragment, findings, stylesheets, landed, firstStatus, signIn, screenshot: html ? screenshot : undefined };
             } catch (e) {
                 // A 204 or 205 has no body to show, and Chromium aborts the navigation to one
                 // (net::ERR_ABORTED): asked again without a browser, it is an answer, not an

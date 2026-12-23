@@ -127,7 +127,11 @@ final readonly class PageCheckResult
             $isFragment = ($view['fragment'] ?? false) === true;
             $landed = is_string($view['landed'] ?? null) ? $view['landed'] : $path;
             if (rtrim(rawurldecode($landed), '/') !== rtrim(rawurldecode($path), '/')) {
-                $missing[] = "redirected to {$landed} in {$mode}";
+                $missing[] = "redirected to {$landed} in {$mode}" . match ($view['signIn'] ?? null) {
+                    'needed' => ' (a sign-in form: set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site, and the check signs in)',
+                    'refused' => ' (it did not let the account of CMS_E2E_EMAIL in)',
+                    default => '',
+                };
                 continue;
             }
             if ($view['html'] === false) {
