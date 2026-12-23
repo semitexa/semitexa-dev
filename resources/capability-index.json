@@ -1,8 +1,8 @@
 {
     "artifact": "semitexa.dev.capability-index/v1",
-    "generated_at": "2026-12-21T22:26:19+00:00",
+    "generated_at": "2026-12-23T09:10:26+00:00",
     "source_version": "dev-master@f2123f4",
-    "count": 89,
+    "count": 90,
     "packages": [
         "semitexa/api",
         "semitexa/assistant",
@@ -56,7 +56,7 @@
     "not_packages": {
         "semitexa-companion": "browser extension"
     },
-    "content_hash": "6f6d9372ff15bcdf3e381bbe8dbc15b08db819cf2c05b3de4d6c67ffb7fccb3c",
+    "content_hash": "a912b2f4789041cfc1e07c003f503414d43121e4fdd9aa99c6f4f9c443d2df44",
     "capabilities": [
         {
             "id": "api.external",
@@ -634,6 +634,22 @@
             "kind": "package",
             "declared_by": "Semitexa\\Os\\Capabilities",
             "declared_by_short": "Capabilities",
+            "package": "semitexa/os"
+        },
+        {
+            "id": "os.theme",
+            "summary": "An app gives the OS desktop, top bar, windows and sign-in pages its own colours and typefaces, light and dark, for all sites or for one.",
+            "use_when": "A product runs its console on Semitexa OS and it has to look like the product.",
+            "avoid_when": "One person wants another look: they pick a skin in the console, and it wins over the theme. Or the layout has to change: a theme has no say in it.",
+            "replaces": [
+                "a stylesheet of the app that overrides .os-* rules or the shell's variables",
+                "a copy of the shell template with other colours"
+            ],
+            "usage": "#[AsService]\n#[AsOsTheme]\nfinal class MuseumLook implements OsThemeInterface\n{\n    public function theme(string $site): ?OsTheme\n    {\n        return $site !== 'museum' ? null : new OsTheme(\n            dark: new OsPalette(accent: '#ff9169', page: '#171a17', panel: '#282d26', line: '#969e8c', text: '#efefe6'),\n            light: new OsPalette(accent: '#b23f19', page: '#f9f9f4', panel: '#fdfdf9', line: '#6e7264', text: '#242621'),\n            type: new OsTypefaces(\n                display: \"'Museum Display', Arial, sans-serif\",\n                ui: 'Arial, sans-serif',\n                mono: 'ui-monospace, monospace',\n                files: [new OsFontFile('Museum Display', module: 'museum', path: 'fonts/display.woff2', weight: '400 800')],\n            ),\n        );\n    }\n}",
+            "see_also": "os.shell",
+            "kind": "mechanism",
+            "declared_by": "Semitexa\\Os\\Attribute\\AsOsTheme",
+            "declared_by_short": "AsOsTheme",
             "package": "semitexa/os"
         },
         {
