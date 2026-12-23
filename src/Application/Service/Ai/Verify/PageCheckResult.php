@@ -272,7 +272,8 @@ final readonly class PageCheckResult
                 continue;
             }
             // A 404 by design is judged by the stylesheets alone: it passes for a changed template, crediting nothing.
-            $toShow = $offSite !== null ? $result->target->triggeredBy : array_values(array_filter($result->target->triggeredBy, static fn (string $file): bool => str_ends_with($file, '.css')));
+            // A page that moved is not: nothing says the template it was opened for was ever shown (review, dev#406).
+            $toShow = $offSite !== null || $moved !== null ? $result->target->triggeredBy : array_values(array_filter($result->target->triggeredBy, static fn (string $file): bool => str_ends_with($file, '.css')));
             try {
                 if ($offSite === null && !$this->unloadedIn($toShow, $modes)) {
                     continue; // incomplete for a reason of its own

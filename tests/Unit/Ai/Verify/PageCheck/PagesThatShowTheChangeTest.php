@@ -406,6 +406,12 @@ final class PagesThatShowTheChangeTest extends TestCase
         self::assertSame([VerificationResult::STATUS_SKIPPED, false, []], [$settled->status, $settled->required, $settled->target->triggeredBy]);
         self::assertSame('/act answers 302 to /, checked there in light and dark: no finding and does not load every changed stylesheet; another opened page showed them', $settled->signal);
 
+        // A template it was opened for is not shown by a stylesheet seen elsewhere (review, dev#406).
+        $template = 'packages/semitexa-demo/src/Application/View/templates/pages/home.html.twig';
+        $both = $this->checker()->settle([$this->check('/act', [$template, self::NAV]), $this->check('/users', [self::NAV])])[0];
+        self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$both->status, $both->required]);
+        self::assertStringContainsString('no other opened page showed home.html.twig', $both->signal);
+
         // A bounce by script is no redirect on purpose, whatever another page showed.
         $this->seen('/act', ['light' => ['firstStatus' => 200] + $view, 'dark' => ['firstStatus' => 200] + $view]);
         self::assertSame(VerificationResult::STATUS_INCOMPLETE, $this->checker()->settle([$this->check('/act', [self::NAV]), $this->check('/users', [self::NAV])])[0]->status);
