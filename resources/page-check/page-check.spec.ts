@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
 import { createHash } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -59,31 +60,71 @@ function urlOf(path: string, host: string): URL {
 }
 const AXE_RULES = ['color-contrast', 'label', 'button-name', 'link-name', 'document-title', 'html-has-lang'];
 
-type View = { status: number; html: boolean; fragment?: boolean; noContent?: boolean; findings: string[]; stylesheets: string[]; landed?: string; firstStatus?: number; signIn?: 'needed' | 'refused' | 'done'; error?: string; screenshot?: string };
+type View = { status: number; html: boolean; fragment?: boolean; noContent?: boolean; findings: string[]; stylesheets: string[]; landed?: string; firstStatus?: number; signIn?: 'needed' | 'refused' | 'unsafe' | 'done'; error?: string; screenshot?: string };
 
 // A page behind a sign-in is opened as this account: the one the E2E specs use. Without it a change
 // that only such a page shows never got a verdict (tk-verify-pages-behind-a-sign-in).
 const EMAIL = process.env.CMS_E2E_EMAIL ?? '';
 const PASSWORD = process.env.CMS_E2E_PASSWORD ?? '';
 
+/** Without the account in it: a page may put what was typed into its address, console or text. */
+function scrub(text: string): string {
+    for (const secret of [PASSWORD, EMAIL].filter((s) => s !== '')) {
+        for (const form of new Set([secret, encodeURIComponent(secret), new URLSearchParams([['', secret]]).toString().slice(1)])) text = text.replaceAll(form, '***');
+    }
+    return text;
+}
+/** The same for where a page landed: only its query, since the path is compared with the one asked for. */
+function scrubUrl(url: string): string {
+    const query = url.indexOf('?');
+    return query === -1 ? url : url.slice(0, query) + scrub(url.slice(query));
+}
+
 /**
- * When the page asked for sent the visitor to a sign-in form, signs in there. Only on the origin the
- * check opened: the password goes to no other server. Undefined when the page is no sign-in form.
+ * Whether what is typed there stays unread on the way: https, or plain http to an address of this
+ * machine or its containers' network. A tenant's host is the base URL's server too (see `hosts`).
  */
-async function signInWhenAsked(page: Page, opened: URL): Promise<'needed' | 'refused' | 'done' | undefined> {
+async function privateWay(opened: URL): Promise<boolean> {
+    if (opened.protocol === 'https:') return true;
+    const found = await lookup(new URL(base).hostname.replace(/^\[|\]$/g, ''), { all: true }).catch(() => []);
+    return found.length > 0 && found.every(({ address }) => /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address) || address === '::1' || /^f[cd]/i.test(address));
+}
+
+/**
+ * When the page asked for sent the visitor to a sign-in form, signs in there. Only by a POST to the
+ * origin the check opened, and meanwhile the page reaches no other origin. Undefined when the page is
+ * no sign-in form; 'unsafe' when the account was not typed because of where it would have gone.
+ */
+async function signInWhenAsked(page: Page, opened: URL): Promise<'needed' | 'refused' | 'unsafe' | 'done' | undefined> {
     const at = new URL(page.url());
     const password = page.locator('form input[type="password"]');
     if (at.origin !== opened.origin || at.pathname === opened.pathname || await password.count() !== 1) return undefined;
     if (EMAIL === '' || PASSWORD === '') return 'needed';
     const form = page.locator('form', { has: page.locator('input[type="password"]') });
+    const submit = form.locator('button[type="submit"], input[type="submit"]').first();
+    // The button's own formaction and formmethod win over the form's.
+    const sends = await submit.evaluate((el) => {
+        const button = el as HTMLButtonElement;
+        const own = button.form as HTMLFormElement;
+        return {
+            to: new URL(button.getAttribute('formaction') ?? own.getAttribute('action') ?? '', document.baseURI).href,
+            method: (button.getAttribute('formmethod') ?? own.getAttribute('method') ?? 'get').toLowerCase(),
+        };
+    }, undefined, { timeout: 5_000 }).catch(() => null);
+    if (sends === null) return 'refused';
+    if (sends.method !== 'post' || new URL(sends.to).origin !== opened.origin || !await privateWay(opened)) return 'unsafe';
+    const elsewhere = (url: URL) => url.origin !== opened.origin;
+    await page.route(elsewhere, (route) => route.abort());
     try {
         await form.locator('input[type="email"], input[name="email"]').first().fill(EMAIL, { timeout: 5_000 });
         await password.fill(PASSWORD, { timeout: 5_000 });
-        await form.locator('button[type="submit"], input[type="submit"]').first().click({ timeout: 5_000 });
+        await submit.click({ timeout: 5_000 });
         await page.waitForURL((url) => url.pathname !== at.pathname, { timeout: 10_000 });
         return 'done';
     } catch {
         return 'refused';
+    } finally {
+        await page.unroute(elsewhere);
     }
 }
 
@@ -155,14 +196,16 @@ for (const { path, host } of entries) {
             const context = await browser.newContext({ colorScheme: mode, viewport: { width: 1100, height: 800 } });
             const page = await context.newPage();
             const errors: string[] = [];
-            page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 120)); });
-            page.on('pageerror', (e) => errors.push(String(e).slice(0, 120)));
+            page.on('console', (m) => { if (m.type() === 'error') errors.push(scrub(m.text()).slice(0, 120)); });
+            page.on('pageerror', (e) => errors.push(scrub(String(e)).slice(0, 120)));
             try {
                 // The response once the page has loaded; a page that keeps polling never goes idle,
                 // and that is no reason to call it unreachable.
                 let response = await page.goto(opened.href, { waitUntil: 'load' });
                 const signIn = await signInWhenAsked(page, opened);
-                if (signIn === 'done') {
+                // Opened again after a refusal too: the form was sent, so the first answer is gone, and what
+                // was typed must not be what is looked at.
+                if (signIn === 'done' || signIn === 'refused') {
                     errors.length = 0;
                     response = await page.goto(opened.href, { waitUntil: 'load' });
                 }
@@ -186,7 +229,7 @@ for (const { path, host } of entries) {
                         findings.push(...axe.violations.map((v) => `${v.id} x${v.nodes.length}`));
                         findings.push(...await look(page));
                     } catch (e) {
-                        findings.push('the check itself failed on this page: ' + String(e).split('\n')[0].slice(0, 160));
+                        findings.push('the check itself failed on this page: ' + scrub(String(e)).split('\n')[0].slice(0, 160));
                     }
                     findings.push(...errors.slice(0, 3).map((c) => 'console: ' + c));
                 }
@@ -195,13 +238,15 @@ for (const { path, host } of entries) {
                 const stylesheets = html ? await page.evaluate(() => Array.from(document.querySelectorAll('link[rel~="stylesheet"]'))
                     // Applied, not only linked: an alternate stylesheet has a sheet that is disabled.
                     .filter((l) => { const link = l as HTMLLinkElement; return link.sheet !== null && !link.sheet.disabled && (!link.media || matchMedia(link.media).matches); })
-                    .map((l) => (l as HTMLLinkElement).href)) : [];
+                    .map((l) => (l as HTMLLinkElement).href)).then((hrefs) => hrefs.map(scrubUrl)) : [];
                 // Where it ended: a redirect to a sign-in page shows that page, not this one. The query
                 // and the origin count too: /shop?view=other or another host is another page.
                 const end = new URL(page.url());
-                const landed = end.origin !== opened.origin ? end.href : end.pathname + end.search;
+                const landed = scrubUrl(end.origin !== opened.origin ? end.href : end.pathname + end.search);
                 const screenshot = join(out, `${file}-${mode}.png`);
-                if (html) await page.screenshot({ path: screenshot, fullPage: true }).catch(() => undefined);
+                // The account's fields and its address are covered: the picture is kept as a result.
+                const mask = EMAIL !== '' ? [page.locator('input[type="email"], input[name="email"], input[type="password"]'), page.getByText(EMAIL)] : [];
+                if (html) await page.screenshot({ path: screenshot, fullPage: true, mask }).catch(() => undefined);
                 // The route's own first answer, before any redirect it gave: a 3xx is the server
                 // sending the visitor on, which a page bouncing there by script is not
                 // (tk-page-check-intentional-redirect).
@@ -221,7 +266,7 @@ for (const { path, host } of entries) {
                     : 0;
                 modes[mode] = answered === 204 || answered === 205
                     ? { status: answered, html: false, noContent: true, findings: [], stylesheets: [] }
-                    : { status: 0, html: true, findings: [], stylesheets: [], error: String(e).split('\n')[0].slice(0, 200) };
+                    : { status: 0, html: true, findings: [], stylesheets: [], error: scrub(String(e)).split('\n')[0].slice(0, 200) };
             } finally {
                 await context.close();
             }

@@ -174,6 +174,7 @@ final class PageCheckVerificationTest extends TestCase
     #[Test]
     #[TestWith(['needed', '/account was NOT checked: redirected to /login in light (a sign-in form: set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site, and the check signs in)'])]
     #[TestWith(['refused', '/account was NOT checked: redirected to /login in light (it did not let the account of CMS_E2E_EMAIL in)'])]
+    #[TestWith(['unsafe', '/account was NOT checked: redirected to /login in light (a sign-in form the account of CMS_E2E_EMAIL was not typed into: it has to POST to this same origin, over https or on this machine)'])]
     public function a_page_behind_a_sign_in_says_how_to_have_it_checked(string $signIn, string $says): void
     {
         $view = ['status' => 200, 'html' => true, 'findings' => [], 'stylesheets' => [], 'landed' => '/login', 'signIn' => $signIn];
@@ -199,6 +200,13 @@ final class PageCheckVerificationTest extends TestCase
         self::assertSame(VerificationResult::STATUS_SKIPPED, $result->status);
         self::assertFalse($result->required);
         self::assertSame('/ answers 302 to /gallery, checked there in light and dark: no finding', $result->signal);
+
+        // Review, dev#403: to a sign-in form with no account given, it also says how to be opened.
+        $view = ['signIn' => 'needed'] + $view;
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/', 'modes' => ['light' => $view, 'dark' => $view]]));
+        $result = $this->check('/', 'run-1');
+        self::assertFalse($result->required);
+        self::assertSame('/ answers 302 to /gallery, checked there in light and dark: no finding; to have the page itself opened, set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site', $result->signal);
     }
 
     /** Each condition that makes a redirect deliberate, broken one at a time: it stays required. */
@@ -212,6 +220,8 @@ final class PageCheckVerificationTest extends TestCase
             'another landing in dark' => [$good, ['landed' => '/elsewhere'] + $good],
             'another site' => [['landed' => 'https://other.example/'] + $good, ['landed' => 'https://other.example/'] + $good],
             'a finding on the landing page' => [['findings' => ['color-contrast x2']] + $good, $good],
+            'a sign-in that refused the account' => [['signIn' => 'refused'] + $good, ['signIn' => 'refused'] + $good],
+            'a sign-in the account was not typed into' => [['signIn' => 'unsafe'] + $good, ['signIn' => 'unsafe'] + $good],
             'an error on the landing page' => [['status' => 500] + $good, ['status' => 500] + $good],
         ];
         foreach ($cases as $name => [$light, $dark]) {
