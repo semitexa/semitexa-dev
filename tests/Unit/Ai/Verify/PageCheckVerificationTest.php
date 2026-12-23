@@ -82,6 +82,8 @@ final class PageCheckVerificationTest extends TestCase
             self::assertFalse(PageRoutes::isPage(['path' => $action] + $page), "{$action} acts when opened");
         }
         self::assertFalse(PageRoutes::isPage(['accessType' => 'protected'] + $page));
+        self::assertTrue(PageRoutes::isPage(['accessType' => 'protected'] + $page, signedIn: true), 'the check has an account');
+        self::assertFalse(PageRoutes::isPage(['accessType' => 'service'] + $page, signedIn: true), 'a machine reads it, not an account');
         self::assertFalse(PageRoutes::isPage(['methods' => ['POST']] + $page));
         self::assertTrue(PageRoutes::isPage($page + ['transport' => 'http']), 'plain HTTP is a page');
         self::assertTrue(PageRoutes::isPage($page + ['transport' => TransportType::Http]), 'plain HTTP, as the enum');

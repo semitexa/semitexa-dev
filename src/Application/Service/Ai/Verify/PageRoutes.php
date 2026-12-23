@@ -13,7 +13,7 @@ use Semitexa\Ssr\Application\Service\Layout\LayoutSlotRegistry;
 
 /**
  * The routes a browser can open as they are, for {@see PageCheckTargets}:
- * GET, public, no parameter in the path, producing HTML when they say what they
+ * GET, public (protected too when the check has an account), no parameter in the path, producing HTML when they say what they
  * produce, and not one whose last segment names an action: a GET that logs out,
  * starts a sign-in or submits does it on every check, twice (review dev#216). Each named by the module it belongs
  * to, as routes:list names it ("semitexa-demo" for a package, the module's own
@@ -24,7 +24,7 @@ final class PageRoutes
     private const ACTIONS = '#/(?:log-?out|sign-?out|log-?in|sign-?in|start|callback|submit|delete|remove|unsubscribe|confirm|verify|reset|export|download)$#i';
 
     /** @return list<array{path: string, module: string, file: string, template: string, slots: list<string>, sources: list<string>}> */
-    public static function of(?AttributeDiscovery $discovery, ?ModuleRegistry $modules): array
+    public static function of(?AttributeDiscovery $discovery, ?ModuleRegistry $modules, bool $signedIn = false): array
     {
         if ($discovery === null) {
             return [];
@@ -33,7 +33,7 @@ final class PageRoutes
         $routes = [];
         // Enriched: with the response class and the handlers, whose files sourcesOf() reads.
         foreach ($discovery->getEnrichedRoutes() as $route) {
-            if (self::isPage($route)) {
+            if (self::isPage($route, $signedIn)) {
                 $class = (string) ($route['class'] ?? '');
                 $routes[] = [
                     'path' => (string) $route['path'],
@@ -122,14 +122,28 @@ final class PageRoutes
         return array_values(array_unique($files));
     }
 
-    /** @param array<string, mixed> $route as route discovery gives it */
-    public static function isPage(array $route): bool
+    /**
+     * Whether the page check was given an account of this site: in the app's own environment, or by
+     * the caller, which bin/semitexa says without passing the account itself.
+     */
+    public static function signedIn(): bool
+    {
+        $set = static fn (string $name): bool => (string) getenv($name) !== '';
+
+        return $set('SEMITEXA_VERIFY_ACCOUNT') || ($set('CMS_E2E_EMAIL') && $set('CMS_E2E_PASSWORD'));
+    }
+
+    /**
+     * @param array<string, mixed> $route as route discovery gives it
+     * @param bool $signedIn the check has an account: a protected page is one it can open
+     */
+    public static function isPage(array $route, bool $signedIn = false): bool
     {
         $methods = $route['methods'] ?? [$route['method'] ?? 'GET'];
         $access = $route['accessType'] ?? null;
         $access = $access instanceof PayloadAccessType ? $access->value : $access;
         $path = is_string($route['path'] ?? null) ? $route['path'] : '';
-        if (!in_array('GET', (array) $methods, true) || $access !== 'public' || $path === '' || str_contains($path, '{') || preg_match(self::ACTIONS, rtrim($path, '/')) === 1) {
+        if (!in_array('GET', (array) $methods, true) || !in_array($access, $signedIn ? ['public', 'protected'] : ['public'], true) || $path === '' || str_contains($path, '{') || preg_match(self::ACTIONS, rtrim($path, '/')) === 1) {
             return false;
         }
         // A route that streams (an SSE feed, a raw stream) answers a live connection, not a document; it says so in its transport.

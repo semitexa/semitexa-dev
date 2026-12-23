@@ -390,6 +390,33 @@ final class PagesThatShowTheChangeTest extends TestCase
         self::assertSame([VerificationResult::STATUS_SKIPPED, VerificationResult::STATUS_PASS], [$settled[0]->status, $settled[1]->status]);
     }
 
+    /** tk-verify-opens-pages-that-answer-401: /os/act answers 302 to /os, which loads none of a window's stylesheets. */
+    #[Test]
+    public function a_deliberate_redirect_to_a_page_without_the_stylesheet_is_excused_only_when_another_page_showed_it(): void
+    {
+        $sheet = 'http://localhost/assets/showcase-kit/css/nav.css';
+        $view = ['landed' => '/', 'firstStatus' => 302] + $this->clean()['light'];
+        $this->seen('/act', ['light' => $view, 'dark' => $view]);
+        $moved = $this->check('/act', [self::NAV]);
+        self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$moved->status, $moved->required]);
+        self::assertStringContainsString('no other opened page showed nav.css', $this->checker()->settle([$moved])[0]->signal);
+
+        $this->seen('/users', $this->clean([$sheet]));
+        $settled = $this->checker()->settle([$moved, $this->check('/users', [self::NAV])])[0];
+        self::assertSame([VerificationResult::STATUS_SKIPPED, false, []], [$settled->status, $settled->required, $settled->target->triggeredBy]);
+        self::assertSame('/act answers 302 to /, checked there in light and dark: no finding and does not load every changed stylesheet; another opened page showed them', $settled->signal);
+
+        // A template it was opened for is not shown by a stylesheet seen elsewhere (review, dev#406).
+        $template = 'packages/semitexa-demo/src/Application/View/templates/pages/home.html.twig';
+        $both = $this->checker()->settle([$this->check('/act', [$template, self::NAV]), $this->check('/users', [self::NAV])])[0];
+        self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$both->status, $both->required]);
+        self::assertStringContainsString('no other opened page showed home.html.twig', $both->signal);
+
+        // A bounce by script is no redirect on purpose, whatever another page showed.
+        $this->seen('/act', ['light' => ['firstStatus' => 200] + $view, 'dark' => ['firstStatus' => 200] + $view]);
+        self::assertSame(VerificationResult::STATUS_INCOMPLETE, $this->checker()->settle([$this->check('/act', [self::NAV]), $this->check('/users', [self::NAV])])[0]->status);
+    }
+
     /** Anything wrong with the page itself is a failure, and no other page excuses it. */
     #[Test]
     public function a_404_by_design_with_a_finding_of_its_own_stays_a_failure(): void
