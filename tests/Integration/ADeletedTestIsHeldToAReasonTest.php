@@ -131,7 +131,7 @@ final class ADeletedTestIsHeldToAReasonTest extends TestCase
 
     private function git(string ...$arguments): string
     {
-        exec('git -c user.name=t -c user.email=t@example.test -C ' . escapeshellarg($this->root . '/' . rtrim(self::AT, '/')) . ' ' . implode(' ', array_map(escapeshellarg(...), $arguments)) . ' 2>&1', $out, $exit);
+        exec('git -c user.name=t -c user.email=t@example.test -c commit.gpgsign=false -C ' . escapeshellarg($this->root . '/' . rtrim(self::AT, '/')) . ' ' . implode(' ', array_map(escapeshellarg(...), $arguments)) . ' 2>&1', $out, $exit);
         self::assertSame(0, $exit, implode(' ', $arguments) . ': ' . implode("\n", $out));
 
         return implode("\n", $out);

@@ -117,23 +117,31 @@ final class CommitCoverageTest extends TestCase
     #[Test]
     public function a_merge_is_asked_only_about_the_tests_it_takes_away_itself(): void
     {
+        $named = static fn (string ...$tests): array => array_map(static fn (string $test): string => "packages/semitexa-one/tests/{$test}Test.php", array_values($tests));
         mkdir($this->repo . '/tests');
-        $this->write('tests/SideTest.php', "<?php // side\n");
-        $this->write('tests/MergeTest.php', "<?php // merge\n");
+        foreach (['Side', 'Again', 'Merge'] as $test) {
+            $this->write("tests/{$test}Test.php", "<?php // {$test}\n");
+        }
         $this->commit('tests');
         $this->git('checkout', '-q', '-b', 'side');
         unlink($this->repo . '/tests/SideTest.php');
+        unlink($this->repo . '/tests/AgainTest.php');
         $this->commit('side');
+        $this->write('tests/AgainTest.php', "<?php // Again\n");
+        $this->commit('side has one of them again');
         $this->git('checkout', '-q', '-');
         $this->write('src/Selected.php', "<?php // A\n");
+        $this->write('tests/LateTest.php', "<?php // side branched off before it\n");
         $this->commit('A');
         $this->git('merge', '-q', '--no-ff', '--no-commit', 'side');
-        unlink($this->repo . '/tests/MergeTest.php');
+        foreach (['Again', 'Late', 'Merge'] as $test) {
+            unlink($this->repo . "/tests/{$test}Test.php");
+        }
         $this->commit('merge');
 
         $coverage = new CommitCoverage($this->root);
-        self::assertSame(['packages/semitexa-one/tests/SideTest.php'], $coverage->testsTakenAway('packages/semitexa-one', 'side'));
-        self::assertSame(['packages/semitexa-one/tests/MergeTest.php'], $coverage->of(self::checked(...['src/Selected.php' => "<?php // A\n"]), 'HEAD')['unchecked']);
+        self::assertSame($named('Again', 'Side'), $coverage->testsTakenAway('packages/semitexa-one', 'side~1'));
+        self::assertSame($named('Again', 'Late', 'Merge'), $coverage->of(self::checked(...['src/Selected.php' => "<?php // A\n"]), 'HEAD')['unchecked']);
     }
 
     #[Test]

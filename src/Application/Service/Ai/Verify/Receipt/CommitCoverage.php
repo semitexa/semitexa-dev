@@ -139,7 +139,7 @@ final readonly class CommitCoverage
             return null;
         }
         $asked = [];
-        $merged = null;
+        $parents = null;
         $fields = explode("\0", rtrim($listing, "\0"));
         for ($i = 0; $i + 1 < count($fields); $i += 2) {
             [$there, $path] = [$fields[$i] !== 'D', $fields[$i + 1]];
@@ -147,10 +147,9 @@ final readonly class CommitCoverage
                 if (!self::isTest($path)) {
                     continue;
                 }
-                // What a merged side had deleted is asked of that side's own commit.
-                $merged ??= array_slice(explode(' ', trim((string) $this->git($repository, ['rev-list', '--parents', '-n', '1', $sha]))), 2);
-                foreach ($merged as $side) {
-                    if ($this->git($repository, ['--literal-pathspecs', 'ls-tree', '--name-only', $side, '--', $path]) === '') {
+                $parents ??= explode(' ', trim((string) $this->git($repository, ['rev-list', '--parents', '-n', '1', $sha])));
+                foreach (array_slice($parents, 2) as $side) {
+                    if ($this->deletedBy($repository, $parents[1], $side, $path)) {
                         continue 2;
                     }
                 }
@@ -159,6 +158,16 @@ final readonly class CommitCoverage
         }
 
         return $asked;
+    }
+
+    /**
+     * Whether a side of a merge had deleted the test: then its own commit is asked about it. A side
+     * that branched off before the test was written lacks it as well, and has no such commit.
+     */
+    private function deletedBy(string $repository, string $first, string $side, string $path): bool
+    {
+        return $this->git($repository, ['--literal-pathspecs', 'ls-tree', '--name-only', $side, '--', $path]) === ''
+            && trim((string) $this->git($repository, ['--literal-pathspecs', 'log', '-n', '1', '--format=%H', '--diff-filter=D', $first . '..' . $side, '--', $path])) !== '';
     }
 
     private static function isTest(string $path): bool
