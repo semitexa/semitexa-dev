@@ -14,7 +14,7 @@
             "blind": "routes with path parameters or behind authentication beyond their refusal, POST flows, repetition that differs only in bindings (an N+1 over distinct ids), and redacted bindings that differ in value but mask the same"
         },
         "requests.query-shapes": {
-            "total": 52,
+            "total": 57,
             "breakdown": {
                 "GET /demo/api/active-version": 3,
                 "GET /demo/api/rest-api": 1,
@@ -37,11 +37,14 @@
                 "GET /playground": 2,
                 "GET /playground/orm": 7,
                 "GET /replication-demo": 1,
-                "GET /ui-playground/admin/demo-submissions": 1,
+                "GET /ui-playground/admin/demo-submissions": 2,
                 "GET /ui-playground/admin/demo-submissions/feed": 1,
-                "GET /ui-playground/admin/leads": 1,
+                "GET /ui-playground/admin/leads": 2,
+                "GET /ui-playground/admin/leads-two-up": 1,
                 "GET /ui-playground/admin/leads/feed": 2,
+                "GET /ui-playground/admin/pings": 1,
                 "GET /ui-playground/admin/pings/feed": 2,
+                "GET /ui-playground/components/grid": 1,
                 "GET /ui-playground/primitives/buttons": 2
             },
             "sees": "per GET route without path parameters: distinct SQL shapes (whitespace collapsed, IN lists folded) in one traced request",
@@ -1760,6 +1763,35 @@
                 }
             },
             "reason": "GET /demo/api/rest-api reads the showcase product from demo_products (one shape) since semitexa-demo 8356b72 (2026-10-16) linked the REST showcase to a product the demo tenant has; the 0 was locked on 2026-10-07, before that page queried anything. 19 other routes dropped one shape each (per-worker demo caches), so the total falls 70 -> 52"
+        },
+        {
+            "at": "2026-12-24",
+            "metric": "requests.query-shapes",
+            "from": 52,
+            "to": 57,
+            "keys": {
+                "GET /ui-playground/admin/demo-submissions": {
+                    "from": 1,
+                    "to": 2
+                },
+                "GET /ui-playground/admin/leads": {
+                    "from": 1,
+                    "to": 2
+                },
+                "GET /ui-playground/admin/leads-two-up": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/admin/pings": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/components/grid": {
+                    "from": 0,
+                    "to": 1
+                }
+            },
+            "reason": "platform.grid speaks the page's language (tk-ui-grid-filter-bar-and-words): a page whose only translated words are the grid's now reads the site's own translations once per request, one indexed query, as every page that translates already does"
         }
     ]
 }
