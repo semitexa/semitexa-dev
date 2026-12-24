@@ -134,7 +134,8 @@ final readonly class CommitCoverage
         // A merge lists its changes against its first parent (-m --first-parent):
         // the plain listing is empty for one. A listing git cannot give is
         // the repository unresolved, never "nothing committed".
-        $listing = $this->git($repository, ['show', '--format=', '--name-status', '--no-renames', '-m', '--first-parent', '-z', $sha]);
+        // Without the signature a developer's git may be set to print before it (log.showSignature).
+        $listing = $this->git($repository, ['show', '--no-show-signature', '--format=', '--name-status', '--no-renames', '-m', '--first-parent', '-z', $sha]);
         if ($listing === null) {
             return null;
         }
@@ -149,7 +150,7 @@ final readonly class CommitCoverage
                 }
                 $parents ??= explode(' ', trim((string) $this->git($repository, ['rev-list', '--parents', '-n', '1', $sha])));
                 foreach (array_slice($parents, 2) as $side) {
-                    if ($this->deletedBy($repository, $parents[1], $side, $path)) {
+                    if ($this->tookAway($side, $repository, $parents[1], $path)) {
                         continue 2;
                     }
                 }
@@ -161,13 +162,18 @@ final readonly class CommitCoverage
     }
 
     /**
-     * Whether a side of a merge had deleted the test: then its own commit is asked about it. A side
-     * that branched off before the test was written lacks it as well, and has no such commit.
+     * Whether a merged side took the test away: the first parent has it as it was when the two
+     * parted, and the side ends without it. Then a commit of the side's own is asked about it. Any
+     * other test the merge leaves out, written or changed since or still on that side, it takes
+     * away itself.
      */
-    private function deletedBy(string $repository, string $first, string $side, string $path): bool
+    private function tookAway(string $side, string $repository, string $first, string $path): bool
     {
-        return $this->git($repository, ['--literal-pathspecs', 'ls-tree', '--name-only', $side, '--', $path]) === ''
-            && trim((string) $this->git($repository, ['--literal-pathspecs', 'log', '-n', '1', '--format=%H', '--diff-filter=D', $first . '..' . $side, '--', $path])) !== '';
+        $at = fn (string $commit): ?string => $this->git($repository, ['--literal-pathspecs', 'ls-tree', $commit, '--', $path]);
+        $there = $at($first);
+
+        return $there !== null && $at($side) === ''
+            && $at(trim((string) $this->git($repository, ['merge-base', $first, $side]))) === $there;
     }
 
     private static function isTest(string $path): bool
