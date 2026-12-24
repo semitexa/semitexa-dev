@@ -88,10 +88,11 @@ final class MergeGateVerdictTest extends TestCase
     }
 
     /**
-     * CodeRabbit writes body findings under "Outside diff range", and since
-     * 2026-10-29 also as "Follow-up findings" or "Follow-up Comments":
-     * semitexa-dev#163 merged past two of those, because only the first was
-     * matched.
+     * The filter gh is given, to the letter. CodeRabbit writes body findings
+     * under "Outside diff range", and since 2026-10-29 also as "Follow-up
+     * findings" or "Follow-up Comments": semitexa-dev#163 merged past two of
+     * those, because only the first was matched. The recorded reviews below
+     * say what each part of it is for.
      */
     #[Test]
     public function both_kinds_of_review_body_finding_are_read(): void
@@ -99,7 +100,12 @@ final class MergeGateVerdictTest extends TestCase
         $this->outside(reviews: [[]], comments: [[]]);
 
         self::assertSame(
-            '.[] | select(.user.login == "coderabbitai[bot]" and any((.body // "") | split("Nitpick comments:? \\\\(?[0-9]"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|(^|\\\\n)#### Architecture Findings *(\\\\n|$)|(Minor|Major|Critical) comments:? \\\\(?[0-9]|Additional comments:? \\\\(?[0-9][^\\\\x00]*?\\\\n`[0-9]+(-[0-9]+)?`: (\\\\*\\\\*[^*\\\\n]+\\\\*\\\\* [^*\\\\n]{1,3} ){0,3}\\\\*\\\\*[^*\\\\n]* (Major|Critical)\\\\*\\\\*"; "i"))) | .id',
+            <<<'JQ'
+            def body_has_finding:
+                any(split("Nitpick comments(:? \\(?[0-9]|\")"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|(^|\\n)#### Architecture Findings *(\\n|$)|(Minor|Major|Critical) comments:? \\(?[0-9]|(^|\\n)(Minor|Major|Critical) comments: *\\r?\\n|Additional comments(:? \\(?[0-9]|\")[^\\x00]*?(\\n`[0-9]+(-[0-9]+)?`: (\\*\\*[^*\\n]+\\*\\* [^*\\n]{1,3} ){0,3}\\*\\*[^*\\n]* |· <strong>)(Major|Critical)(\\*\\*|</strong>)"; "i"))
+                or ((split("(Nitpick|Additional) comments(:? \\(?[0-9]+\\)?</summary>|\")"; "i")[0] // "") | test("<!-- cr-comment:v1:"));
+            .[] | select(.user.login == "coderabbitai[bot]" and ((.body // "") | body_has_finding)) | .id
+            JQ,
             (string) file_get_contents($this->dir . '/reviews-filter'),
         );
     }
@@ -283,18 +289,125 @@ final class MergeGateVerdictTest extends TestCase
         self::assertSame([0, ['READY']], $this->recordedReviews('core-242', edit: $edit));
     }
 
-    /** pr-review.sh lists the same reviews as kind=review: its pattern is the gate's, to the letter. */
+    /**
+     * CodeRabbit's layout of December has other headings: semitexa-mail#37
+     * was merged on 2026-12-14 while review 6324337626 held a Major under
+     * "### Outside the diff (1)", which the gate did not read, and a mail that
+     * had failed went out again until 2026-12-24.
+     */
+    #[Test]
+    public function a_finding_under_a_heading_of_the_new_layout_is_counted(): void
+    {
+        self::assertSame([0, ['FIX:outside-1']], $this->recordedReviews('mail-37'));
+        self::assertSame([0, ['READY']], $this->recordedReviews('mail-37', withComment: 'Fixed in 7a33eff (review 6324337626).'));
+    }
+
+    /**
+     * The next new heading is read as well: what counts is the mark CodeRabbit
+     * leaves after a finding that has no thread. Here both places that name
+     * the group, the heading and the list of what to fix, name one nobody knows.
+     */
+    #[Test]
+    public function a_finding_under_a_heading_nobody_knows_is_counted_by_its_mark(): void
+    {
+        $edit = static function (string $body): string {
+            $named = str_contains($body, '### Outside the diff (1)');
+            $edited = str_replace(['### Outside the diff (1)', "\nOutside diff comments:\n"], ['### Something new (1)', "\nSomething new:\n"], $body, $count);
+            self::assertSame($named ? 2 : 0, $count, 'the heading and the list of what to fix');
+
+            return $edited;
+        };
+
+        $unmarked = static fn(string $body): string => (string) preg_replace('/<!-- cr-comment:v1:[0-9a-f]+ -->/', '', $edit($body));
+
+        self::assertSame([0, ['FIX:outside-1']], $this->recordedReviews('mail-37', edit: $edit));
+        self::assertSame([0, ['READY']], $this->recordedReviews('mail-37', edit: $unmarked), 'it is the mark that is read');
+    }
+
+    /**
+     * Review 6495371291 of semitexa-mcp#19 holds two Minors in "Additional
+     * comments", and its own list of what to fix names them under "Minor
+     * comments:": they are verified, unlike the rest of such a section.
+     */
+    #[Test]
+    public function a_minor_additional_comment_that_the_review_asks_to_fix_is_counted(): void
+    {
+        self::assertSame([0, ['FIX:outside-1']], $this->recordedReviews('mcp-19', withoutComment: 8031962170));
+        self::assertSame([0, ['READY']], $this->recordedReviews('mcp-19'));
+    }
+
+    /**
+     * In the new layout the section is a badge, named by the picture's alt
+     * text: review 6462460976 of semitexa-cms#27 holds a Major there, and
+     * review 6488316574 of semitexa-tictactoe#15 a Minor, which holds no gate
+     * as in the older layout, though it carries CodeRabbit's mark.
+     */
+    #[Test]
+    public function the_badge_of_an_additional_comment_decides_in_the_new_layout_too(): void
+    {
+        self::assertSame([0, ['FIX:outside-1']], $this->recordedReviews('cms-27', withoutComment: 7956243063));
+        self::assertSame([0, ['READY']], $this->recordedReviews('cms-27'));
+
+        self::assertSame([0, ['READY']], $this->recordedReviews('tictactoe-15', withoutComment: 8012695321));
+        $major = static function (string $body): string {
+            $edited = str_replace('· <strong>Minor</strong> ·', '· <strong>Major</strong> ·', $body, $count);
+            self::assertSame(1, $count, 'the recorded entry line');
+
+            return $edited;
+        };
+        self::assertSame([0, ['FIX:outside-1']], $this->recordedReviews('tictactoe-15', withoutComment: 8012695321, edit: $major));
+    }
+
+    /**
+     * A section of nitpicks named by a picture ends the search for a badge, as
+     * one named in words does: they are optional whatever their severity. No
+     * recorded review has one yet, so the recorded section is written again
+     * under that name (review 6497863542 of semitexa-dev#411).
+     */
+    #[Test]
+    public function a_major_nitpick_is_not_a_major_additional_comment_in_the_new_layout_either(): void
+    {
+        $withNitpicks = static fn (string $additional, string $nitpick): \Closure => static function (string $body) use ($additional, $nitpick): string {
+            self::assertSame(1, preg_match('~<details>\n<summary>[^\n]*alt="Additional comments".*?\n</details>\n~s', $body, $section));
+            $as = static function (string $severity, string $section): string {
+                $edited = str_replace('· <strong>Minor</strong> ·', "· <strong>$severity</strong> ·", $section, $count);
+                self::assertSame(1, $count, 'the recorded entry line');
+
+                return $edited;
+            };
+            $nitpicks = str_replace(['alt="Additional comments"', 'additional-comments'], ['alt="Nitpick comments"', 'nitpick-comments'], $as($nitpick, $section[0]), $named);
+            self::assertGreaterThan(1, $named);
+
+            return str_replace($section[0], $as($additional, $section[0]) . "\n" . $nitpicks, $body);
+        };
+
+        self::assertSame([0, ['READY']], $this->recordedReviews('tictactoe-15', withoutComment: 8012695321, edit: $withNitpicks('Minor', 'Major')));
+        self::assertSame([0, ['FIX:outside-1']], $this->recordedReviews('tictactoe-15', withoutComment: 8012695321, edit: $withNitpicks('Major', 'Minor')));
+    }
+
+    /**
+     * An "Architecture context" stands under an inline comment and says more
+     * of the same: that comment has its thread, where it is answered. Review
+     * 6449871037 of semitexa-core#338 has one, and its list of what to fix
+     * repeats it under "Architecture findings:".
+     */
+    #[Test]
+    public function the_architecture_context_of_an_inline_comment_is_no_finding_of_the_body(): void
+    {
+        self::assertStringContainsString("\nArchitecture findings:\n", self::recordedBody('core-338', 6449871037));
+        self::assertSame([0, ['READY']], $this->recordedReviews('core-338', withoutComment: 7929408421));
+    }
+
+    /** pr-review.sh lists the same reviews as kind=review: it asks the gate's own definition. */
     #[Test]
     public function the_review_queue_reads_review_bodies_by_the_gates_pattern(): void
     {
-        $scripts = dirname(__DIR__, 3) . '/resources/skills/codereview/scripts/';
-        $pattern = static function (string $script) use ($scripts): string {
-            self::assertSame(1, preg_match('/any\([^|]*\| (split\(.*\)\[\]; test\("Outside diff range.*"; "i"\))/', (string) file_get_contents($scripts . $script), $m), $script);
+        $queue = (string) file_get_contents(dirname(__DIR__, 3) . '/resources/skills/codereview/scripts/pr-review.sh');
 
-            return $m[1];
-        };
-
-        self::assertSame($pattern('merge-gate.sh'), $pattern('pr-review.sh'));
+        self::assertStringContainsString("\n. \"$(cd \"$(dirname \"$0\")\" && pwd)/merge-gate.sh\"\n", $queue);
+        self::assertStringContainsString("--slurpfile extra \"\$TMPDIR/pr_extra.json\" \"\$REVIEW_BODY_FINDING\"'\n", $queue);
+        self::assertSame(1, preg_match('/\n +def body_finding:\n +(.*);\n/', $queue, $m));
+        self::assertSame('.user == "coderabbitai[bot]" and (text | body_has_finding)', $m[1]);
     }
 
     /** The harness itself: a request for another pull request, or a malformed one, gets no fixture. */
@@ -305,15 +418,24 @@ final class MergeGateVerdictTest extends TestCase
         self::assertSame(1, $this->recordedReviews('ssr-192', asked: 'semitexa/semitexa-ssr-192')[0]);
     }
 
+    private static function recordedBody(string $pr, int $review): string
+    {
+        /** @var list<array{id: int, body: string}> $recorded */
+        $recorded = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/Fixtures/Skills/merge-gate/' . $pr . '-reviews.json'), true, flags: JSON_THROW_ON_ERROR);
+
+        return array_column($recorded, 'body', 'id')[$review];
+    }
+
     /**
      * The verdict over the recorded reviews and issue comments of a pull
      * request (<repository>-<number>), asked for as the sweep asks: slug and
      * number apart. The fake gh serves that pull request alone and fails any
-     * other request; it answers as gh does after --jq, with the pattern
-     * taken from the filter it was given: the ids of CodeRabbit's reviews
-     * whose body matches it (in one of the pieces the filter splits it into), and the ids named in other people's comments.
+     * other request; it answers as gh does after --jq, with the four patterns
+     * of the rule it was given (and fails on a rule of another shape): the ids
+     * of CodeRabbit's reviews whose body holds a finding by it, and the ids named in other people's comments.
      * $withComment is one more comment of the author, $edit rewrites each
-     * recorded review body.
+     * recorded review body. The recordings of December are without the empty
+     * reviews and CodeRabbit's own comments, which the gate does not read.
      *
      * @param (\Closure(string): string)|null $edit
      * @return array{int, list<string>}
@@ -346,13 +468,17 @@ final class MergeGateVerdictTest extends TestCase
                 exit(1);
             }
             if (str_contains($path, '/reviews')) {
-                preg_match('/test\("(.*)"; "i"\)/', $filter, $m) || exit(1);
-                $pattern = '~' . json_decode('"' . $m[1] . '"', flags: JSON_THROW_ON_ERROR) . '~i';
-                $between = preg_match('/split\("(.*?)"; "i"\)\[\]; test\(/', $filter, $s) === 1 ? '~' . json_decode('"' . $s[1] . '"', flags: JSON_THROW_ON_ERROR) . '~i' : null;
+                $text = '"((?:[^"\\\\]|\\\\.)*)"';
+                $rule = '~^def body_has_finding:\s+any\(split\(' . $text . '; "i"\)\[\]; test\(' . $text . '; "i"\)\)\s+or \(\(split\(' . $text . '; "i"\)\[0\] // ""\) \| test\(' . $text . '\)\);\s+\.\[\] \| select\(\.user\.login == "coderabbitai\[bot\]" and \(\(\.body // ""\) \| body_has_finding\)\) \| \.id$~';
+                if (preg_match($rule, $filter, $m) !== 1) {
+                    fwrite(STDERR, "not the rule this gh can apply:\n$filter\n");
+                    exit(1);
+                }
+                [$nitpicks, $finding, $apart, $mark] = array_map(static fn(string $p): string => '~' . json_decode('"' . $p . '"', flags: JSON_THROW_ON_ERROR) . '~', array_slice($m, 1));
                 foreach (json_decode((string) file_get_contents('{reviews}'), true, flags: JSON_THROW_ON_ERROR) as $review) {
-                    $found = 0;
-                    foreach ($between === null ? [(string) $review['body']] : (array) preg_split($between, (string) $review['body']) as $piece) {
-                        $found = preg_match($pattern, (string) $piece);
+                    $found = preg_match($mark, ((array) preg_split($apart . 'i', (string) $review['body']))[0]);
+                    foreach ($found === 0 ? (array) preg_split($nitpicks . 'i', (string) $review['body']) : [] as $piece) {
+                        $found = preg_match($finding . 'i', (string) $piece);
                         if ($found !== 0) {
                             break;
                         }

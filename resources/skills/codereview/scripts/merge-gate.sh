@@ -15,12 +15,10 @@
 # READY needs every one of: no unresolved thread, no thread whose last
 # CodeRabbit reply says the finding is not addressed (bot_unaddressed below),
 # no finding left unanswered
-# in a review body ("Outside diff range", the "Follow-up findings" /
-# "Follow-up Comments" blocks CodeRabbit writes since 2026-10-29, a "Minor /
-# Major / Critical comments: <n>" section, or a Major or Critical entry of an
-# "Additional comments" section) (those live outside the threads and
-# passed as clean when only threads were counted), a finished review, and a
-# CLEAN merge state. "Review rate limited" is a skipped review, never a pass.
+# in a review body (REVIEW_BODY_FINDING below says what is one: they live
+# outside the threads and passed as clean when only threads were counted), a
+# finished review, and a CLEAN merge state. "Review rate limited" is a skipped
+# review, never a pass.
 merge_verdict() {
     local unresolved=$1 outside=$2 status=$3 conclusion=$4 title=$5 merge_state=$6 unaddressed=${7:-0}
 
@@ -45,52 +43,65 @@ merge_verdict() {
     fi
 }
 
-# The findings in review bodies nobody answered on <owner/repo> PR <n>:
-# "Outside diff range", and "Follow-up findings" / "Follow-up Comments"
-# (CodeRabbit's newer blocks for the same thing — semitexa-dev#163 merged past
-# two of them on 2026-10-29 because only the first was matched, and #164's own
-# review used the second heading the same night). Those live in review bodies, not threads: a CodeRabbit review carrying them
-# counts until a comment of someone else names its id (pr-reply.sh
-# --kind=review writes a link to it). So does a review with a "Minor comments:
-# <n>", "Major comments: <n>" or "Critical comments: <n>" section, findings
-# CodeRabbit writes in the body and nowhere else: semitexa-ssr#192 was merged
-# on 2026-11-21 with review 6002171521's Minor (SsePendingSweep.php 94) never
-# answered, and #193 read READY over 6002907626. An "Additional comments:
-# <n>" section counts for its Major and Critical entries alone (operator,
-# 2026-11-21): CodeRabbit marks what it puts there "Unverified finding ... not
-# a verified issue", and six of the 97 reviews with such a section read in
-# nine Semitexa repositories that day held a Major, none answered where looked
-# (semitexa-core#242's review 5931344628: a read refused by the breaker
-# another request opened).
-# An entry is the line that opens with its line range, and the severity is the
-# bold badge on that line, the icon and the word as CodeRabbit writes them now,
-# or the emoji form of its older reviews, after the category:
-#   `215-215`: **<picture><img src=".../major-16.svg" ...></picture> Major** · **Stability & Availability** · **Heavy lift**
-#   `84-84`: **🗄️ Data Integrity & Integration** | **🟠 Major** | **⚡ Quick win**
-# A Minor or Trivial badge, an entry with a category and no severity, and
-# "LGTM!" match none of it. No Critical was among them: it is read by the same
-# rule, on the word. The pattern looks from the heading to the first such line
-# and not for where the section ends: what can follow it with a Major on an
-# entry line is a section counted anyway, or "Nitpick comments: <n>", so the
-# body is read in the pieces between those headings and a Major nitpick after
-# a Minor additional entry is in another piece (review of semitexa-dev#303;
-# gh's jq has no way to say "up to that heading" inside the pattern).
-# "[^\x00]" is any character, a line
-# break too: jq 1.7 fails on "[\s\S]" under the "i" flag, and gh's own jq
-# knows no lookahead, so the pattern keeps to what both and PCRE read alike.
-# So does an "#### Architecture Findings" section (CodeRabbit's layout since
-# 2026-12: findings about the change as a whole, in the body and in no thread):
-# semitexa-core#329 was merged on 2026-12-18 over four of them, one real (a
-# project .env could open a preview's egress). Its "#### Inline Comments" are
-# threads as well, and the threads count them already.
+# What counts as a finding in a review body: a jq definition, asked of the
+# body as a string. The gate (outside_unanswered below) and the fix queue
+# (pr-review.sh, which sources this file) both read bodies by it.
+#
+# CodeRabbit writes such findings in the body and in no thread:
+# - "Outside diff range", "Follow-up findings", "Follow-up Comments":
+#   semitexa-dev#163 was merged past two of the newer headings on 2026-10-29,
+#   because only the first was matched.
+# - "Minor / Major / Critical comments: <n>": semitexa-ssr#192 was merged on
+#   2026-11-21 with review 6002171521's Minor never answered.
+# - "#### Architecture Findings", about the change as a whole: semitexa-core#329
+#   was merged on 2026-12-18 over four of them, one real (a project .env could
+#   open a preview's egress). The "Architecture context" under an inline
+#   comment is not one: that comment has its thread.
+# - An entry of an "Additional comments" section, for a Major or Critical badge
+#   alone (operator, 2026-11-21): CodeRabbit marks what it puts there
+#   "Unverified finding ... not a verified issue", and six of the 97 reviews
+#   with such a section read that day held a Major, none answered where looked
+#   (semitexa-core#242's review 5931344628). The badge is the bold word on the
+#   entry's line, in any of three layouts:
+#     `215-215`: **<picture>...</picture> Major** · **Stability & Availability**
+#     `84-84`: **🗄️ Data Integrity & Integration** | **🟠 Major** | **⚡ Quick win**
+#     <code>src/A.php</code>, lines <code>36</code> · <strong>...</strong> · <strong>Major</strong>
+#   A Minor of that section counts when the review's own list of what to fix
+#   has it, under a line "Minor comments:".
+# - Whatever stands before the first "Additional comments" and "Nitpick
+#   comments" heading and carries `<!-- cr-comment:v1:<id> -->`, the mark
+#   CodeRabbit leaves after a finding that has no thread. Its layout of December
+#   heads them in new ways ("### Outside the diff (1)", "### Additional
+#   findings (4)", a badge whose name is the picture's alt text), and
+#   semitexa-mail#37 was merged on 2026-12-14 over a Major under the first: a
+#   mail that had failed was sent again. The mark is read instead of the
+#   heading, so the next new heading holds the gate as well.
 # Not counted: "Nitpick comments" (CodeRabbit's own word for optional; none of
-# the five such reviews of November was answered). Both lists are read to the end: a PR
-# with more reviews or comments than one page hid the later ones (40 reviews
-# and 100 comments before 2026-10-29). A failed read fails the caller.
+# the five such reviews of November was answered), a Minor, a Trivial or an
+# entry without a severity that stands in "Additional comments" alone, "LGTM!".
+#
+# The search for a badge starts at the "Additional comments" heading and does
+# not look for where the section ends: what can follow it with a Major is a
+# section counted anyway, or "Nitpick comments", so the body is read in the
+# pieces between those headings (review of semitexa-dev#303; gh's jq has no way
+# to say "up to that heading" inside the pattern). "[^\x00]" is any character,
+# a line break too: jq 1.7 fails on "[\s\S]" under the "i" flag, and gh's own
+# jq knows no lookahead, so the patterns keep to what both and PCRE read alike.
+REVIEW_BODY_FINDING='def body_has_finding:
+    any(split("Nitpick comments(:? \\(?[0-9]|\")"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|(^|\\n)#### Architecture Findings *(\\n|$)|(Minor|Major|Critical) comments:? \\(?[0-9]|(^|\\n)(Minor|Major|Critical) comments: *\\r?\\n|Additional comments(:? \\(?[0-9]|\")[^\\x00]*?(\\n`[0-9]+(-[0-9]+)?`: (\\*\\*[^*\\n]+\\*\\* [^*\\n]{1,3} ){0,3}\\*\\*[^*\\n]* |· <strong>)(Major|Critical)(\\*\\*|</strong>)"; "i"))
+    or ((split("(Nitpick|Additional) comments(:? \\(?[0-9]+\\)?</summary>|\")"; "i")[0] // "") | test("<!-- cr-comment:v1:"));'
+
+# How many CodeRabbit reviews of <owner/repo> PR <n> hold such a finding and
+# were answered by nobody: the answer is a comment of someone else that names
+# the review's id (pr-reply.sh --kind=review writes a link to it). Both lists
+# are read to the end: a PR with more reviews or comments than one page hid the
+# later ones (40 reviews and 100 comments before 2026-10-29). A failed read
+# fails the caller.
 outside_unanswered() {
     local slug=$1 number=$2 reviews answered
     reviews="$(gh api --paginate "repos/$slug/pulls/$number/reviews?per_page=100" \
-        --jq '.[] | select(.user.login == "coderabbitai[bot]" and any((.body // "") | split("Nitpick comments:? \\(?[0-9]"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|(^|\\n)#### Architecture Findings *(\\n|$)|(Minor|Major|Critical) comments:? \\(?[0-9]|Additional comments:? \\(?[0-9][^\\x00]*?\\n`[0-9]+(-[0-9]+)?`: (\\*\\*[^*\\n]+\\*\\* [^*\\n]{1,3} ){0,3}\\*\\*[^*\\n]* (Major|Critical)\\*\\*"; "i"))) | .id')" || return 1
+        --jq "$REVIEW_BODY_FINDING"'
+.[] | select(.user.login == "coderabbitai[bot]" and ((.body // "") | body_has_finding)) | .id')" || return 1
     answered="$(gh api --paginate "repos/$slug/issues/$number/comments?per_page=100" \
         --jq '.[] | select(.user.login != "coderabbitai[bot]") | (.body // "") | scan("[0-9]{6,}")')" || return 1
     outside_count "$reviews" "$answered"

@@ -171,7 +171,9 @@ final class StructuralOutlierBudgetTest extends TestCase
         // 1272 -> 1275 on 2026-10-27, NO new method: the injected
         // OsConsoleAccess, so the planner's manifest leaves out a window the
         // person's role is refused (an editor was proposed Prompts).
-        'semitexa-os/src/Application/Service/SkillLoopRunner.php' => [35, 1275],
+        // 1275 -> 1130 on 2026-12-24: what a turn has run, and how the chat and
+        // the planner are told, moved to SkillTrail.
+        'semitexa-os/src/Application/Service/SkillLoopRunner.php' => [35, 1130],
         'semitexa-webhooks/src/Domain/Model/OutboundDelivery.php' => [35, 155],
         // 932 -> 935 on 2026-10-04: the route's `exposure` (Public | Hug) is read
         // and passed through like sseGateModel. No new method.

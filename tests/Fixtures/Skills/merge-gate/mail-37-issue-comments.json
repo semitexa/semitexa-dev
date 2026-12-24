@@ -1,0 +1,16 @@
+[
+  {
+    "body": "@coderabbitai review",
+    "id": 7686169186,
+    "user": {
+      "login": "syntaxwanderer"
+    }
+  },
+  {
+    "body": "Merging at 55419a2 (decision d-20261214-mail37-merge, Fable).\n\n**Round 1**\n- **Major 4907644711 (zero-history poison mail never counted):** fixed in 43c870d, CodeRabbit resolved it. When the takeover exists, a `sending` row is left to the takeover sweep. 70a3207's stranding was reverted.\n- **Major 4907644703 (a lost attempt row breaks no streak):** stays open as a documented limit (MailTakeover docblock), on Fable's decision. The harm is bounded and on the safe side: it needs an attempt-save failure plus three worker deaths, and the mail then fails one death early with \"may have been delivered\". It never loops and never sends twice. The real fix is a schema counter, filed as idea-mail-takeover-streak-schema-counter.\n\n**Round 2**\n- **Minor 4908023458 (an ordinary copy taking an abandoned row):** fixed in 55419a2.\n\n**Review and follow-ups.** Fable reviewed the final state and returned MERGE. Two non-blocking follow-ups were filed: idea-mail-lost-handoff-list-skips-sending and idea-mail-was-sending-keyed-on-age.\n\n**Checks on 55419a2:** mail suite OK (246), `ai:verify` pass, strict phpstan unchanged, `MailWorker` under the outlier limit.\n",
+    "id": 7687096981,
+    "user": {
+      "login": "syntaxwanderer"
+    }
+  }
+]

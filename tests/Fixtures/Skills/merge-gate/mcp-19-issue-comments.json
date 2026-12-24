@@ -1,0 +1,16 @@
+[
+  {
+    "body": "> Re: review summary [#6495371291](https://github.com/semitexa/semitexa-mcp/pull/19#pullrequestreview-6495371291)\n\nBoth points of this review's body. (1) The test: added in 6a8f8a3, a bound introduction that returns null gives exactly the answer of an unbound one. (2) The floor stays `>=2026.12.24.0813 || dev-master`: `next` is for a provider that is tagged in the same cut, and `ServedPerSiteInterface` is already in the released semitexa/core 2026.12.24.0813 (src/Contract/ServedPerSiteInterface.php at that tag), so the constraint names the first version that has it.",
+    "id": 8031962170,
+    "user": {
+      "login": "syntaxwanderer"
+    }
+  },
+  {
+    "body": "Merging without a second CodeRabbit round, which is rate limited now: the first one raised only Minor findings. Two are fixed in 6a8f8a3, the third (the `next` floor) is declined with the reason above. An independent review of c172516..6a8f8a3 found nothing blocking; 83 tests, 585 assertions pass; verify receipt rcpt-20261224-114741-57ac1f.",
+    "id": 8032012993,
+    "user": {
+      "login": "syntaxwanderer"
+    }
+  }
+]

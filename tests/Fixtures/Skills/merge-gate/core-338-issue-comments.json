@@ -1,0 +1,37 @@
+[
+  {
+    "body": "> Re: review summary [#6449871037](https://github.com/semitexa/semitexa-core/pull/338#pullrequestreview-6449871037)\n\nFixed in 0432f08, answered in the thread.",
+    "id": 7929408421,
+    "user": {
+      "login": "syntaxwanderer"
+    }
+  },
+  {
+    "body": "@coderabbitai review",
+    "id": 7930339003,
+    "user": {
+      "login": "syntaxwanderer"
+    }
+  },
+  {
+    "body": "@coderabbitai review",
+    "id": 7931793714,
+    "user": {
+      "login": "syntaxwanderer"
+    }
+  },
+  {
+    "body": "> Re: review summary [#6451074724](https://github.com/semitexa/semitexa-core/pull/338#pullrequestreview-6451074724)\n\nFixed in f1753b3: the command that runs stty now starts with `trap '' INT QUIT TERM`. The ignored signals are inherited across exec, so neither the shell nor stty ends on a Ctrl-C sent to the group, with or without sigtimedwait. Test `a_signal_to_the_group_does_not_stop_stty` failed before.",
+    "id": 7932186073,
+    "user": {
+      "login": "syntaxwanderer"
+    }
+  },
+  {
+    "body": "@coderabbitai review",
+    "id": 7933905938,
+    "user": {
+      "login": "syntaxwanderer"
+    }
+  }
+]

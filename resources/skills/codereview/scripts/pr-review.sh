@@ -3,6 +3,10 @@
 # Default output: enriched JSON with raw data + actionable summaries.
 set -euo pipefail
 
+# REVIEW_BODY_FINDING: what counts as a finding in a review body.
+# shellcheck source=merge-gate.sh
+. "$(cd "$(dirname "$0")" && pwd)/merge-gate.sh"
+
 usage() {
     cat <<'USAGE'
 Usage: pr-review.sh [options]
@@ -268,7 +272,7 @@ for dir in "$PACKAGES_DIR"/*/; do
            --slurpfile rc "$TMPDIR/rc.json" \
            --slurpfile ic "$TMPDIR/ic.json" \
            --slurpfile rv "$TMPDIR/rv.json" \
-           --slurpfile extra "$TMPDIR/pr_extra.json" '
+           --slurpfile extra "$TMPDIR/pr_extra.json" "$REVIEW_BODY_FINDING"'
             def text: (.body // "");
             # Tight review-signal pattern. Bare words like "medium" or "major"
             # appear in unrelated places (URL params, file paths, commit
@@ -323,19 +327,15 @@ for dir in "$PACKAGES_DIR"/*/; do
             # The Greptile summary is posted as a conversation comment and repeats
             # the findings it also posts line by line; the line comments are
             # what gets fixed and answered.
-            # A CodeRabbit review whose body holds findings of its own: the
-            # sections outside_unanswered in merge-gate.sh counts (the same
-            # pattern; change both, MergeGateVerdictTest compares them): an
-            # "Additional comments" section counts for its Major and Critical
-            # entries alone, read between the "Nitpick comments" headings as
-            # the gate reads it. Such a body also says "Review status" and
+            # A CodeRabbit review whose body holds findings of its own, by the
+            # rule the merge gate counts them with (body_has_finding, defined
+            # in merge-gate.sh). Such a body also says "Review status" and
             # is superseded by the next review, so the tests below dropped it:
             # the "Minor comments: 1" of semitexa-ssr#192 and #193 never
             # reached the queue. No apostrophe here: this is inside a quoted jq program. It is answered the way the gate reads it: a comment
             # of someone else names the review id (pr-reply.sh --kind=review).
             def body_finding:
-                .user == "coderabbitai[bot]"
-                and any(text | split("Nitpick comments:? \\(?[0-9]"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|(^|\\n)#### Architecture Findings *(\\n|$)|(Minor|Major|Critical) comments:? \\(?[0-9]|Additional comments:? \\(?[0-9][^\\x00]*?\\n`[0-9]+(-[0-9]+)?`: (\\*\\*[^*\\n]+\\*\\* [^*\\n]{1,3} ){0,3}\\*\\*[^*\\n]* (Major|Critical)\\*\\*"; "i"));
+                .user == "coderabbitai[bot]" and (text | body_has_finding);
             def noise_comment:
                 hard_noise
                 or ((text | test("<!-- This is an auto-generated (comment|reply)"; "i")) and (review_signal | not))

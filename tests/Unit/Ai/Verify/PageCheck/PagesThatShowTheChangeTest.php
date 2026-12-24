@@ -417,6 +417,33 @@ final class PagesThatShowTheChangeTest extends TestCase
         self::assertSame(VerificationResult::STATUS_INCOMPLETE, $this->checker()->settle([$this->check('/act', [self::NAV]), $this->check('/users', [self::NAV])])[0]->status);
     }
 
+    /** The pages of the OS's windows were opened for its shell's stylesheet, which only the desktop loads: no change of it alone could pass. */
+    #[Test]
+    public function an_ordinary_page_without_the_stylesheet_is_excused_only_when_another_page_showed_it(): void
+    {
+        $sheet = 'http://localhost/assets/showcase-kit/css/nav.css';
+        $this->seen('/notes', $this->clean(['http://localhost/assets/showcase-kit/css/app.css']));
+        $notes = $this->check('/notes', [self::NAV]);
+        self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$notes->status, $notes->required]);
+        $alone = $this->checker()->settle([$notes])[0];
+        self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$alone->status, $alone->required]);
+        self::assertSame('/notes does not load nav.css: it cannot show that change; no other opened page showed nav.css', $alone->signal);
+
+        $this->seen('/', $this->clean([$sheet]));
+        $settled = $this->checker()->settle([$notes, $this->check('/', [self::NAV])]);
+        self::assertSame([VerificationResult::STATUS_SKIPPED, false, []], [$settled[0]->status, $settled[0]->required, $settled[0]->target->triggeredBy]);
+        self::assertSame('/notes has no finding and does not load every changed stylesheet; another opened page showed them', $settled[0]->signal);
+        self::assertTrue((new VerifyReportSerializer())->completed($settled));
+
+        // What is wrong with the page itself is not excused by another page, and neither is one that was not seen.
+        foreach ([['findings' => ['color-contrast x2']], ['landed' => '/login', 'signIn' => 'needed'], ['status' => 0]] as $wrong) {
+            $view = $wrong + $this->clean()['light'];
+            $this->seen('/notes', ['light' => $view, 'dark' => $view]);
+            $result = $this->checker()->settle([$this->check('/notes', [self::NAV]), $this->check('/', [self::NAV])])[0];
+            self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$result->status, $result->required], (string) json_encode($wrong));
+        }
+    }
+
     /** Anything wrong with the page itself is a failure, and no other page excuses it. */
     #[Test]
     public function a_404_by_design_with_a_finding_of_its_own_stays_a_failure(): void

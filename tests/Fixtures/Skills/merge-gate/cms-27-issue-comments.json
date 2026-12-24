@@ -1,0 +1,23 @@
+[
+  {
+    "body": "> Re: review summary [#6461239763](https://github.com/semitexa/semitexa-cms/pull/27#pullrequestreview-6461239763)\n\nArchitecture: right about the OS already released, and that check is what semitexa-os#72 adds: OsConsoleAccess::offers() asks the site and the person about a skill's app (Restricted needs a grant), and the shell, the planner, the status skill, the dialog opener and the runner that approves and runs a skill all read the manifest narrowed by it, on a retry too. What this PR lacked was to require it: 524eb4a declares semitexa/os as a next floor, so this version cannot be installed with an OS that does not ask, and both ship in one release. Inline, the HTTP gate: checked. It is in semitexa/platform-user, CurrentAppAccess::ofRoute(), and it asks the same AppCatalog::appOf(class, path); null there is Unmanaged, with no prefix check after it. The OS console's own check reads it the same way.",
+    "id": 7954007125,
+    "user": {
+      "login": "syntaxwanderer"
+    }
+  },
+  {
+    "body": "@coderabbitai review",
+    "id": 7955622464,
+    "user": {
+      "login": "syntaxwanderer"
+    }
+  },
+  {
+    "body": "> Re: review summary [#6462460976](https://github.com/semitexa/semitexa-cms/pull/27#pullrequestreview-6462460976)\n\nChecked by hand, for the record after the merge. The gate is in semitexa/dev's release-readiness scripts: finalize writes the released version into `require` for every floor declared as `next`, reads the manifest back from the tree it is about to tag, and refuses a tree that still says `next` or a floor on a package this run does not tag. So the tagged semitexa/cms requires the semitexa/os of the same release, the one with the per-person check, and Composer cannot install it with an older one.",
+    "id": 7956243063,
+    "user": {
+      "login": "syntaxwanderer"
+    }
+  }
+]
