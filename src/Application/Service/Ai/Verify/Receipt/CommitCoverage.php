@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Application\Service\Ai\Verify\Receipt;
 
 use Semitexa\Dev\Application\Service\Ai\Verify\BacklogPaths;
+use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFile;
 use Semitexa\Dev\Application\Service\Ai\Verify\DirtyWorkspaceScanner;
 use Semitexa\Dev\Application\Service\Ai\Verify\UnselectedChanges;
 
@@ -17,8 +18,10 @@ use Semitexa\Dev\Application\Service\Ai\Verify\UnselectedChanges;
  * either: `--files=A` passed, A and B were committed. This compares the commit
  * with the receipt, file by file: every file the commit adds or changes must be
  * one the run checked, with the bytes the run checked. A deletion has no bytes
- * left for a check to read and is not asked about. Neither is the backlog
- * ({@see BacklogPaths}) a project commits beside its code: it is not code.
+ * left for a check to read and is not asked about, with one exception:
+ * lint:test-integrity asks why a test went, so the run must have been told of it,
+ * by the name it had. The backlog ({@see BacklogPaths}) a project commits beside
+ * its code is not asked about either: it is not code.
  *
  * Each workspace repository a receipt touches is its own git repository, so the
  * revision is resolved in each (HEAD, a sha, a branch); one it does not name a
@@ -27,6 +30,41 @@ use Semitexa\Dev\Application\Service\Ai\Verify\UnselectedChanges;
 final readonly class CommitCoverage
 {
     public function __construct(private string $projectRoot) {}
+
+    /**
+     * What a run answers for, by name: every file of the change, and a renamed test under its old
+     * name too, since that is how the commit takes it away.
+     *
+     * @param list<ChangedFile> $changed
+     * @return list<string>
+     */
+    public static function names(array $changed): array
+    {
+        $names = [];
+        foreach ($changed as $file) {
+            $names[] = $file->path;
+            if (self::isTest((string) $file->originalPath)) {
+                $names[] = (string) $file->originalPath;
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * The tests a commit takes away, deleted or renamed, by the names they had.
+     *
+     * @param string $prefix the repository in the workspace, '' for the project root
+     * @return list<string> workspace-relative
+     */
+    public function testsTakenAway(string $prefix, string $sha): array
+    {
+        $prefix = rtrim($prefix, '/');
+        $repository = (new DirtyWorkspaceScanner($this->projectRoot))->repositories()[$prefix] ?? null;
+        $asked = $repository === null ? [] : $this->asked($repository, $sha) ?? [];
+
+        return array_map(static fn (string $path): string => $prefix === '' ? $path : $prefix . '/' . $path, array_map('strval', array_keys($asked, false, true)));
+    }
 
     /**
      * @param array<string, ?string> $tree the receipt's tree: path => sha256 of what the run checked
@@ -57,31 +95,24 @@ final readonly class CommitCoverage
         $differs = [];
         foreach ($touched as $prefix => $absolute) {
             $sha = trim((string) $this->git($absolute, ['rev-parse', '--verify', '--quiet', $revision . '^{commit}']));
-            // A merge lists its changes against its first parent (-m --first-parent):
-            // the plain listing is empty for one. A listing git cannot give is
-            // the repository unresolved, never "nothing committed".
-            $listing = preg_match('/\A[0-9a-f]{40,64}\z/', $sha) === 1
-                ? $this->git($absolute, ['show', '--format=', '--name-status', '--no-renames', '-m', '--first-parent', '-z', $sha])
-                : null;
-            if ($listing === null) {
+            $asked = preg_match('/\A[0-9a-f]{40,64}\z/', $sha) === 1 ? $this->asked($absolute, $sha) : null;
+            if ($asked === null) {
                 $unresolved[] = $prefix === '' ? '(project root)' : $prefix;
                 continue;
             }
             $commits[$prefix === '' ? '(project root)' : $prefix] = $sha;
-            $fields = explode("\0", rtrim($listing, "\0"));
-            for ($i = 0; $i + 1 < count($fields); $i += 2) {
-                [$status, $relative] = [$fields[$i], $fields[$i + 1]];
-                if ($status === 'D') {
-                    continue;
-                }
-                $path = $prefix === '' ? $relative : $prefix . '/' . $relative;
+            foreach ($asked as $relative => $there) {
+                $path = $prefix === '' ? (string) $relative : $prefix . '/' . $relative;
                 // The backlog committed beside the code is not code: no run is asked to have read it.
                 if (BacklogPaths::holds($path)) {
                     continue;
                 }
                 if (!array_key_exists($path, $tree)) {
                     $unchecked[] = $path;
-                } elseif (($blob = $this->git($absolute, ['show', $sha . ':' . $relative])) === null || hash('sha256', $blob) !== $tree[$path]) {
+                    continue;
+                }
+                $blob = $there ? $this->git($absolute, ['show', $sha . ':' . $relative]) : null;
+                if ($there ? $blob === null || hash('sha256', $blob) !== $tree[$path] : $tree[$path] !== null) {
                     $differs[] = $path;
                 }
             }
@@ -90,6 +121,49 @@ final readonly class CommitCoverage
         sort($differs);
 
         return ['revision' => $revision, 'commits' => $commits, 'unresolved' => $unresolved, 'unchecked' => $unchecked, 'differs' => $differs];
+    }
+
+    /**
+     * What a run has to answer for in this commit: each file it adds or changes, and each test it
+     * takes away.
+     *
+     * @return array<string, bool>|null repository-relative path => whether the commit leaves it there; null when git cannot list it
+     */
+    private function asked(string $repository, string $sha): ?array
+    {
+        // A merge lists its changes against its first parent (-m --first-parent):
+        // the plain listing is empty for one. A listing git cannot give is
+        // the repository unresolved, never "nothing committed".
+        $listing = $this->git($repository, ['show', '--format=', '--name-status', '--no-renames', '-m', '--first-parent', '-z', $sha]);
+        if ($listing === null) {
+            return null;
+        }
+        $asked = [];
+        $merged = null;
+        $fields = explode("\0", rtrim($listing, "\0"));
+        for ($i = 0; $i + 1 < count($fields); $i += 2) {
+            [$there, $path] = [$fields[$i] !== 'D', $fields[$i + 1]];
+            if (!$there) {
+                if (!self::isTest($path)) {
+                    continue;
+                }
+                // What a merged side had deleted is asked of that side's own commit.
+                $merged ??= array_slice(explode(' ', trim((string) $this->git($repository, ['rev-list', '--parents', '-n', '1', $sha]))), 2);
+                foreach ($merged as $side) {
+                    if ($this->git($repository, ['--literal-pathspecs', 'ls-tree', '--name-only', $side, '--', $path]) === '') {
+                        continue 2;
+                    }
+                }
+            }
+            $asked[$path] = $there;
+        }
+
+        return $asked;
+    }
+
+    private static function isTest(string $path): bool
+    {
+        return str_ends_with($path, 'Test.php');
     }
 
     /**

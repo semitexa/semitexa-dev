@@ -15,9 +15,10 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify;
  * about twelve steps reading receipts before it found its own typo.
  *
  * A path on disk is modified, as before. A path gone from disk that git still
- * knows (at HEAD or in the index) is a deletion, which is what "no longer
- * exists" is for. Anything else is refused up front, naming any file of the
- * same name nearby, so the typo is the first thing the caller reads.
+ * knows (at HEAD, in the index, or in a commit that waits for a push) is a
+ * deletion, which is what "no longer exists" is for. Anything else is refused up
+ * front, naming any file of the same name nearby, so the typo is the first thing
+ * the caller reads.
  */
 final class ExplicitFiles
 {
@@ -53,7 +54,7 @@ final class ExplicitFiles
         throw new \RuntimeException($message);
     }
 
-    /** Whether the repository holding the path has it at HEAD or in its index: a deletion, not a typo. */
+    /** Whether the repository holding the path has it at HEAD, in its index, or in a commit that is not pushed: a deletion, not a typo. */
     private function knownToGit(string $path): bool
     {
         if (str_starts_with($path, '/')) {
@@ -70,7 +71,8 @@ final class ExplicitFiles
             $inRepo = $prefix === '' ? $path : substr($path, strlen($prefix) + 1);
 
             return self::git($repository, ['cat-file', '-e', 'HEAD:' . $inRepo])
-                || self::git($repository, ['ls-files', '--error-unmatch', '--', $inRepo]);
+                || self::git($repository, ['ls-files', '--error-unmatch', '--', $inRepo])
+                || (new UnpushedBase())->touched($repository, $inRepo);
         }
 
         return false;

@@ -38,6 +38,21 @@ final class UnpushedBase
         return array_key_exists($repository, $this->known) ? $this->known[$repository] : $this->known[$repository] = $this->find($repository);
     }
 
+    /**
+     * Whether a commit that waits for a push touched the file. After the commit that deletes one,
+     * and before the push, that is where git still knows it.
+     *
+     * @throws \RuntimeException when git cannot say
+     */
+    public function touched(string $repository, string $path): bool
+    {
+        $base = $this->of($repository);
+
+        return $base !== 'HEAD' && preg_match('/^[0-9a-f]{40,64}$/m', (string) $this->ask(
+            $repository, '--literal-pathspecs', 'rev-list', '-n', '1', ($base === null ? '' : $base . '..') . 'HEAD', '--', $path,
+        )) === 1;
+    }
+
     private function find(string $repository): ?string
     {
         $head = $this->ask($repository, 'rev-parse', '--verify', '-q', 'HEAD^{commit}');

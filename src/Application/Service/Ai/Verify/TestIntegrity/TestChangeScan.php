@@ -71,14 +71,15 @@ final class TestChangeScan
 
         foreach ($paths as $path) {
             $old = $renamedFrom[$path] ?? $path;
-            // FooTest.php renamed to FooCheck.php still takes FooTest's checks with it.
+            // FooTest.php renamed to FooCheck.php takes FooTest's checks with it.
             if (!str_ends_with($path, 'Test.php') && !str_ends_with($old, 'Test.php')) {
                 continue;
             }
             $before = ($this->committed)($old);
-            $after = ($this->current)($path);
+            // Under a name that does not end in Test.php PHPUnit runs none of it: to the suite it is gone.
+            $after = str_ends_with($path, 'Test.php') ? ($this->current)($path) : null;
             // A new test file weakens nothing, but its assertions can still pass on nothing.
-            $found = $before === null ? [] : self::compare($path, AssertionInventory::of($before), $after === null ? null : AssertionInventory::of($after));
+            $found = $before === null ? [] : self::compare($after === null ? $old : $path, AssertionInventory::of($before), $after === null ? null : AssertionInventory::of($after));
             if ($after !== null) {
                 array_push($found, ...VacuousAssertions::in($path, $after, $before === null ? null : self::addedLineNumbers($before, $after)));
             }

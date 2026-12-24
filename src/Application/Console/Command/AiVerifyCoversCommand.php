@@ -7,6 +7,7 @@ namespace Semitexa\Dev\Application\Console\Command;
 use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Console\BaseCommand;
 use Semitexa\Dev\Application\Service\Ai\Verify\DirtyWorkspaceScanner;
+use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\CommitCoverage;
 use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\PushHook;
 use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\ReceiptForCommit;
 use Symfony\Component\Console\Input\InputArgument;
@@ -78,7 +79,12 @@ final class AiVerifyCoversCommand extends BaseCommand
             $output->writeln((string) json_encode(['artifact' => 'semitexa-dev.verify-covers/v1', 'repo' => $repo, 'covered' => $missing === [], 'receipts' => $found], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
         } else {
             foreach ($found as $sha => $id) {
-                $output->writeln(sprintf('%s  %s', substr($sha, 0, 12), $id ?? 'NO passing ai:verify receipt checked these bytes'));
+                $output->writeln(sprintf('%s  %s', substr((string) $sha, 0, 12), $id ?? 'NO passing ai:verify receipt checked these bytes'));
+                // A rename lists its old name nowhere, so a run over "the commit's files" would miss it again.
+                $gone = $id === null ? (new CommitCoverage($root))->testsTakenAway($repo, (string) $sha) : [];
+                if ($gone !== []) {
+                    $output->writeln('              it takes tests away, and --files has to name them as well: ' . implode(',', $gone));
+                }
             }
             if ($missing !== []) {
                 $output->writeln('');
