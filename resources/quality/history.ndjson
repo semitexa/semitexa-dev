@@ -55,3 +55,4 @@
 {"at":"2026-11-11T15:21:06+00:00","metric":"tests.skip-calls","total":90,"event":"accept"}
 {"at":"2026-11-11T22:44:06+00:00","metric":"requests.query-shapes","total":52,"event":"accept"}
 {"at":"2026-11-11T22:44:23+00:00","metric":"requests.repeated-statements","total":0,"event":"record"}
+{"at":"2026-12-24T08:58:27+00:00","metric":"requests.query-shapes","total":57,"event":"accept"}
