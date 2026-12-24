@@ -6,6 +6,7 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify\Phpstan;
 
 use Semitexa\Dev\Application\Service\Ai\Verify\ProcessRunner;
 use Semitexa\Dev\Application\Service\Ai\Verify\ShellProcessRunner;
+use Semitexa\Dev\Application\Service\Ai\Verify\UnpushedBase;
 
 /**
  * PHPStan on the changed files with the release gate's own config, reporting
@@ -33,11 +34,9 @@ use Semitexa\Dev\Application\Service\Ai\Verify\ShellProcessRunner;
  *
  * Changed lines come from `git diff -U0 <base>` in the file's own repository:
  * the ref ai:verify --git-ref measures the change against, or else the last
- * commit the branch shares with its upstream, so a commit that is not pushed
- * yet is still this change. Against HEAD it had no changed line: the run that
- * failed before the commit passed after it, on the same bytes, and the push
- * hook took that pass (2026-12-21). HEAD is the base of a branch with no upstream.
- * With an upstream git cannot find any more, the whole file counts.
+ * commit a remote has too, so a commit that is not pushed yet is still this
+ * change ({@see UnpushedBase}). Where no remote has any, or git cannot say,
+ * the whole file counts.
  * A file git does not track is new: all of it changed. So is one whose
  * changes git cannot tell (outside any repository, a failed diff), and a
  * renamed one (the diff cannot pair it): a gate that cannot narrow reports
@@ -52,13 +51,17 @@ final class ChangedLineTypeCheck
     /** The config the release gate counts, at the project root. */
     public const RELEASE_GATE_CONFIG = 'phpstan-strict.neon';
 
+    private readonly UnpushedBase $unpushed;
+
     public function __construct(
         private readonly string $projectRoot,
         private readonly ProcessRunner $processRunner = new ShellProcessRunner(),
         private readonly ?PhpstanRunner $phpstan = null,
         /** What the change is measured against; null: what is not pushed yet. */
         private readonly ?string $baseRef = null,
-    ) {}
+    ) {
+        $this->unpushed = new UnpushedBase($processRunner);
+    }
 
     /** @param list<string> $relativePaths */
     public function run(array $relativePaths): PhpstanRunResult
@@ -232,7 +235,11 @@ final class ChangedLineTypeCheck
         if (str_starts_with((string) $this->baseRef, '-') || $this->processRunner->run([...$git, 'ls-files', '--error-unmatch', '--', basename($abs)], $dir)['exit'] !== 0) {
             return null;
         }
-        $base = $this->baseRef ?? $this->pushedBase($git, $dir);
+        try {
+            $base = $this->baseRef ?? $this->unpushed->of($dir);
+        } catch (\RuntimeException) {
+            $base = null;
+        }
         if ($base === null) {
             // Every line, not null: this file is not new, so its callers are held to what it declares.
             // Line 0 is what PHPStan says of the file as a whole.
@@ -259,29 +266,5 @@ final class ChangedLineTypeCheck
         }
 
         return $lines;
-    }
-
-    /**
-     * The last commit this branch shares with its upstream: everything after it is not pushed yet.
-     * HEAD for a branch that has no upstream. Null when it has one git cannot compare with (its
-     * remote branch was deleted and pruned): what is not pushed is unknown then, not nothing.
-     *
-     * @param list<string> $git
-     */
-    private function pushedBase(array $git, string $dir): ?string
-    {
-        $base = $this->processRunner->run([...$git, 'merge-base', 'HEAD', '@{upstream}'], $dir);
-        if ($base['exit'] === 0 && preg_match('/^[0-9a-f]{40,64}$/', trim($base['output'])) === 1) {
-            return trim($base['output']);
-        }
-        $branch = $this->processRunner->run([...$git, 'symbolic-ref', '-q', 'HEAD'], $dir);
-        if ($branch['exit'] !== 0) {
-            return 'HEAD';
-        }
-
-        // Not --short: with a tag of the same name it says heads/<branch>.
-        $name = preg_replace('~^refs/heads/~', '', trim($branch['output']));
-
-        return $this->processRunner->run([...$git, 'config', '--get', "branch.{$name}.merge"], $dir)['exit'] === 0 ? null : 'HEAD';
     }
 }

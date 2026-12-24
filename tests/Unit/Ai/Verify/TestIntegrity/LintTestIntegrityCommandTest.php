@@ -107,6 +107,107 @@ final class LintTestIntegrityCommandTest extends TestCase
         self::assertSame([VerificationResult::STATUS_PASS, 'lint:test-integrity → 1 weakening(s) accepted with a reason in the diff: total is pinned in CartTotalTest now'], [$green->status, $green->signal]);
     }
 
+    /**
+     * The run that failed before the commit passed after it: HEAD was compared with itself, and the push
+     * hook took that pass. What is not pushed is still the change, and an edit of it is held to HEAD too.
+     */
+    #[Test]
+    public function a_commit_that_is_not_pushed_is_still_the_change(): void
+    {
+        [$root, $repo] = $this->workspace();
+        $test = $repo . '/tests/PriceTest.php';
+        $strong = (string) file_get_contents($test);
+        $loosened = str_replace('self::assertSame(1999, $cart->total());', 'self::assertNotNull($cart->total());', $strong);
+        $accepted = str_replace('self::assertNotNull', "// verify:accept-test-change total is pinned in CartTotalTest now\n        self::assertNotNull", $loosened);
+        $stronger = str_replace('$cart->total());', "\$cart->total());\n        self::assertSame('EUR', \$cart->currency());", $strong);
+        $cwd = (string) getcwd();
+        chdir($root);
+        ProjectRoot::reset();
+        $said = [];
+        try {
+            self::git($repo, 'mv tests/PriceTest.php tests/SumTest.php');
+            file_put_contents($repo . '/tests/SumTest.php', $loosened);
+            $said['renamed and edited'] = $this->verify($root, ['SumTest.php' => 'PriceTest.php']);
+            self::git($repo, 'mv tests/SumTest.php tests/PriceTest.php');
+            $said['edited'] = $this->verify($root);
+            self::git($repo, 'commit -qam loosened');
+            $said['committed'] = $this->verify($root);
+            $said['in a branch review'] = $this->verify($root, base: 'HEAD~1');
+            file_put_contents($test, $accepted);
+            self::git($repo, 'commit -qam why');
+            $said['committed with its reason'] = $this->verify($root);
+            self::git($repo, 'push -q');
+            $said['pushed'] = $this->verify($root);
+
+            // A check added by a commit that is not pushed, and taken out again.
+            file_put_contents($test, $stronger);
+            self::git($repo, 'commit -qam stronger');
+            file_put_contents($test, $strong);
+            $said['an edit of an unpushed commit'] = $this->verify($root);
+            self::git($repo, 'commit -qam back');
+            $said['less than no remote ever had'] = $this->verify($root);
+
+            self::git($repo, 'push -q');
+            self::git($repo, 'mv tests/PriceTest.php tests/TotalTest.php');
+            self::git($repo, 'commit -qm renamed');
+            $said['renamed'] = $this->verify($root, ['TotalTest.php' => null]);
+            $said['renamed, both names given'] = $this->verify($root, ['TotalTest.php' => null, 'PriceTest.php' => null]);
+            file_put_contents($repo . '/tests/TotalTest.php', $loosened);
+            self::git($repo, 'commit -qam loosened');
+            $said['renamed and loosened'] = $this->verify($root, ['TotalTest.php' => null]);
+            self::git($repo, 'mv tests/TotalTest.php tests/SumTest.php');
+            $said['renamed once more by an edit'] = $this->verify($root, ['SumTest.php' => 'TotalTest.php']);
+            self::git($repo, 'commit -qam again');
+            self::git($repo, 'rm -q tests/SumTest.php');
+            self::git($repo, 'commit -qm removed');
+            $said['removed'] = $this->verify($root);
+
+            // A branch made here has no upstream until its first push, one merged on the host loses it.
+            self::git($repo, 'checkout -qb topic --no-track origin/main');
+            file_put_contents($test, $loosened);
+            self::git($repo, 'commit -qam loosened');
+            $said['a branch with no upstream'] = $this->verify($root);
+            file_put_contents($repo . '/.git/refs/remotes/origin/broken', str_repeat('a', 40) . "\n");
+            $said['a remote branch git cannot read'] = $this->verify($root);
+            unlink($repo . '/.git/refs/remotes/origin/broken');
+            self::git($repo, 'update-ref -d refs/remotes/origin/main');
+            $said['no remote branch known'] = $this->verify($root);
+            self::git($repo, 'config branch.topic.merge refs/heads/topic');
+            $said['no remote branch yet'] = $this->verify($root);
+        } finally {
+            chdir($cwd);
+            ProjectRoot::reset();
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+
+        $lines = [];
+        foreach ($said as $when => $result) {
+            preg_match('/→ (?:\d+ test change\(s\) check less than [^:]+|no test checks less than .*|\d+ weakening\(s\) accepted|could not compare [^:]+)/', $result->signal, $m);
+            $lines[$when] = $result->status . ' ' . ($m[0] ?? $result->signal);
+        }
+        $less = 'fail → 1 test change(s) check less than HEAD or the last pushed commit';
+        $none = 'pass → no test checks less than HEAD';
+        self::assertSame([
+            'renamed and edited'              => 'fail → 1 test change(s) check less than HEAD',
+            'edited'                          => 'fail → 1 test change(s) check less than HEAD',
+            'committed'                       => $less,
+            'in a branch review'              => 'fail → 1 test change(s) check less than HEAD~1',
+            'committed with its reason'       => 'pass → 1 weakening(s) accepted',
+            'pushed'                          => $none,
+            'an edit of an unpushed commit'   => $less,
+            'less than no remote ever had'    => $none . ' or the last pushed commit',
+            'renamed'                         => $none . ' or the last pushed commit',
+            'renamed, both names given'       => $none . ' or the last pushed commit',
+            'renamed and loosened'            => $less,
+            'renamed once more by an edit'    => $less,
+            'removed'                         => $less,
+            'a branch with no upstream'       => $less,
+            'a remote branch git cannot read' => 'fail → could not compare a changed test with the last pushed commit',
+            'no remote branch known'          => $none,
+            'no remote branch yet'            => $none . ' or the last pushed commit',
+        ], $lines);
+    }
+
     #[Test]
     public function a_branch_review_passes_its_base_and_a_bad_base_is_refused(): void
     {
@@ -130,10 +231,46 @@ final class LintTestIntegrityCommandTest extends TestCase
         self::assertStringContainsString('--renamed-from and --renamed-to must come in pairs', $tester->getDisplay());
     }
 
-    private function verify(string $root): VerificationResult
+    /** @return array{string, string} a workspace with one package, its only test pushed to an origin */
+    private function workspace(): array
     {
-        $files = [new ChangedFile('packages/semitexa-x/tests/PriceTest.php', ChangedFile::KIND_PHP_OTHER)];
-        $targets = array_values(array_filter((new ProjectGuardTargets($root))->targets($files, 'minimal'), static fn ($t): bool => $t->id === 'lint:test-integrity'));
+        $root = sys_get_temp_dir() . '/semitexa-test-integrity-' . bin2hex(random_bytes(4));
+        $repo = $root . '/packages/semitexa-x';
+        mkdir($repo . '/tests', 0777, true);
+        mkdir($root . '/src/modules', 0777, true);
+        file_put_contents($root . '/composer.json', '{}');
+        // Long enough for git to know it again under another name, with a line changed.
+        file_put_contents($repo . '/tests/PriceTest.php', self::TEST . "\n" . str_repeat("// what a total is made of\n", 20));
+        self::git($repo, 'init -q');
+        self::git($repo, 'init -q --bare ' . escapeshellarg($root . '/origin.git'));
+        self::git($repo, 'remote add origin ' . escapeshellarg($root . '/origin.git'));
+        self::git($repo, 'add -A');
+        self::git($repo, 'commit -qm first');
+        self::git($repo, 'push -qu origin HEAD');
+
+        return [$root, $repo];
+    }
+
+    private static function git(string $repo, string $arguments): void
+    {
+        exec('git -c user.name=t -c user.email=t@example.test -c init.defaultBranch=main -C ' . escapeshellarg($repo) . ' ' . $arguments . ' 2>&1', $out, $exit);
+        self::assertSame(0, $exit, $arguments . ': ' . implode("\n", $out));
+    }
+
+    /** @param array<string, ?string> $tests the files of the change, each with its old name or none */
+    private function verify(string $root, array $tests = ['PriceTest.php' => null], ?string $base = null): VerificationResult
+    {
+        $at = 'packages/semitexa-x/tests/';
+        $files = array_map(
+            static fn (string $test, ?string $was): ChangedFile => new ChangedFile($at . $test, ChangedFile::KIND_PHP_OTHER, match (true) {
+                !is_file("{$root}/{$at}{$test}") => ChangedFile::STATUS_DELETED,
+                $was !== null => ChangedFile::STATUS_RENAMED,
+                default => ChangedFile::STATUS_MODIFIED,
+            }, $was === null ? null : $at . $was),
+            array_keys($tests),
+            $tests,
+        );
+        $targets = array_values(array_filter((new ProjectGuardTargets($root, $base))->targets($files, 'minimal'), static fn ($t): bool => $t->id === 'lint:test-integrity'));
         $app = new Application();
         $app->add(new LintTestIntegrityCommand());
 

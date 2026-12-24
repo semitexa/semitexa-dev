@@ -71,6 +71,7 @@ final class WorkspaceRevisionsTest extends TestCase
         mkdir($this->root . '/packages/semitexa-fresh/tests', 0777, true);
         exec('git -C ' . escapeshellarg($this->root . '/packages/semitexa-fresh') . ' init -q');
         self::assertNull((new WorkspaceRevisions($this->root))->committed('packages/semitexa-fresh/tests/ATest.php'));
+        self::assertSame([], (new WorkspaceRevisions($this->root, WorkspaceRevisions::PUSHED))->renames(['packages/semitexa-fresh/tests/ATest.php']));
 
         // HEAD naming a commit that does not exist: not "new" (review of dev#127).
         file_put_contents($this->root . '/packages/semitexa-x/.git/HEAD', str_repeat('a', 40) . "\n");

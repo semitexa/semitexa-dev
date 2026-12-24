@@ -21,6 +21,9 @@ use Symfony\Component\Console\Output\OutputInterface;
  * passes. ai:verify runs it whenever a
  * changed path is a test ({@see TestChangeScan}).
  *
+ * A commit that is not pushed is the change too: against HEAD alone the run that
+ * failed before the commit passed after it, and the push hook took that pass.
+ *
  * Considered and NOT shipped: flagging a new assertion whose expected literal
  * the same change wrote into production code. MEASURED 2026-10-03 over two
  * months of this workspace, it fired in 77 of 856 commits (159 hits), and
@@ -43,7 +46,7 @@ final class LintTestIntegrityCommand extends BaseCommand
         $this
             ->addOption('json', null, InputOption::VALUE_NONE, 'Emit one JSON envelope')
             ->addOption('path', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Workspace-relative path of the change (ai:verify passes the paths it selected); default: every uncommitted change')
-            ->addOption('base', null, InputOption::VALUE_REQUIRED, 'What the change is compared with: a ref such as origin/master for a branch review (ai:verify --git-ref passes it)', 'HEAD')
+            ->addOption('base', null, InputOption::VALUE_REQUIRED, 'What the change is compared with: a ref such as origin/master for a branch review (ai:verify --git-ref passes it); default: HEAD, and the last commit a remote has too')
             ->addOption('renamed-from', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'The old path of a rename in the change; paired by position with --renamed-to')
             ->addOption('renamed-to', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'The new path of that rename: it is compared with the old path at HEAD');
     }
@@ -72,22 +75,45 @@ final class LintTestIntegrityCommand extends BaseCommand
         }
         $base = $input->getOption('base');
         // A ref git could read as an option is no ref at all.
-        if (!is_string($base) || $base === '' || str_starts_with($base, '-')) {
+        if ($base !== null && (!is_string($base) || $base === '' || str_starts_with($base, '-'))) {
             $output->writeln('lint:test-integrity → --base must be a git ref, e.g. origin/master');
 
             return self::FAILURE;
         }
-        $revisions = new WorkspaceRevisions($root, $base);
-        try {
-            $result = (new TestChangeScan($revisions->committed(...), $revisions->current(...)))->scan($paths, $renamedFrom);
-        } catch (\RuntimeException $e) {
-            // Could not compare, so cannot clear the change: fail, and say why.
-            $output->writeln("lint:test-integrity → could not compare a changed test with {$base}: " . $e->getMessage());
+        $findings = [];
+        $accepted = [];
+        $compared = [];
+        foreach ($base === null ? ['HEAD', WorkspaceRevisions::PUSHED] : [$base] as $ref) {
+            $revisions = new WorkspaceRevisions($root, $ref);
+            try {
+                if ($ref === WorkspaceRevisions::PUSHED && !$revisions->differFromHead($paths)) {
+                    continue;
+                }
+                $compared[] = $ref;
+                // Nobody told us of a rename that is in a commit: git pairs the names, and an old one is read under the new.
+                $renames = $ref === WorkspaceRevisions::PUSHED ? $revisions->renames($paths) : [];
+                $now = array_flip($renames);
+                $result = (new TestChangeScan($revisions->committed(...), $revisions->current(...)))->scan(
+                    array_values(array_unique(array_map(static fn (string $path): string => $now[$path] ?? $path, $paths))),
+                    $renames + $renamedFrom,
+                );
+            } catch (\RuntimeException $e) {
+                // Could not compare, so cannot clear the change: fail, and say why.
+                $output->writeln("lint:test-integrity → could not compare a changed test with {$ref}: " . $e->getMessage());
 
-            return self::FAILURE;
+                return self::FAILURE;
+            }
+            // An uncommitted edit checks less than both: said once.
+            foreach ($result['findings'] as $finding) {
+                $findings[$finding->path . "\0" . $finding->message] ??= $finding;
+            }
+            foreach ($result['accepted'] as $finding) {
+                $accepted[$finding->path . "\0" . $finding->message] ??= $finding;
+            }
         }
-        $findings = $result['findings'];
-        $accepted = $result['accepted'];
+        $findings = array_values($findings);
+        $accepted = array_values($accepted);
+        $base = implode(' or ', $compared);
 
         if ((bool) $input->getOption('json')) {
             $output->writeln((string) json_encode([

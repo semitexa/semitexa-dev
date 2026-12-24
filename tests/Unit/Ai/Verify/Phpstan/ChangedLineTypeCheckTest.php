@@ -131,7 +131,7 @@ final class ChangedLineTypeCheckTest extends TestCase
             file_put_contents($dir . '/work/A.php', "<?php\n\n");
             $git('add A.php');
             $git('commit -m first');
-            $noUpstream = $this->changedIn($dir . '/work');
+            $nothingPushed = $this->changedIn($dir . '/work');
             $git('push -u origin HEAD');
 
             file_put_contents($dir . '/work/A.php', "<?php\n\nstrlen(1);\n");
@@ -145,7 +145,16 @@ final class ChangedLineTypeCheckTest extends TestCase
             $git('commit -am fixed');
             file_put_contents($dir . '/work/A.php', "<?php\n\nstrlen(1);\n");
             $restored = $this->changedIn($dir . '/work');
-            // The remote branch was deleted and pruned: the branch still names an upstream git cannot find.
+            // A branch made here has no upstream until its first push.
+            $git('checkout -b topic');
+            file_put_contents($dir . '/work/A.php', "<?php\n\nstrlen(2);\n");
+            $git('commit -am third');
+            $ownBranch = $this->changedIn($dir . '/work');
+            file_put_contents($dir . '/work/.git/refs/remotes/origin/broken', str_repeat('a', 40) . "\n");
+            $unreadable = $this->changedIn($dir . '/work');
+            unlink($dir . '/work/.git/refs/remotes/origin/broken');
+            $git('checkout main');
+            // No remote branch is known any more, and the branch still names an upstream.
             // A tag named as the branch is must not hide that.
             $git('tag main');
             $git('for-each-ref --format="delete %(refname)" refs/remotes | git -C ' . escapeshellarg($dir . '/work') . ' update-ref --stdin');
@@ -158,8 +167,8 @@ final class ChangedLineTypeCheckTest extends TestCase
         }
 
         self::assertSame(
-            ['no upstream' => [], 'edited' => [3], 'committed' => [3], 'pushed' => [], 'restored' => [3]],
-            ['no upstream' => $noUpstream, 'edited' => $edited, 'committed' => $committed, 'pushed' => $pushed, 'restored' => $restored],
+            ['nothing pushed' => [], 'edited' => [3], 'committed' => [3], 'pushed' => [], 'restored' => [3], 'a branch of its own' => [3], 'git cannot say' => [0, 1, 2, 3]],
+            ['nothing pushed' => $nothingPushed, 'edited' => $edited, 'committed' => $committed, 'pushed' => $pushed, 'restored' => $restored, 'a branch of its own' => $ownBranch, 'git cannot say' => $unreadable],
         );
         self::assertSame(array_fill(0, 5, true), $lost, 'what is not pushed is unknown, so the whole file counts');
         self::assertSame(['::send()'], $named, 'and a caller in another repository is held to what it declares');
