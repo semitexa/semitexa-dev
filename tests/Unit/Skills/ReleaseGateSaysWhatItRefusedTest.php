@@ -158,7 +158,9 @@ final class ReleaseGateSaysWhatItRefusedTest extends TestCase
         $checked = 0;
         $found = [];
         foreach ($scripts as $script) {
-            [$lines, $late] = self::printedAfterTheEnd((string) file_get_contents($script));
+            $source = (string) file_get_contents($script);
+            self::assertNotSame('', $source, basename($script) . ' cannot be read');
+            [$lines, $late] = self::printedAfterTheEnd($source);
             $checked += $lines;
             foreach ($late as $what) {
                 $found[] = basename($script) . ': ' . $what;
