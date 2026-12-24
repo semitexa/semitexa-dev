@@ -32,8 +32,8 @@ final class ReleaseGateSaysWhatItRefusedTest extends TestCase
         // The two programs the gates ask: phpstan in the app container, and bin/semitexa ai:quality.
         $this->program('bin/docker', 'case "$*" in *--version*) echo "PHPStan 2.1.40" ;; *) cat "$ANSWER.err" >&2; cat "$ANSWER" ;; esac');
         // It answers the first question from answer.1, and so on; with no such file, always the same.
-        $this->program('root/bin/semitexa', 'echo asked >>"$ANSWER.asked"; one="$ANSWER.$(wc -l <"$ANSWER.asked" | tr -d " ")"; if [ -f "$one" ]; then cat "$one"; else cat "$ANSWER"; fi');
-        $this->program('bin/sleep', 'exit 0');
+        $this->program('root/bin/semitexa', 'echo measured >>"$ANSWER.did"; one="$ANSWER.$(grep -c measured "$ANSWER.did")"; if [ -f "$one" ]; then cat "$one"; else cat "$ANSWER"; fi');
+        $this->program('bin/sleep', 'echo "slept $*" >>"$ANSWER.did"');
     }
 
     protected function tearDown(): void
@@ -134,18 +134,21 @@ final class ReleaseGateSaysWhatItRefusedTest extends TestCase
         ];
     }
 
-    /** @param list<string> $said */
+    /**
+     * @param list<string> $did
+     * @param list<string> $said
+     */
     #[Test]
     #[DataProvider('measurements')]
-    public function pages_with_no_answer_in_time_are_measured_again_before_a_refusal(string $first, string $then, int $asked, int $status, array $said): void
+    public function pages_with_no_answer_in_time_are_measured_again_before_a_refusal(string $first, string $then, array $did, int $status, array $said): void
     {
         file_put_contents($this->dir . '/answer.1', $first);
 
         self::assertSame([$status, $said], $this->gate('quality_ledger_gate', $then, ''));
-        self::assertSame($asked, count(file($this->dir . '/answer.asked') ?: []), 'how many times the pages were measured');
+        self::assertSame($did, file($this->dir . '/answer.did', FILE_IGNORE_NEW_LINES), 'a minute goes by before the pages are measured again');
     }
 
-    /** @return iterable<string, array{string, string, int, int, list<string>}> */
+    /** @return iterable<string, array{string, string, list<string>, int, list<string>}> */
     public static function measurements(): iterable
     {
         $unmeasured = ['metric' => 'requests.duplicate-queries', 'status' => 'worse', 'from' => 0, 'to' => 7, 'moved' => ['(unmeasured routes)' => ['from' => 0, 'to' => 7]]];
@@ -155,11 +158,11 @@ final class ReleaseGateSaysWhatItRefusedTest extends TestCase
         ]]);
         $again = static fn (int $done): string => "[WARN] quality ledger: pages gave no whole answer in time and nothing else rose; measuring again in a minute ({$done} of 3 done).";
 
-        yield 'the machine was busy, then free' => [$slow, '{"verdict":"pass","metrics":[]}', 2, 0, [
+        yield 'the machine was busy, then free' => [$slow, '{"verdict":"pass","metrics":[]}', ['measured', 'slept 60', 'measured'], 0, [
             $again(1),
             '[OK] quality ledger: every metric matches its baseline.',
         ]];
-        yield 'the machine stays busy' => [$slow, $slow, 3, 1, [
+        yield 'the machine stays busy' => [$slow, $slow, ['measured', 'slept 60', 'measured', 'slept 60', 'measured'], 1, [
             $again(1),
             $again(2),
             '[FAIL] quality ledger: unmeasured',
@@ -177,7 +180,7 @@ final class ReleaseGateSaysWhatItRefusedTest extends TestCase
         ];
         yield 'a page got worse as well' => [
             (string) json_encode(['verdict' => 'fail', 'metrics' => [$unmeasured, ['metric' => 'requests.query-shapes', 'status' => 'worse', 'from' => 1, 'to' => 2, 'moved' => ['GET /a' => ['from' => 1, 'to' => 2]]]]]),
-            '{"verdict":"pass","metrics":[]}', 1, 1, [
+            '{"verdict":"pass","metrics":[]}', ['measured'], 1, [
                 '[FAIL] quality ledger: fail',
                 '  worse requests.duplicate-queries 0 -> 7',
                 '      (unmeasured routes) 0 -> 7',
@@ -188,7 +191,7 @@ final class ReleaseGateSaysWhatItRefusedTest extends TestCase
         ];
         yield 'a metric nobody recorded' => [
             (string) json_encode(['verdict' => 'fail', 'metrics' => [$unmeasured, ['metric' => 'tests.new', 'status' => 'new', 'from' => 0, 'to' => 3, 'moved' => []]]]),
-            '{"verdict":"pass","metrics":[]}', 1, 1, [
+            '{"verdict":"pass","metrics":[]}', ['measured'], 1, [
                 '[FAIL] quality ledger: fail',
                 '  worse requests.duplicate-queries 0 -> 7',
                 '      (unmeasured routes) 0 -> 7',
