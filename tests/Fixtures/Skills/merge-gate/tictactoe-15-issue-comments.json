@@ -1,0 +1,16 @@
+[
+  {
+    "body": "> Re: review summary [#6488316574](https://github.com/semitexa/semitexa-tictactoe/pull/15#pullrequestreview-6488316574)\n\nFixed in bbf52f3 (review 6488316574): the comment now says the name is read when the page loads, so a new one shows the next time the window is opened.",
+    "id": 8012695321,
+    "user": {
+      "login": "syntaxwanderer"
+    }
+  },
+  {
+    "body": "Merging at bbf52f3. CodeRabbit's full review raised one Minor finding, about a comment; it is fixed. The commit after that review changes only that comment. ai:verify passed on these bytes (rcpt-20261223-231743-2d8a15), an independent read found nothing, no open threads.",
+    "id": 8012696109,
+    "user": {
+      "login": "syntaxwanderer"
+    }
+  }
+]
