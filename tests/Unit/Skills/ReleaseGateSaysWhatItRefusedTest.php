@@ -189,6 +189,24 @@ final class ReleaseGateSaysWhatItRefusedTest extends TestCase
                 ...$advice,
             ],
         ];
+        yield 'a page is worse when it is measured again' => [
+            $slow,
+            (string) json_encode(['verdict' => 'fail', 'metrics' => [['metric' => 'requests.query-shapes', 'status' => 'worse', 'from' => 1, 'to' => 2, 'moved' => ['GET /a' => ['from' => 1, 'to' => 2]]]]]),
+            ['measured', 'slept 60', 'measured'], 1, [
+                $again(1),
+                '[FAIL] quality ledger: fail',
+                '  worse requests.query-shapes 1 -> 2',
+                '      GET /a 1 -> 2',
+                ...$advice,
+            ],
+        ];
+        yield 'nothing answers when it is measured again' => [
+            $slow, '', ['measured', 'slept 60', 'measured'], 1, [
+                $again(1),
+                '[FAIL] quality ledger: unreadable',
+                ...$advice,
+            ],
+        ];
         yield 'a metric nobody recorded' => [
             (string) json_encode(['verdict' => 'fail', 'metrics' => [$unmeasured, ['metric' => 'tests.new', 'status' => 'new', 'from' => 0, 'to' => 3, 'moved' => []]]]),
             '{"verdict":"pass","metrics":[]}', ['measured'], 1, [
