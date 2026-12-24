@@ -448,7 +448,7 @@ final class StructuralOutlierBudgetTest extends TestCase
         // the new root from the old map, into the new root's shared bucket, so a
         // worker container first built under a test fixture root found no
         // commands for the rest of the process. The check belongs where the state is.
-        'semitexa-core/src/Discovery/ClassDiscovery.php' => [22, 815],
+        'semitexa-core/src/Discovery/ClassDiscovery.php' => [20, 768],
         // NEW on 2026-09-26, at 735 -> 781 lines, recorded rather than trimmed.
         // #[InjectAsFactory] now injects the generated Factory* class chosen by
         // the property's declared type, and a worker-scoped service runs
