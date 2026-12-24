@@ -776,31 +776,19 @@ semantic_rule_ratchet_gate() {
 # unreadable report); an improvement is reported. The two-way ratchet lives in
 # the workspace, where QualityLedgerGateTest runs on every ai:verify.
 quality_ledger_gate() {
-    local report
-    report="$(cd "$RELEASE_ROOT" && "$RELEASE_ROOT/bin/semitexa" ai:quality check --all --json 2>/dev/null)" || true
+    local verdict attempt
+    # A page with no answer in time says something about the machine, not about
+    # the release. On 2026-12-24 another program took the memory while this gate
+    # measured, and 40 minutes of green checks started over. So it asks again
+    # before it refuses; what is still unmeasured then is refused all the same.
+    for attempt in 1 2 3; do
+        verdict="$(quality_ledger_verdict)"
+        [ "${verdict%%$'\n'*}" = UNMEASURED ] && [ "$attempt" -lt 3 ] || break
+        warn "quality ledger: pages gave no whole answer in time and nothing else rose; measuring again in a minute (${attempt} of 3 done)."
+        sleep 60
+    done
 
-    local verdict
-    verdict="$(printf '%s' "$report" | php -r '
-        $d = json_decode(stream_get_contents(STDIN), true);
-        if (!is_array($d) || !isset($d["verdict"])) { echo "UNREADABLE\n"; exit; }
-        // One-way: the command fails on BETTER too; the release only on what it
-        // cannot accept. An error or a skip is never a pass.
-        $blocking = array_filter($d["metrics"] ?? [], static fn ($m) => in_array($m["status"], ["worse", "new"], true));
-        echo match (true) {
-            $d["verdict"] === "pass" => "PASS",
-            $d["verdict"] === "fail" && $blocking === [] => "IMPROVED",
-            default => strtoupper((string) $d["verdict"]),
-        }, "\n";
-        if (isset($d["error"])) { echo "  ", $d["error"], "\n"; }
-        if (isset($d["reason"])) { echo "  ", $d["reason"], "\n"; }
-        foreach ($d["metrics"] ?? [] as $m) {
-            if ($m["status"] === "same") { continue; }
-            echo "  ", $m["status"], " ", $m["metric"], " ", $m["from"], " -> ", $m["to"], "\n";
-            foreach ($m["moved"] ?? [] as $key => $mv) { echo "      ", $key, " ", $mv["from"], " -> ", $mv["to"], "\n"; }
-        }
-    ' 2>/dev/null)"
-
-    case "$(printf '%s' "$verdict" | head -1)" in
+    case "${verdict%%$'\n'*}" in
         PASS)
             ok "quality ledger: every metric matches its baseline."
             return 0
@@ -814,10 +802,49 @@ quality_ledger_gate() {
 
     fail_line "quality ledger: $(printf '%s' "$verdict" | head -1 | tr '[:upper:]' '[:lower:]')"
     printf '%s\n' "$verdict" | tail -n +2 >&2
+    if [ "${verdict%%$'\n'*}" = UNMEASURED ]; then
+        fail_line "Pages gave no whole answer in time, three times over: see what else loads this machine, then run the check again."
+        fail_line "On a free machine the page is the cause: it is too slow, or does more than one trace can hold."
+        exit 1
+    fi
     fail_line "A regression: fix it, or bin/semitexa ai:quality accept --metric=<id> --reason=\"...\" in the workspace;"
     fail_line "  a package's key is written to packages/<package>/resources/quality.json, committed with that package's change."
     fail_line "An improvement: bin/semitexa ai:quality record --all in the workspace, and commit what it wrote (the baseline, or a package's resources/quality.json)."
     exit 1
+}
+
+# One measurement: the verdict on the first line, then what moved.
+quality_ledger_verdict() {
+    local report
+    report="$(cd "$RELEASE_ROOT" && "$RELEASE_ROOT/bin/semitexa" ai:quality check --all --json 2>/dev/null)" || true
+
+    printf '%s' "$report" | php -r '
+        $d = json_decode(stream_get_contents(STDIN), true);
+        if (!is_array($d) || !isset($d["verdict"])) { echo "UNREADABLE\n"; exit; }
+        // One-way: the command fails on BETTER too; the release only on what it
+        // cannot accept. An error or a skip is never a pass.
+        $blocking = array_filter($d["metrics"] ?? [], static fn ($m) => in_array($m["status"], ["worse", "new"], true));
+        // RequestCostProbe counts the pages it could not read under this key.
+        $rose = [];
+        foreach ($blocking as $m) {
+            foreach (($m["moved"] ?? []) ?: [$m["metric"] => ["from" => 0, "to" => 1]] as $key => $mv) {
+                if ($mv["to"] > $mv["from"]) { $rose[$key] = true; }
+            }
+        }
+        echo match (true) {
+            $d["verdict"] === "pass" => "PASS",
+            $d["verdict"] === "fail" && $blocking === [] => "IMPROVED",
+            $d["verdict"] === "fail" && array_keys($rose) === ["(unmeasured routes)"] => "UNMEASURED",
+            default => strtoupper((string) $d["verdict"]),
+        }, "\n";
+        if (isset($d["error"])) { echo "  ", $d["error"], "\n"; }
+        if (isset($d["reason"])) { echo "  ", $d["reason"], "\n"; }
+        foreach ($d["metrics"] ?? [] as $m) {
+            if ($m["status"] === "same") { continue; }
+            echo "  ", $m["status"], " ", $m["metric"], " ", $m["from"], " -> ", $m["to"], "\n";
+            foreach ($m["moved"] ?? [] as $key => $mv) { echo "      ", $key, " ", $mv["from"], " -> ", $mv["to"], "\n"; }
+        }
+    ' 2>/dev/null
 }
 
 phpstan_neutrality_gate
