@@ -250,7 +250,9 @@ final readonly class PageCheckResult
      * A page that answers 404 by design is settled the same way when it does not load a changed
      * stylesheet: the 404 page of a closed feature cannot show the open one's styles
      * (tk-os-signup-accept-not-found). So is a deliberate redirect to a page of this site that
-     * does not load it ({@see deliberateRedirect()}).
+     * does not load it ({@see deliberateRedirect()}), and an ordinary page that does not, when
+     * nothing else is wrong with it: the static chain opens the windows of the OS for its shell's
+     * stylesheet (tk-verify-page-without-the-stylesheet-blocks).
      *
      * @param list<VerificationResult> $results
      * @return list<VerificationResult>
@@ -268,12 +270,12 @@ final readonly class PageCheckResult
             $byDesign = $offSite === null ? (new DeliberateNotFound($this->projectRoot))->reason($result->target, $seen) : null;
             // A redirect on purpose to a clean page of this site shows that page, not this one: the same case.
             $moved = $offSite === null && $byDesign === null ? $this->deliberateRedirect($path, $modes, []) : null;
-            if ($offSite === null && $byDesign === null && $moved === null) {
+            if ($offSite === null && $byDesign === null && $moved === null && $this->check(self::creditingNothing($result->target))->status !== VerificationResult::STATUS_PASS) {
                 continue;
             }
             // A 404 by design is judged by the stylesheets alone: it passes for a changed template, crediting nothing.
             // A page that moved is not: nothing says the template it was opened for was ever shown (review, dev#406).
-            $toShow = $offSite !== null || $moved !== null ? $result->target->triggeredBy : array_values(array_filter($result->target->triggeredBy, static fn (string $file): bool => str_ends_with($file, '.css')));
+            $toShow = $byDesign === null ? $result->target->triggeredBy : array_values(array_filter($result->target->triggeredBy, static fn (string $file): bool => str_ends_with($file, '.css')));
             try {
                 if ($offSite === null && !$this->unloadedIn($toShow, $modes)) {
                     continue; // incomplete for a reason of its own
@@ -287,7 +289,7 @@ final readonly class PageCheckResult
             $results[$i] = $unshown === [] && $toShow !== []
                 ? new VerificationResult($offSite !== null ? $result->target : self::creditingNothing($result->target), VerificationResult::STATUS_SKIPPED, 0, $offSite !== null
                     ? "{$path} {$offSite} in light and dark: another site, which cannot show the change; another opened page showed it"
-                    : ($moved ?? "{$path} answers 404 by design ({$byDesign})") . " and does not load every changed stylesheet; another opened page showed them", required: false)
+                    : ($moved ?? "{$path} " . ($byDesign !== null ? "answers 404 by design ({$byDesign})" : 'has no finding')) . ' and does not load every changed stylesheet; another opened page showed them', required: false)
                 : self::notRun($result->target, $result->signal . '; no other opened page showed ' . implode(', ', array_map('basename', $unshown !== [] ? $unshown : ['it'])));
         }
 
