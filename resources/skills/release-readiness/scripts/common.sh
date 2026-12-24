@@ -28,6 +28,13 @@ fail() {
     exit 1
 }
 
+# One line of a refusal that says more below it. fail() ends the script, so what
+# stands under a fail() is never printed: a gate says every line with this one
+# and ends with exit 1, or with fail() for its last line.
+fail_line() {
+    printf '[FAIL] %s\n' "$*" >&2
+}
+
 require_cmd() {
     command -v "$1" >/dev/null 2>&1 || fail "Missing required command: $1"
 }
