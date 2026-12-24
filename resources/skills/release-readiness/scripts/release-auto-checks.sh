@@ -491,8 +491,8 @@ phpstan_neutrality_gate() {
     # sets one expects it to take effect, and a gate that silently disagrees
     # with its operator is how a release ships with the wrong bar.
     if [ -n "${PHPSTAN_CEILING:-}" ] || [ -n "${PHPSTAN_EXPECTED_ANALYSER:-}" ]; then
-        fail "PHPSTAN_CEILING / PHPSTAN_EXPECTED_ANALYSER are no longer read from the environment."
-        fail "Change ${PHPSTAN_CEILING_FILE} in a reviewed commit instead."
+        fail_line "PHPSTAN_CEILING / PHPSTAN_EXPECTED_ANALYSER are no longer read from the environment."
+        fail_line "Change ${PHPSTAN_CEILING_FILE} in a reviewed commit instead."
         exit 1
     fi
 
@@ -525,10 +525,10 @@ phpstan_neutrality_gate() {
     fi
 
     if [ "$analyser" != "$PHPSTAN_EXPECTED_ANALYSER" ]; then
-        fail "phpstan ${analyser} here, but the ceiling and baseline were measured with ${PHPSTAN_EXPECTED_ANALYSER}."
-        fail "A newer analyser infers more, so the same code measures differently and baseline entries stop matching."
-        fail "Pin it back (composer require --dev phpstan/phpstan:${PHPSTAN_EXPECTED_ANALYSER} in the clone),"
-        fail "or re-measure both the ceiling and the baseline on the new one and update this script deliberately."
+        fail_line "phpstan ${analyser} here, but the ceiling and baseline were measured with ${PHPSTAN_EXPECTED_ANALYSER}."
+        fail_line "A newer analyser infers more, so the same code measures differently and baseline entries stop matching."
+        fail_line "Pin it back (composer require --dev phpstan/phpstan:${PHPSTAN_EXPECTED_ANALYSER} in the clone),"
+        fail_line "or re-measure both the ceiling and the baseline on the new one and update this script deliberately."
         exit 1
     fi
 
@@ -588,14 +588,14 @@ phpstan_neutrality_gate() {
     # says yes to everything, which is how the claim in SKILL.md came to
     # describe a check nothing ran.
     if [ -z "$count" ]; then
-        fail "phpstan produced no readable report — cannot judge neutrality."
+        fail_line "phpstan produced no readable report — cannot judge neutrality."
         # The usual cause has a name. A baseline entry pointing at a deleted
         # file makes phpstan refuse to START under the strict config, and it
         # says so on stderr rather than producing a report.
         if grep -q 'is neither a directory, nor a file path' "$stderr_file" 2>/dev/null; then
-            fail "A baseline entry names a path that no longer exists:"
+            fail_line "A baseline entry names a path that no longer exists:"
             grep -m3 'is neither a directory' "$stderr_file" | sed 's/^/  /' >&2
-            fail "Fix with: php bin/phpstan/strip-stale-baseline.php phpstan-baseline.neon <out>"
+            fail_line "Fix with: php bin/phpstan/strip-stale-baseline.php phpstan-baseline.neon <out>"
         fi
         rm -f "$stderr_file"
         exit 1
@@ -603,7 +603,7 @@ phpstan_neutrality_gate() {
     rm -f "$stderr_file"
 
     if [ "${global_errors:-0}" -gt 0 ]; then
-        fail "phpstan reported ${global_errors} error(s) with no file — the analysis itself failed, not the code."
+        fail_line "phpstan reported ${global_errors} error(s) with no file — the analysis itself failed, not the code."
         printf '%s' "$report" | php -r \
             '$d = json_decode(stream_get_contents(STDIN), true);
              foreach (array_slice($d["errors"] ?? [], 0, 5) as $e) { echo "  - ", is_array($e) ? ($e["message"] ?? "?") : $e, PHP_EOL; }' 2>/dev/null || true
@@ -624,8 +624,8 @@ phpstan_neutrality_gate() {
     # A release is the one moment the whole tree is analysed anyway, so the
     # check costs nothing extra here.
     if [ "${stale:-0}" -gt 0 ]; then
-        fail "phpstan: ${stale} baseline entr(y|ies) no longer match any reported error."
-        fail "The baseline is describing errors that do not exist, and a stale count hides the next one."
+        fail_line "phpstan: ${stale} baseline entr(y|ies) no longer match any reported error."
+        fail_line "The baseline is describing errors that do not exist, and a stale count hides the next one."
         printf '%s' "$report" | php -r \
             '$d = json_decode(stream_get_contents(STDIN), true);
              $shown = 0;
@@ -636,15 +636,15 @@ phpstan_neutrality_gate() {
                      echo "  - ", substr($m["message"], 0, 160), "\n";
                  }
              }' 2>/dev/null || true
-        fail "Re-align with bin/phpstan/strip-unmatched.php and bin/phpstan/sync-counts.php, then re-run."
+        fail_line "Re-align with bin/phpstan/strip-unmatched.php and bin/phpstan/sync-counts.php, then re-run."
         exit 1
     fi
 
     ok "phpstan: baseline is in sync — every entry still matches a real error."
 
     if [ "$count" -gt "$PHPSTAN_CEILING" ]; then
-        fail "phpstan: ${count} errors above baseline, ceiling is ${PHPSTAN_CEILING}."
-        fail "This release adds $((count - PHPSTAN_CEILING)). Fix them, or raise \"ceiling\" in ${PHPSTAN_CEILING_FILE} with a \"deliberate\" entry saying what grew."
+        fail_line "phpstan: ${count} errors above baseline, ceiling is ${PHPSTAN_CEILING}."
+        fail_line "This release adds $((count - PHPSTAN_CEILING)). Fix them, or raise \"ceiling\" in ${PHPSTAN_CEILING_FILE} with a \"deliberate\" entry saying what grew."
         exit 1
     fi
 
@@ -687,8 +687,8 @@ semantic_rule_ratchet_gate() {
     local snapshot="packages/semitexa-dev/resources/phpstan/semantic-rule-counts.json"
 
     if [ ! -f "$RELEASE_ROOT/$snapshot" ]; then
-        fail "Semantic-rule snapshot missing: ${snapshot}"
-        fail "Something it cannot judge is not something it passes."
+        fail_line "Semantic-rule snapshot missing: ${snapshot}"
+        fail_line "Something it cannot judge is not something it passes."
         exit 1
     fi
 
@@ -745,17 +745,17 @@ semantic_rule_ratchet_gate() {
             return 0
             ;;
         UNREADABLE|EMPTY|GLOBAL)
-            fail "semantic rules: the analysis did not produce a judgeable report (${verdict})."
+            fail_line "semantic rules: the analysis did not produce a judgeable report (${verdict})."
             sed -n '1,20p' "$stderr_file" >&2 || true
             rm -f "$stderr_file"
             exit 1
             ;;
     esac
 
-    fail "semantic rules: the per-package counts moved."
+    fail_line "semantic rules: the per-package counts moved."
     printf '%s\n' "$verdict" | sed 's/^/  /' >&2
-    fail "A count that went UP is a new violation — fix it, or record it deliberately."
-    fail "A count that went DOWN is a fix — lower the entry in ${snapshot} in the same commit."
+    fail_line "A count that went UP is a new violation — fix it, or record it deliberately."
+    fail_line "A count that went DOWN is a fix — lower the entry in ${snapshot} in the same commit."
     rm -f "$stderr_file"
     exit 1
 }
@@ -812,11 +812,11 @@ quality_ledger_gate() {
             ;;
     esac
 
-    fail "quality ledger: $(printf '%s' "$verdict" | head -1 | tr '[:upper:]' '[:lower:]')"
+    fail_line "quality ledger: $(printf '%s' "$verdict" | head -1 | tr '[:upper:]' '[:lower:]')"
     printf '%s\n' "$verdict" | tail -n +2 >&2
-    fail "A regression: fix it, or bin/semitexa ai:quality accept --metric=<id> --reason=\"...\" in the workspace;"
-    fail "  a package's key is written to packages/<package>/resources/quality.json, committed with that package's change."
-    fail "An improvement: bin/semitexa ai:quality record --all in the workspace, and commit what it wrote (the baseline, or a package's resources/quality.json)."
+    fail_line "A regression: fix it, or bin/semitexa ai:quality accept --metric=<id> --reason=\"...\" in the workspace;"
+    fail_line "  a package's key is written to packages/<package>/resources/quality.json, committed with that package's change."
+    fail_line "An improvement: bin/semitexa ai:quality record --all in the workspace, and commit what it wrote (the baseline, or a package's resources/quality.json)."
     exit 1
 }
 
