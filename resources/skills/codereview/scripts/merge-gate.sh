@@ -88,7 +88,7 @@ merge_verdict() {
 # a line break too: jq 1.7 fails on "[\s\S]" under the "i" flag, and gh's own
 # jq knows no lookahead, so the patterns keep to what both and PCRE read alike.
 REVIEW_BODY_FINDING='def body_has_finding:
-    any(split("Nitpick comments:? \\(?[0-9]"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|(^|\\n)#### Architecture Findings *(\\n|$)|(Minor|Major|Critical) comments:? \\(?[0-9]|(^|\\n)(Minor|Major|Critical) comments: *\\r?\\n|Additional comments(:? \\(?[0-9]|\")[^\\x00]*?(\\n`[0-9]+(-[0-9]+)?`: (\\*\\*[^*\\n]+\\*\\* [^*\\n]{1,3} ){0,3}\\*\\*[^*\\n]* |· <strong>)(Major|Critical)(\\*\\*|</strong>)"; "i"))
+    any(split("Nitpick comments(:? \\(?[0-9]|\")"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|(^|\\n)#### Architecture Findings *(\\n|$)|(Minor|Major|Critical) comments:? \\(?[0-9]|(^|\\n)(Minor|Major|Critical) comments: *\\r?\\n|Additional comments(:? \\(?[0-9]|\")[^\\x00]*?(\\n`[0-9]+(-[0-9]+)?`: (\\*\\*[^*\\n]+\\*\\* [^*\\n]{1,3} ){0,3}\\*\\*[^*\\n]* |· <strong>)(Major|Critical)(\\*\\*|</strong>)"; "i"))
     or ((split("(Nitpick|Additional) comments(:? \\(?[0-9]+\\)?</summary>|\")"; "i")[0] // "") | test("<!-- cr-comment:v1:"));'
 
 # How many CodeRabbit reviews of <owner/repo> PR <n> hold such a finding and

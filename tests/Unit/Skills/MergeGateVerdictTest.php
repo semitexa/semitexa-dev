@@ -102,7 +102,7 @@ final class MergeGateVerdictTest extends TestCase
         self::assertSame(
             <<<'JQ'
             def body_has_finding:
-                any(split("Nitpick comments:? \\(?[0-9]"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|(^|\\n)#### Architecture Findings *(\\n|$)|(Minor|Major|Critical) comments:? \\(?[0-9]|(^|\\n)(Minor|Major|Critical) comments: *\\r?\\n|Additional comments(:? \\(?[0-9]|\")[^\\x00]*?(\\n`[0-9]+(-[0-9]+)?`: (\\*\\*[^*\\n]+\\*\\* [^*\\n]{1,3} ){0,3}\\*\\*[^*\\n]* |· <strong>)(Major|Critical)(\\*\\*|</strong>)"; "i"))
+                any(split("Nitpick comments(:? \\(?[0-9]|\")"; "i")[]; test("Outside diff range|Follow-up (findings|comments)|(^|\\n)#### Architecture Findings *(\\n|$)|(Minor|Major|Critical) comments:? \\(?[0-9]|(^|\\n)(Minor|Major|Critical) comments: *\\r?\\n|Additional comments(:? \\(?[0-9]|\")[^\\x00]*?(\\n`[0-9]+(-[0-9]+)?`: (\\*\\*[^*\\n]+\\*\\* [^*\\n]{1,3} ){0,3}\\*\\*[^*\\n]* |· <strong>)(Major|Critical)(\\*\\*|</strong>)"; "i"))
                 or ((split("(Nitpick|Additional) comments(:? \\(?[0-9]+\\)?</summary>|\")"; "i")[0] // "") | test("<!-- cr-comment:v1:"));
             .[] | select(.user.login == "coderabbitai[bot]" and ((.body // "") | body_has_finding)) | .id
             JQ,
@@ -356,6 +356,33 @@ final class MergeGateVerdictTest extends TestCase
             return $edited;
         };
         self::assertSame([0, ['FIX:outside-1']], $this->recordedReviews('tictactoe-15', withoutComment: 8012695321, edit: $major));
+    }
+
+    /**
+     * A section of nitpicks named by a picture ends the search for a badge, as
+     * one named in words does: they are optional whatever their severity. No
+     * recorded review has one yet, so the recorded section is written again
+     * under that name (review 6497863542 of semitexa-dev#411).
+     */
+    #[Test]
+    public function a_major_nitpick_is_not_a_major_additional_comment_in_the_new_layout_either(): void
+    {
+        $withNitpicks = static fn (string $additional, string $nitpick): \Closure => static function (string $body) use ($additional, $nitpick): string {
+            self::assertSame(1, preg_match('~<details>\n<summary>[^\n]*alt="Additional comments".*?\n</details>\n~s', $body, $section));
+            $as = static function (string $severity, string $section): string {
+                $edited = str_replace('· <strong>Minor</strong> ·', "· <strong>$severity</strong> ·", $section, $count);
+                self::assertSame(1, $count, 'the recorded entry line');
+
+                return $edited;
+            };
+            $nitpicks = str_replace(['alt="Additional comments"', 'additional-comments'], ['alt="Nitpick comments"', 'nitpick-comments'], $as($nitpick, $section[0]), $named);
+            self::assertGreaterThan(1, $named);
+
+            return str_replace($section[0], $as($additional, $section[0]) . "\n" . $nitpicks, $body);
+        };
+
+        self::assertSame([0, ['READY']], $this->recordedReviews('tictactoe-15', withoutComment: 8012695321, edit: $withNitpicks('Minor', 'Major')));
+        self::assertSame([0, ['FIX:outside-1']], $this->recordedReviews('tictactoe-15', withoutComment: 8012695321, edit: $withNitpicks('Major', 'Minor')));
     }
 
     /**
