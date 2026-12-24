@@ -14,7 +14,7 @@
             "blind": "routes with path parameters or behind authentication beyond their refusal, POST flows, repetition that differs only in bindings (an N+1 over distinct ids), and redacted bindings that differ in value but mask the same"
         },
         "requests.query-shapes": {
-            "total": 57,
+            "total": 60,
             "breakdown": {
                 "GET /demo/api/active-version": 3,
                 "GET /demo/api/rest-api": 1,
@@ -34,6 +34,9 @@
                 "GET /demo/rendering/reactive-report": 1,
                 "GET /graphql-demo/articles": 1,
                 "GET /install-demo": 1,
+                "GET /os/login": 1,
+                "GET /os/signup": 1,
+                "GET /os/signup/confirm": 1,
                 "GET /playground": 2,
                 "GET /playground/orm": 7,
                 "GET /replication-demo": 1,
@@ -1792,6 +1795,27 @@
                 }
             },
             "reason": "platform.grid speaks the page's language (tk-ui-grid-filter-bar-and-words): a page whose only translated words are the grid's now reads the site's own translations once per request, one indexed query, as every page that translates already does"
+        },
+        {
+            "at": "2026-12-24",
+            "metric": "requests.query-shapes",
+            "from": 57,
+            "to": 60,
+            "keys": {
+                "GET /os/login": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /os/signup": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /os/signup/confirm": {
+                    "from": 0,
+                    "to": 1
+                }
+            },
+            "reason": "The pages of signing in and up speak the language of their address, in the console's own words, and a site may word those its own way: one read of locale_translation_override, the same that every translated page makes. Reading them once in a while per worker (idea-translation-overrides-one-read-per-worker) would take it from all of them."
         }
     ]
 }
