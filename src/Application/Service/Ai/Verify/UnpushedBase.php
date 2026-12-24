@@ -40,43 +40,85 @@ final class UnpushedBase
 
     private function find(string $repository): ?string
     {
-        $head = $this->git($repository, 'rev-parse', '--verify', '-q', 'HEAD^{commit}');
-        if ($head['exit'] !== 0) {
+        $head = $this->ask($repository, 'rev-parse', '--verify', '-q', 'HEAD^{commit}');
+        if ($head === null) {
             return 'HEAD'; // No commit yet, so none that waits.
         }
-        preg_match_all('~^refs/remotes/\S+$~m', $this->git($repository, 'for-each-ref', '--format=%(refname)', 'refs/remotes')['output'], $remotes);
+        preg_match_all('~^refs/remotes/\S+$~m', (string) $this->ask($repository, 'for-each-ref', '--format=%(refname)', 'refs/remotes'), $remotes);
         if ($remotes[0] === []) {
+            $this->refuseWhatGitPassedOver($repository);
+
             return $this->namesAnUpstream($repository) ? null : 'HEAD';
         }
-        $base = $this->git($repository, 'merge-base', 'HEAD', ...$remotes[0]);
-        if ($base['exit'] > 1) { // 1: they share no commit.
-            throw new \RuntimeException("cannot tell which commits of {$repository} wait for a push: " . trim($base['output']));
+        $base = $this->ask($repository, 'merge-base', 'HEAD', ...$remotes[0]);
+        if ($base === null) {
+            return null; // They share no commit.
         }
+        $base = self::commitIn($repository, $base);
 
-        return self::commitIn($base['output']) === self::commitIn($head['output']) ? 'HEAD' : self::commitIn($base['output']);
+        return $base === self::commitIn($repository, $head) ? 'HEAD' : $base;
+    }
+
+    /**
+     * Git ends well and lists nothing where it may not read the remote branches. When it lists some,
+     * the base is an older commit and more is checked; when none, a file still there is a branch the
+     * change was not compared with. A symbolic one is not: origin/HEAD outlives what it points at.
+     */
+    private function refuseWhatGitPassedOver(string $repository): void
+    {
+        $common = (string) preg_replace('/^.*\n/s', '', trim((string) $this->ask($repository, 'rev-parse', '--git-common-dir'))); // a warning comes first
+        $branches = (str_starts_with($common, '/') ? $common : $repository . '/' . $common) . '/refs/remotes';
+        if (!is_dir($branches)) {
+            return;
+        }
+        try {
+            $files = iterator_to_array(new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($branches, \FilesystemIterator::SKIP_DOTS)));
+        } catch (\UnexpectedValueException $closed) {
+            throw self::cannotTell($repository, $closed->getMessage());
+        }
+        foreach (array_keys($files) as $file) {
+            if (!is_readable((string) $file) || !str_starts_with((string) file_get_contents((string) $file), 'ref: ')) {
+                throw self::cannotTell($repository, "git does not read {$file}");
+            }
+        }
     }
 
     /** A clone of an empty repository does before its first push. */
     private function namesAnUpstream(string $repository): bool
     {
-        $branch = $this->git($repository, 'symbolic-ref', '-q', 'HEAD');
+        $branch = $this->ask($repository, 'symbolic-ref', '-q', 'HEAD');
         // Not --short: with a tag of the same name it says heads/<branch>.
-        $name = preg_replace('~^refs/heads/~', '', trim($branch['output']));
+        $name = preg_replace('~^refs/heads/~', '', trim((string) $branch));
 
-        return $branch['exit'] === 0 && $this->git($repository, 'config', '--get', "branch.{$name}.merge")['exit'] === 0;
+        return $branch !== null && $this->ask($repository, 'config', '--get', "branch.{$name}.merge") !== null;
     }
 
     /** On a line of its own: git may print a warning before it. */
-    private static function commitIn(string $output): ?string
+    private static function commitIn(string $repository, string $output): string
     {
-        return preg_match('/^[0-9a-f]{40,64}$/m', $output, $commit) === 1 ? $commit[0] : null;
+        return preg_match('/^[0-9a-f]{40,64}$/m', $output, $commit) === 1 ? $commit[0] : throw self::cannotTell($repository, 'no commit in: ' . trim($output));
     }
 
-    /** @return array{exit: int, output: string, failure?: string} */
-    private function git(string $repository, string ...$arguments): array
+    /**
+     * What git prints, or null for its "no": it ends with 1 where there is no such commit, branch,
+     * setting or common ancestor. Every other end is no answer.
+     *
+     * @throws \RuntimeException
+     */
+    private function ask(string $repository, string ...$arguments): ?string
     {
         // safe.directory: ai:verify runs as whichever user the container gives it, and git refuses
         // a repository another user owns.
-        return $this->processRunner->run(['git', '-c', 'safe.directory=*', '-C', $repository, ...array_values($arguments)], $repository);
+        $git = $this->processRunner->run(['git', '-c', 'safe.directory=*', '-C', $repository, ...array_values($arguments)], $repository);
+        if (isset($git['failure']) || $git['exit'] > 1 || $git['exit'] < 0) {
+            throw self::cannotTell($repository, trim($git['output']));
+        }
+
+        return $git['exit'] === 0 ? $git['output'] : null;
+    }
+
+    private static function cannotTell(string $repository, string $why): \RuntimeException
+    {
+        return new \RuntimeException("cannot tell which commits of {$repository} wait for a push: {$why}");
     }
 }

@@ -7,6 +7,7 @@ namespace Semitexa\Dev\Application\Console\Command;
 use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Console\BaseCommand;
 use Semitexa\Dev\Application\Service\Ai\Verify\DirtyWorkspaceScanner;
+use Semitexa\Dev\Application\Service\Ai\Verify\GitRefChanges;
 use Semitexa\Dev\Application\Service\Ai\Verify\TestIntegrity\TestChangeFinding;
 use Semitexa\Dev\Application\Service\Ai\Verify\TestIntegrity\TestChangeScan;
 use Semitexa\Dev\Application\Service\Ai\Verify\TestIntegrity\WorkspaceRevisions;
@@ -45,7 +46,7 @@ final class LintTestIntegrityCommand extends BaseCommand
     {
         $this
             ->addOption('json', null, InputOption::VALUE_NONE, 'Emit one JSON envelope')
-            ->addOption('path', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Workspace-relative path of the change (ai:verify passes the paths it selected); default: every uncommitted change')
+            ->addOption('path', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Workspace-relative path of the change (ai:verify passes the paths it selected); default: every change that is not pushed, or since --base')
             ->addOption('base', null, InputOption::VALUE_REQUIRED, 'What the change is compared with: a ref such as origin/master for a branch review (ai:verify --git-ref passes it); default: HEAD, and the last commit a remote has too')
             ->addOption('renamed-from', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'The old path of a rename in the change; paired by position with --renamed-to')
             ->addOption('renamed-to', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'The new path of that rename: it is compared with the old path at HEAD');
@@ -65,14 +66,6 @@ final class LintTestIntegrityCommand extends BaseCommand
             return self::FAILURE;
         }
         $renamedFrom = $to === [] ? [] : array_combine($to, $from);
-        if ($paths === []) {
-            foreach ((new DirtyWorkspaceScanner($root))->changedFiles() as $file) {
-                $paths[] = $file['path'];
-                if (isset($file['originalPath'])) {
-                    $renamedFrom[$file['path']] = $file['originalPath'];
-                }
-            }
-        }
         $base = $input->getOption('base');
         // A ref git could read as an option is no ref at all.
         if ($base !== null && (!is_string($base) || $base === '' || str_starts_with($base, '-'))) {
@@ -80,28 +73,37 @@ final class LintTestIntegrityCommand extends BaseCommand
 
             return self::FAILURE;
         }
+        try {
+            $waiting = $base === null ? (new WorkspaceRevisions($root, WorkspaceRevisions::PUSHED))->waiting($paths) : null;
+            if ($paths === []) {
+                $edits = (new DirtyWorkspaceScanner($root))->changedFiles();
+                // Everything since a base, the edits too: they are asked for the files git does not track yet.
+                $changes = $base === null ? $edits : (new GitRefChanges($root))->changes($base);
+                $renamedFrom = array_column($changes, 'originalPath', 'path') + $renamedFrom;
+                $paths = array_column([...$changes, ...$edits, ...$waiting ?? []], 'path');
+            }
+        } catch (\RuntimeException $e) {
+            return self::cannotCompare($output, $base ?? WorkspaceRevisions::PUSHED, $e);
+        }
         $findings = [];
         $accepted = [];
-        $compared = [];
-        foreach ($base === null ? ['HEAD', WorkspaceRevisions::PUSHED] : [$base] as $ref) {
+        $compared = match (true) {
+            $base !== null => [$base],
+            $waiting === null => ['HEAD'],
+            default => ['HEAD', WorkspaceRevisions::PUSHED],
+        };
+        foreach ($compared as $ref) {
             $revisions = new WorkspaceRevisions($root, $ref);
+            $was = $ref === WorkspaceRevisions::PUSHED ? self::pushedNames($waiting ?? [], $renamedFrom) : $renamedFrom;
+            // A name the change has left is read under the one it took.
+            $now = array_filter(array_flip($was), static fn (string $old): bool => $revisions->current($old) === null, ARRAY_FILTER_USE_KEY);
             try {
-                if ($ref === WorkspaceRevisions::PUSHED && !$revisions->differFromHead($paths)) {
-                    continue;
-                }
-                $compared[] = $ref;
-                // Nobody told us of a rename that is in a commit: git pairs the names, and an old one is read under the new.
-                $renames = $ref === WorkspaceRevisions::PUSHED ? $revisions->renames($paths) : [];
-                $now = array_flip($renames);
                 $result = (new TestChangeScan($revisions->committed(...), $revisions->current(...)))->scan(
                     array_values(array_unique(array_map(static fn (string $path): string => $now[$path] ?? $path, $paths))),
-                    $renames + $renamedFrom,
+                    $was,
                 );
             } catch (\RuntimeException $e) {
-                // Could not compare, so cannot clear the change: fail, and say why.
-                $output->writeln("lint:test-integrity → could not compare a changed test with {$ref}: " . $e->getMessage());
-
-                return self::FAILURE;
+                return self::cannotCompare($output, $ref, $e);
             }
             // An uncommitted edit checks less than both: said once.
             foreach ($result['findings'] as $finding) {
@@ -158,5 +160,29 @@ final class LintTestIntegrityCommand extends BaseCommand
             : sprintf('lint:test-integrity → %d weakening(s) accepted with a reason in the diff: %s', count($accepted), $accepted[0]->acceptedReason));
 
         return self::SUCCESS;
+    }
+
+    /** Could not compare, so cannot clear the change: fail, and say why. */
+    private static function cannotCompare(OutputInterface $output, string $ref, \RuntimeException $e): int
+    {
+        $output->writeln("lint:test-integrity → could not compare a changed test with {$ref}: " . $e->getMessage());
+
+        return self::FAILURE;
+    }
+
+    /**
+     * What each file was called at the last pushed commit, where it was called something else: an edit's
+     * rename leads to its name at HEAD, and the renames of the commits lead on from there.
+     *
+     * @param list<array{path: string, status: string, originalPath?: string}> $waiting
+     * @param array<string, string> $renamedFrom name now => name at HEAD
+     * @return array<string, string> name now => name then
+     */
+    private static function pushedNames(array $waiting, array $renamedFrom): array
+    {
+        $commits = array_column($waiting, 'originalPath', 'path');
+        $was = array_map(static fn (string $atHead): string => $commits[$atHead] ?? $atHead, $renamedFrom) + array_diff_key($commits, array_flip($renamedFrom));
+
+        return array_filter($was, static fn (string $then, string $now): bool => $then !== $now, ARRAY_FILTER_USE_BOTH);
     }
 }

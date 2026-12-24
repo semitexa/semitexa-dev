@@ -152,11 +152,23 @@ final class LintTestIntegrityCommandTest extends TestCase
             self::git($repo, 'commit -qm renamed');
             $said['renamed'] = $this->verify($root, ['TotalTest.php' => null]);
             $said['renamed, both names given'] = $this->verify($root, ['TotalTest.php' => null, 'PriceTest.php' => null]);
+            file_put_contents($test, $loosened);
+            $said['renamed, the old name taken again'] = $this->verify($root, ['PriceTest.php' => null]);
+            unlink($test);
+            file_put_contents($repo . '/tests/TotalTest.php', $loosened);
+            $said['renamed, an edit less than both'] = $this->verify($root, ['TotalTest.php' => null]);
+            file_put_contents($repo . '/tests/TotalTest.php', $stronger);
+            self::git($repo, 'commit -qam stronger');
+            file_put_contents($repo . '/tests/TotalTest.php', $strong);
+            $said['renamed, less than its last commit only'] = $this->verify($root, ['TotalTest.php' => null]);
             file_put_contents($repo . '/tests/TotalTest.php', $loosened);
             self::git($repo, 'commit -qam loosened');
             $said['renamed and loosened'] = $this->verify($root, ['TotalTest.php' => null]);
             self::git($repo, 'mv tests/TotalTest.php tests/SumTest.php');
             $said['renamed once more by an edit'] = $this->verify($root, ['SumTest.php' => 'TotalTest.php']);
+            self::git($repo, 'mv tests/SumTest.php tests/PriceTest.php');
+            $said['renamed back by an edit'] = $this->verify($root, ['PriceTest.php' => 'TotalTest.php']);
+            self::git($repo, 'mv tests/PriceTest.php tests/SumTest.php');
             self::git($repo, 'commit -qam again');
             self::git($repo, 'rm -q tests/SumTest.php');
             self::git($repo, 'commit -qm removed');
@@ -198,14 +210,94 @@ final class LintTestIntegrityCommandTest extends TestCase
             'less than no remote ever had'    => $none . ' or the last pushed commit',
             'renamed'                         => $none . ' or the last pushed commit',
             'renamed, both names given'       => $none . ' or the last pushed commit',
+            'renamed, the old name taken again' => $less,
+            'renamed, an edit less than both' => $less,
+            'renamed, less than its last commit only' => $less,
             'renamed and loosened'            => $less,
             'renamed once more by an edit'    => $less,
+            'renamed back by an edit'         => $less,
             'removed'                         => $less,
             'a branch with no upstream'       => $less,
             'a remote branch git cannot read' => 'fail → could not compare a changed test with the last pushed commit',
             'no remote branch known'          => $none,
             'no remote branch yet'            => $none . ' or the last pushed commit',
         ], $lines);
+    }
+
+    /** Run by hand, or by a script: the tree is clean and the weakened test, or the removed one, is in a commit. */
+    #[Test]
+    public function with_no_path_named_the_commits_that_wait_for_a_push_are_looked_at_too(): void
+    {
+        [$root, $repo] = $this->workspace();
+        $test = $repo . '/tests/PriceTest.php';
+        $strong = (string) file_get_contents($test);
+        $cwd = (string) getcwd();
+        chdir($root);
+        ProjectRoot::reset();
+        $said = [];
+        try {
+            $said['nothing changed'] = self::lint();
+            file_put_contents($test, str_replace('self::assertSame(1999, $cart->total());', 'self::assertNotNull($cart->total());', $strong));
+            $said['edited'] = self::lint();
+            self::git($repo, 'commit -qam loosened');
+            $said['committed'] = self::lint();
+            $said['committed, in a branch review'] = self::lint('origin/main');
+            self::git($repo, 'mv tests/PriceTest.php tests/SumTest.php');
+            $said['committed, then renamed'] = self::lint();
+            $said['committed, then renamed, in a branch review'] = self::lint('origin/main');
+            self::git($repo, 'commit -qam renamed');
+            $said['both committed'] = self::lint();
+            self::git($repo, 'mv tests/SumTest.php tests/TotalTest.php');
+            $said['and renamed again'] = self::lint();
+            self::git($repo, 'mv tests/TotalTest.php tests/SumTest.php');
+            self::git($repo, 'rm -q tests/SumTest.php');
+            self::git($repo, 'commit -qm removed');
+            $said['removed'] = self::lint();
+            self::git($repo, 'push -q');
+            $said['pushed'] = self::lint();
+            mkdir($repo . '/tests'); // git removed it with its last file
+            file_put_contents($test, str_replace('self::assertSame(1999, $cart->total());', "self::assertStringNotContainsString('x', (string) file_get_contents(\$cart->file()));", $strong));
+            $said['written since a base'] = self::lint('HEAD');
+            $said['no such base'] = self::lint('gone');
+            self::git($repo, 'add -A');
+            self::git($repo, 'commit -qm again');
+            self::git($repo, 'update-ref -d refs/remotes/origin/main');
+            $said['before the first push'] = self::lint();
+        } finally {
+            chdir($cwd);
+            ProjectRoot::reset();
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+
+        $at = 'packages/semitexa-x/tests/';
+        $less = '1 test change(s) check less than HEAD or the last pushed commit: ';
+        self::assertSame([
+            'nothing changed'         => 'no test checks less than HEAD',
+            'edited'                  => '1 test change(s) check less than HEAD: ' . $at . 'PriceTest.php',
+            'committed'               => $less . $at . 'PriceTest.php',
+            'committed, in a branch review' => '1 test change(s) check less than origin/main: ' . $at . 'PriceTest.php',
+            'committed, then renamed' => $less . $at . 'SumTest.php',
+            'committed, then renamed, in a branch review' => '1 test change(s) check less than origin/main: ' . $at . 'SumTest.php',
+            'both committed'          => $less . $at . 'SumTest.php',
+            'and renamed again'       => $less . $at . 'TotalTest.php',
+            'removed'                 => $less . $at . 'PriceTest.php',
+            'pushed'                  => 'no test checks less than HEAD',
+            'written since a base'    => '1 assertion(s) the change wrote pass on an empty value: ' . $at . 'PriceTest.php',
+            'no such base'            => 'could not compare a changed test with gone',
+            'before the first push'   => '1 assertion(s) the change wrote pass on an empty value: ' . $at . 'PriceTest.php',
+        ], $said);
+    }
+
+    /** What the lint says with no path named, short of its advice: how many, less than what, and the first file. */
+    private static function lint(?string $base = null): string
+    {
+        $tester = new CommandTester(new LintTestIntegrityCommand());
+        $exit = $tester->execute($base === null ? [] : ['--base' => $base]);
+        $lines = explode("\n", trim($tester->getDisplay()));
+        $said = (string) preg_replace(['/^lint:test-integrity → /', '/: (?:restore the checks|show the value holds).*; first ([^:]+):.*$/', '/^(could not compare [^:]+):.*$/'], ['', ': $1', '$1'], (string) end($lines));
+        self::assertSame(str_starts_with($said, 'no test') ? 0 : 1, $exit);
+
+        return $said;
     }
 
     #[Test]

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Ai\Verify\TestIntegrity;
 
+use Semitexa\Dev\Application\Service\Ai\Verify\DirtyWorkspaceScanner;
 use Semitexa\Dev\Application\Service\Ai\Verify\GitRefChanges;
 use Semitexa\Dev\Application\Service\Ai\Verify\UnpushedBase;
 
@@ -31,42 +32,27 @@ final class WorkspaceRevisions
     }
 
     /**
-     * Whether a repository that owns one of the paths has another commit at the ref than HEAD.
+     * What the commits that wait for a push changed, in the repositories that own the paths, or in
+     * every one of the workspace where no path is named. Null when no commit waits there.
      *
      * @param list<string> $paths
+     * @return list<array{path: string, status: string, originalPath?: string}>|null
      * @throws \RuntimeException when git cannot say
      */
-    public function differFromHead(array $paths): bool
+    public function waiting(array $paths): ?array
     {
-        foreach ($this->repositoriesOf($paths) as $repository) {
-            if ($this->refIn($repository) !== 'HEAD') {
-                return true;
+        $changes = null;
+        foreach ($paths === [] ? (new DirtyWorkspaceScanner($this->projectRoot))->repositories() : $this->repositoriesOf($paths) as $repository) {
+            $base = $this->unpushed->of($repository);
+            if ($base === 'HEAD') {
+                continue;
             }
+            // No remote has any of it: next to the empty tree every file is new.
+            $base ??= $this->git($repository, ['hash-object', '-t', 'tree', '/dev/null'])['output'];
+            $changes = [...$changes ?? [], ...GitRefChanges::in($repository, $base . '..HEAD', ltrim(substr($repository, strlen(rtrim($this->projectRoot, '/'))), '/'))];
         }
 
-        return false;
-    }
-
-    /**
-     * What had another name at the ref: new path => old path, in the repositories that own the paths.
-     *
-     * @param list<string> $paths
-     * @return array<string, string>
-     * @throws \RuntimeException when git cannot say
-     */
-    public function renames(array $paths): array
-    {
-        $renames = [];
-        foreach ($this->repositoriesOf($paths) as $repository) {
-            $ref = $this->refIn($repository);
-            foreach ($ref === null || $ref === 'HEAD' ? [] : GitRefChanges::in($repository, $ref, ltrim(substr($repository, strlen(rtrim($this->projectRoot, '/'))), '/')) as $change) {
-                if (isset($change['originalPath'])) {
-                    $renames[$change['path']] = $change['originalPath'];
-                }
-            }
-        }
-
-        return $renames;
+        return $changes;
     }
 
     /**
