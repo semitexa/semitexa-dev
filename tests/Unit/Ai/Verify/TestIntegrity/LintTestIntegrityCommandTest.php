@@ -288,6 +288,40 @@ final class LintTestIntegrityCommandTest extends TestCase
         ], $said);
     }
 
+    /** A fetch that prunes may run beside it: the files are read at the commit that named them. */
+    #[Test]
+    public function the_last_pushed_commit_is_asked_for_once(): void
+    {
+        [$root, $repo] = $this->workspace();
+        self::git($repo, 'mv tests/PriceTest.php tests/SumTest.php');
+        self::git($repo, 'commit -qm renamed');
+        self::git($repo, 'push -q');
+        $test = $repo . '/tests/SumTest.php';
+        file_put_contents($test, str_replace('self::assertSame(1999, $cart->total());', 'self::assertNotNull($cart->total());', (string) file_get_contents($test)));
+        self::git($repo, 'commit -qam loosened');
+        // Once it has said where the branches part, this git takes the remote one back to before the rename.
+        $git = trim((string) shell_exec('command -v git'));
+        $back = $git . ' -C ' . escapeshellarg($repo) . ' update-ref refs/remotes/origin/main HEAD~2';
+        mkdir($root . '/bin');
+        file_put_contents($root . '/bin/git', "#!/bin/sh\n{$git} \"\$@\"\nend=\$?\ncase \" \$* \" in *' merge-base '*) {$back} ;; esac\nexit \$end\n");
+        chmod($root . '/bin/git', 0755);
+        $path = (string) getenv('PATH');
+        $cwd = (string) getcwd();
+        chdir($root);
+        ProjectRoot::reset();
+        putenv("PATH={$root}/bin:{$path}");
+        try {
+            $said = self::lint();
+        } finally {
+            putenv("PATH={$path}");
+            chdir($cwd);
+            ProjectRoot::reset();
+            exec('rm -rf ' . escapeshellarg($root));
+        }
+
+        self::assertSame('1 test change(s) check less than HEAD or the last pushed commit: packages/semitexa-x/tests/SumTest.php', $said);
+    }
+
     /** What the lint says with no path named, short of its advice: how many, less than what, and the first file. */
     private static function lint(?string $base = null): string
     {

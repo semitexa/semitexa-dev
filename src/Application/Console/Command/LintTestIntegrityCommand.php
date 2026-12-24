@@ -73,8 +73,11 @@ final class LintTestIntegrityCommand extends BaseCommand
 
             return self::FAILURE;
         }
+        // One, for the list of files and for what stood in them: it asks each repository once. Asked again
+        // after a fetch, git may name another commit, and a test renamed between the two is new next to it.
+        $pushed = new WorkspaceRevisions($root, WorkspaceRevisions::PUSHED);
         try {
-            $waiting = $base === null ? (new WorkspaceRevisions($root, WorkspaceRevisions::PUSHED))->waiting($paths) : null;
+            $waiting = $base === null ? $pushed->waiting($paths) : null;
             if ($paths === []) {
                 $edits = (new DirtyWorkspaceScanner($root))->changedFiles();
                 // Everything since a base, the edits too: they are asked for the files git does not track yet.
@@ -93,7 +96,7 @@ final class LintTestIntegrityCommand extends BaseCommand
             default => ['HEAD', WorkspaceRevisions::PUSHED],
         };
         foreach ($compared as $ref) {
-            $revisions = new WorkspaceRevisions($root, $ref);
+            $revisions = $ref === WorkspaceRevisions::PUSHED ? $pushed : new WorkspaceRevisions($root, $ref);
             $was = $ref === WorkspaceRevisions::PUSHED ? self::pushedNames($waiting ?? [], $renamedFrom) : $renamedFrom;
             // A name the change has left is read under the one it took.
             $now = array_filter(array_flip($was), static fn (string $old): bool => $revisions->current($old) === null, ARRAY_FILTER_USE_KEY);
