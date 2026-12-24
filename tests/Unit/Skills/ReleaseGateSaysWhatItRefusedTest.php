@@ -31,7 +31,9 @@ final class ReleaseGateSaysWhatItRefusedTest extends TestCase
         $this->answer('phpstan/semantic-rule-counts.json', ['total' => 2, 'packages' => ['semitexa-core' => 2]]);
         // The two programs the gates ask: phpstan in the app container, and bin/semitexa ai:quality.
         $this->program('bin/docker', 'case "$*" in *--version*) echo "PHPStan 2.1.40" ;; *) cat "$ANSWER.err" >&2; cat "$ANSWER" ;; esac');
-        $this->program('root/bin/semitexa', 'cat "$ANSWER"');
+        // It answers the first question from answer.1, and so on; with no such file, always the same.
+        $this->program('root/bin/semitexa', 'echo asked >>"$ANSWER.asked"; one="$ANSWER.$(wc -l <"$ANSWER.asked" | tr -d " ")"; if [ -f "$one" ]; then cat "$one"; else cat "$ANSWER"; fi');
+        $this->program('bin/sleep', 'exit 0');
     }
 
     protected function tearDown(): void
@@ -132,6 +134,70 @@ final class ReleaseGateSaysWhatItRefusedTest extends TestCase
         ];
     }
 
+    /** @param list<string> $said */
+    #[Test]
+    #[DataProvider('measurements')]
+    public function pages_with_no_answer_in_time_are_measured_again_before_a_refusal(string $first, string $then, int $asked, int $status, array $said): void
+    {
+        file_put_contents($this->dir . '/answer.1', $first);
+
+        self::assertSame([$status, $said], $this->gate('quality_ledger_gate', $then, ''));
+        self::assertSame($asked, count(file($this->dir . '/answer.asked') ?: []), 'how many times the pages were measured');
+    }
+
+    /** @return iterable<string, array{string, string, int, int, list<string>}> */
+    public static function measurements(): iterable
+    {
+        $unmeasured = ['metric' => 'requests.duplicate-queries', 'status' => 'worse', 'from' => 0, 'to' => 7, 'moved' => ['(unmeasured routes)' => ['from' => 0, 'to' => 7]]];
+        $slow = (string) json_encode(['verdict' => 'fail', 'metrics' => [
+            $unmeasured,
+            ['metric' => 'requests.query-shapes', 'status' => 'better', 'from' => 57, 'to' => 40, 'moved' => ['GET /a' => ['from' => 17, 'to' => 0]]],
+        ]]);
+        $again = static fn (int $done): string => "[WARN] quality ledger: pages gave no whole answer in time and nothing else rose; measuring again in a minute ({$done} of 3 done).";
+
+        yield 'the machine was busy, then free' => [$slow, '{"verdict":"pass","metrics":[]}', 2, 0, [
+            $again(1),
+            '[OK] quality ledger: every metric matches its baseline.',
+        ]];
+        yield 'the machine stays busy' => [$slow, $slow, 3, 1, [
+            $again(1),
+            $again(2),
+            '[FAIL] quality ledger: unmeasured',
+            '  worse requests.duplicate-queries 0 -> 7',
+            '      (unmeasured routes) 0 -> 7',
+            '  better requests.query-shapes 57 -> 40',
+            '      GET /a 17 -> 0',
+            '[FAIL] Pages gave no whole answer in time, three times over: see what else loads this machine, then run the check again.',
+            '[FAIL] On a free machine the page is the cause: it is too slow, or does more than one trace can hold.',
+        ]];
+        $advice = [
+            '[FAIL] A regression: fix it, or bin/semitexa ai:quality accept --metric=<id> --reason="..." in the workspace;',
+            '[FAIL]   a package\'s key is written to packages/<package>/resources/quality.json, committed with that package\'s change.',
+            '[FAIL] An improvement: bin/semitexa ai:quality record --all in the workspace, and commit what it wrote (the baseline, or a package\'s resources/quality.json).',
+        ];
+        yield 'a page got worse as well' => [
+            (string) json_encode(['verdict' => 'fail', 'metrics' => [$unmeasured, ['metric' => 'requests.query-shapes', 'status' => 'worse', 'from' => 1, 'to' => 2, 'moved' => ['GET /a' => ['from' => 1, 'to' => 2]]]]]),
+            '{"verdict":"pass","metrics":[]}', 1, 1, [
+                '[FAIL] quality ledger: fail',
+                '  worse requests.duplicate-queries 0 -> 7',
+                '      (unmeasured routes) 0 -> 7',
+                '  worse requests.query-shapes 1 -> 2',
+                '      GET /a 1 -> 2',
+                ...$advice,
+            ],
+        ];
+        yield 'a metric nobody recorded' => [
+            (string) json_encode(['verdict' => 'fail', 'metrics' => [$unmeasured, ['metric' => 'tests.new', 'status' => 'new', 'from' => 0, 'to' => 3, 'moved' => []]]]),
+            '{"verdict":"pass","metrics":[]}', 1, 1, [
+                '[FAIL] quality ledger: fail',
+                '  worse requests.duplicate-queries 0 -> 7',
+                '      (unmeasured routes) 0 -> 7',
+                '  new tests.new 0 -> 3',
+                ...$advice,
+            ],
+        ];
+    }
+
     #[Test]
     public function another_analyser_is_refused_with_the_way_back(): void
     {
@@ -225,11 +291,15 @@ final class ReleaseGateSaysWhatItRefusedTest extends TestCase
     private function gate(string $name, string $answer, string $stderr): array
     {
         $source = (string) file_get_contents(self::SCRIPTS . '/release-auto-checks.sh');
-        self::assertSame(1, preg_match('/^' . $name . '\(\) \{\n.*?^\}\n/ms', $source, $function), "release-auto-checks.sh defines {$name}()");
+        $functions = '';
+        foreach ([$name, ...($name === 'quality_ledger_gate' ? ['quality_ledger_verdict'] : [])] as $one) {
+            self::assertSame(1, preg_match('/^' . $one . '\(\) \{\n.*?^\}\n/ms', $source, $function), "release-auto-checks.sh defines {$one}()");
+            $functions .= $function[0];
+        }
         self::assertSame(1, preg_match('/^PHPSTAN_CEILING_FILE=.*$/m', $source, $ceiling));
         file_put_contents($this->dir . '/answer', $answer);
         file_put_contents($this->dir . '/answer.err', $stderr === '' ? '' : $stderr . "\n");
-        file_put_contents($this->dir . '/harness.sh', "set -euo pipefail\n. " . escapeshellarg(self::SCRIPTS . '/common.sh') . "\n{$ceiling[0]}\n{$function[0]}{$name}\n");
+        file_put_contents($this->dir . '/harness.sh', "set -euo pipefail\n. " . escapeshellarg(self::SCRIPTS . '/common.sh') . "\n{$ceiling[0]}\n{$functions}{$name}\n");
         exec(sprintf(
             'env -i PATH=%s HOME=%s TMPDIR=%s ANSWER=%s RELEASE_ROOT=%s RELEASE_STATE_DIR=%s bash %s 2>&1',
             escapeshellarg($this->dir . '/bin:' . dirname(PHP_BINARY) . ':/usr/local/bin:/usr/bin:/bin'),
