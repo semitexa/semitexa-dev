@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Tests\Integration;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\CommitCoverage;
 
@@ -54,6 +55,27 @@ final class CommitCoverageTest extends TestCase
         $this->git('commit', '-q', '-m', $message);
     }
 
+    private function tests(string $state, string ...$names): void
+    {
+        foreach ($names as $name) {
+            is_dir($this->repo . '/tests') || mkdir($this->repo . '/tests');
+            $this->write("tests/{$name}Test.php", "<?php // {$name} {$state}\n");
+        }
+    }
+
+    private function withoutTests(string ...$names): void
+    {
+        foreach ($names as $name) {
+            unlink($this->repo . "/tests/{$name}Test.php");
+        }
+    }
+
+    /** @return list<string> as the gate names them */
+    private static function named(string ...$tests): array
+    {
+        return array_map(static fn (string $test): string => "packages/semitexa-one/tests/{$test}Test.php", array_values($tests));
+    }
+
     /** @return array<string, ?string> what a run checked: path => sha256 */
     private static function checked(string ...$files): array
     {
@@ -87,8 +109,151 @@ final class CommitCoverageTest extends TestCase
 
         $coverage = (new CommitCoverage($this->root))->of(self::checked(...['src/Selected.php' => "<?php // A\n"]), 'HEAD');
 
-        self::assertSame(['packages/semitexa-one/src/Beside.php'], $coverage['unchecked'], 'a deletion has no bytes to check and is not asked about');
+        self::assertSame(['packages/semitexa-one/src/Beside.php'], $coverage['unchecked'], 'a deletion of code has no bytes to check and is not asked about');
         self::assertSame([], $coverage['differs']);
+    }
+
+    /** lint:test-integrity asks why a test went, so a run has to have been told: once committed, nothing else names it. */
+    #[Test]
+    public function a_test_the_commit_takes_away_is_asked_about_by_the_name_it_had(): void
+    {
+        mkdir($this->repo . '/tests');
+        $this->write('tests/GoneTest.php', "<?php // what a total is made of\n");
+        $this->write('tests/OldTest.php', "<?php // what a price is made of\n");
+        $this->commit('tests');
+        $this->write('src/Selected.php', "<?php // A\n");
+        unlink($this->repo . '/tests/GoneTest.php');
+        $this->git('mv', 'tests/OldTest.php', 'tests/NewTest.php');
+        $this->commit('A, one test deleted and one renamed');
+        $gone = ['packages/semitexa-one/tests/GoneTest.php', 'packages/semitexa-one/tests/OldTest.php'];
+        $checked = self::checked(...['src/Selected.php' => "<?php // A\n", 'tests/NewTest.php' => "<?php // what a price is made of\n"]);
+        $coverage = new CommitCoverage($this->root);
+
+        self::assertSame($gone, $coverage->of($checked, 'HEAD')['unchecked']);
+        self::assertSame([[], []], [($told = $coverage->of($checked + array_fill_keys($gone, null), 'HEAD'))['unchecked'], $told['differs']]);
+        self::assertSame($gone, $coverage->of($checked + array_fill_keys($gone, hash('sha256', 'x')), 'HEAD')['differs'], 'the run saw them still there');
+        self::assertSame($gone, $coverage->testsTakenAway('packages/semitexa-one', 'HEAD'));
+    }
+
+    /** What the merged side took away is asked of its own commit; any other test the merge leaves out, of the merge. */
+    #[Test]
+    public function a_merge_is_asked_only_about_the_tests_it_takes_away_itself(): void
+    {
+        $this->tests('as it was', 'Side', 'Again', 'Changed', 'Merge');
+        $this->commit('tests');
+        $this->git('checkout', '-q', '-b', 'side');
+        $this->tests('of the side', 'Other');
+        $this->commit('the side has a test of its own');
+        $this->withoutTests('Side', 'Again', 'Changed', 'Other');
+        $this->commit('the side takes four away');
+        $this->tests('as it was', 'Again');
+        $this->commit('and brings one back');
+        $this->git('checkout', '-q', '-');
+        $this->write('src/Selected.php', "<?php // A\n");
+        $this->tests('written since', 'Late', 'Other', 'Changed');
+        $this->commit('A');
+        $this->git('merge', '-q', '--no-ff', '--no-commit', '-s', 'ours', 'side');
+        $this->withoutTests('Side', 'Again', 'Changed', 'Merge', 'Late', 'Other');
+        $this->commit('merge');
+
+        $coverage = new CommitCoverage($this->root);
+        self::assertSame(self::named('Again', 'Changed', 'Other', 'Side'), $coverage->testsTakenAway('packages/semitexa-one', 'side~1'));
+        self::assertSame(self::named('Again', 'Changed', 'Late', 'Merge', 'Other'), $coverage->of(self::checked(...['src/Selected.php' => "<?php // A\n"]), 'HEAD')['unchecked']);
+    }
+
+    /** Merged into a branch, the main one brought a test that never was on the branch: against its first parent nothing is gone. */
+    #[Test]
+    public function a_test_left_out_while_the_main_branch_is_merged_in_is_asked_about_there(): void
+    {
+        $this->git('checkout', '-q', '-b', 'side');
+        $this->write('src/Side.php', "<?php // side\n");
+        $this->commit('side');
+        $this->git('checkout', '-q', '-');
+        $this->tests('of main', 'Main');
+        $this->commit('main has a test more');
+        $this->git('checkout', '-q', 'side');
+        $this->git('merge', '-q', '--no-commit', '-');
+        $this->withoutTests('Main');
+        $this->commit('main merged in, without its test');
+        $this->git('checkout', '-q', '-');
+        $this->git('merge', '-q', '--no-ff', '--no-edit', 'side');
+
+        $coverage = new CommitCoverage($this->root);
+        self::assertFileDoesNotExist($this->repo . '/tests/MainTest.php');
+        self::assertSame(self::named('Main'), $coverage->testsTakenAway('packages/semitexa-one', 'side'));
+        self::assertSame([], $coverage->testsTakenAway('packages/semitexa-one', 'HEAD'), 'the commit of the side is asked');
+        self::assertSame(['packages/semitexa-one/src/Side.php'], $coverage->of(self::checked(...['src/Kept.php' => "<?php\n"]), 'HEAD')['unchecked']);
+    }
+
+    /** Git makes no merge of its own of three, so what one of them took away is asked of the merge as well. */
+    #[Test]
+    public function a_merge_of_more_than_two_answers_for_every_test_gone_since_its_first_parent(): void
+    {
+        $this->tests('as it was', 'One');
+        $this->commit('tests');
+        foreach (['one', 'two'] as $branch) {
+            $this->git('checkout', '-q', '-b', $branch, 'HEAD');
+            $branch === 'one' ? $this->withoutTests('One') : $this->write('src/Two.php', "<?php // two\n");
+            $this->commit($branch);
+            $this->git('checkout', '-q', '-');
+        }
+        $this->write('src/Here.php', "<?php // here\n");
+        $this->commit('here');
+        $this->git('merge', '-q', '--no-edit', 'one', 'two');
+
+        self::assertCount(4, explode(' ', trim($this->git('rev-list', '--parents', '-n', '1', 'HEAD'))));
+        self::assertSame(self::named('One'), (new CommitCoverage($this->root))->testsTakenAway('packages/semitexa-one', 'HEAD'));
+    }
+
+    /** One before 2.36 does not know the question, and one that may not write into the repository ends with 0 and says nothing. */
+    #[Test]
+    #[TestWith([128])]
+    #[TestWith([0])]
+    public function a_git_that_makes_no_merge_of_its_own_leaves_every_test_gone_to_the_merge(int $exit): void
+    {
+        $this->tests('as it was', 'Side');
+        $this->commit('tests');
+        $this->git('checkout', '-q', '-b', 'side');
+        $this->withoutTests('Side');
+        $this->commit('side');
+        $this->git('checkout', '-q', '-');
+        $this->write('src/Here.php', "<?php // here\n");
+        $this->commit('here');
+        $this->git('merge', '-q', '--no-edit', 'side');
+        self::assertSame([], (new CommitCoverage($this->root))->testsTakenAway('packages/semitexa-one', 'HEAD'));
+
+        $path = (string) getenv('PATH');
+        $git = trim((string) shell_exec('command -v git'));
+        mkdir($this->root . '/bin');
+        file_put_contents($this->root . '/bin/git', "#!/bin/sh\ncase \" \$* \" in *' --remerge-diff '*) exit {$exit};; esac\nexec {$git} \"\$@\"\n");
+        chmod($this->root . '/bin/git', 0755);
+        putenv("PATH={$this->root}/bin:{$path}");
+        try {
+            self::assertSame(self::named('Side'), (new CommitCoverage($this->root))->testsTakenAway('packages/semitexa-one', 'HEAD'));
+        } finally {
+            putenv("PATH={$path}");
+        }
+    }
+
+    /** A signature git is set to print (log.showSignature) stood in front of the list, and its first deletion was read as a file that is there. */
+    #[Test]
+    public function a_signature_git_prints_is_not_read_as_part_of_the_list(): void
+    {
+        mkdir($this->repo . '/tests');
+        $this->write('tests/GoneTest.php', "<?php\n");
+        $this->commit('tests');
+        unlink($this->repo . '/tests/GoneTest.php');
+        $this->commit('gone');
+        [$head, $message] = explode("\n\n", $this->git('cat-file', 'commit', 'HEAD'), 2);
+        file_put_contents($this->root . '/signed', "{$head}\ngpgsig -----BEGIN SSH SIGNATURE-----\n AAAA\n -----END SSH SIGNATURE-----\n\n{$message}");
+        $this->git('reset', '-q', '--hard', trim($this->git('hash-object', '-w', '-t', 'commit', $this->root . '/signed')));
+        $this->git('config', 'log.showSignature', 'true');
+        self::assertStringContainsString('gpgsig', $this->git('cat-file', 'commit', 'HEAD'));
+
+        $gone = 'packages/semitexa-one/tests/GoneTest.php';
+        $coverage = new CommitCoverage($this->root);
+        self::assertSame([$gone], $coverage->testsTakenAway('packages/semitexa-one', 'HEAD'));
+        self::assertSame([[], []], [($told = $coverage->of([$gone => null], 'HEAD'))['unchecked'], $told['differs']]);
     }
 
     #[Test]

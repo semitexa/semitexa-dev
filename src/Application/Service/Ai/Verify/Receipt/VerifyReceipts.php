@@ -52,7 +52,7 @@ final class VerifyReceipts
             static fn (mixed $f): string => is_array($f) && is_string($f['path'] ?? null) ? $f['path'] : '',
             array_values((array) ($envelope['changed_files'] ?? [])),
         );
-        $now = $this->fingerprint($paths);
+        $now = $this->fingerprint($treeBefore === null ? $paths : array_map('strval', array_keys($treeBefore)));
         // The receipt vouches for the bytes the targets checked. A file edited
         // while they ran is named, and such a receipt never holds (review of dev#130).
         $changedDuringRun = [];

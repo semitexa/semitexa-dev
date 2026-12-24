@@ -11,8 +11,9 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify\Receipt;
  * the third time: a command chain printed the verdict and committed anyway. A push
  * gate asks this instead: for each commit about to leave the machine, is there a
  * receipt with verdict pass whose run checked every file the commit adds or
- * changes, with those bytes? Only the commit's own repository counts, so a run over
- * two repositories vouches for each one's commit.
+ * changes, with those bytes, and was told of every test it takes away? Only the
+ * commit's own repository counts, so a run over two repositories vouches for each
+ * one's commit.
  */
 final readonly class ReceiptForCommit
 {
@@ -77,7 +78,7 @@ final readonly class ReceiptForCommit
         return null;
     }
 
-    /** @return iterable<string, array{array<string, string>, array<array-key, mixed>}> receipt id => its tree and the receipt, newest first, passing runs only */
+    /** @return iterable<string, array{array<string, ?string>, array<array-key, mixed>}> receipt id => its tree and the receipt, newest first, passing runs only */
     private function passingTrees(): iterable
     {
         $files = glob(rtrim($this->projectRoot, '/') . '/' . VerifyReceipts::DIR . '/rcpt-*.json') ?: [];
@@ -98,7 +99,7 @@ final readonly class ReceiptForCommit
             }
             $tree = [];
             foreach ($receipt['tree'] as $path => $hash) {
-                if (is_string($hash)) {
+                if ($hash === null || is_string($hash)) { // null: the run saw that it is gone
                     $tree[(string) $path] = $hash;
                 }
             }

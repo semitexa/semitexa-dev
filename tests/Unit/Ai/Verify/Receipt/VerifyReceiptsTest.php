@@ -222,6 +222,19 @@ final class VerifyReceiptsTest extends TestCase
         self::assertSame(hash('sha256', "<?php // v1\n"), $receipt['tree']['src/Price.php'] ?? null, 'the receipt names what the targets saw');
     }
 
+    /** A renamed test is answered for under its old name too, which is no changed file; written again since, it is there. */
+    #[Test]
+    public function a_name_the_envelope_does_not_list_changed_during_the_run_only_if_it_did(): void
+    {
+        file_put_contents($this->root . '/src/Old.php', "<?php\n");
+        $receipts = new VerifyReceipts($this->root);
+        $before = $receipts->fingerprintOf(['src/Price.php', 'src/Old.php', 'src/Older.php']);
+        self::assertSame([], $receipts->check(self::receiptId($receipts->attach($this->envelope('pass'), [], $before)))['changed_during_run']);
+
+        file_put_contents($this->root . '/src/Older.php', "<?php\n");
+        self::assertSame(['src/Older.php'], $receipts->check(self::receiptId($receipts->attach($this->envelope('pass'), [], $before)))['changed_during_run']);
+    }
+
     #[Test]
     public function a_path_that_cannot_be_read_is_not_a_missing_one(): void
     {

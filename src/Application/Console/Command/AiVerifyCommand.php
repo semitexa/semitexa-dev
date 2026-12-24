@@ -220,7 +220,7 @@ final class AiVerifyCommand extends BaseCommand
         }
         $executor = new VerificationExecutor($app, $projectRoot, $recorder = new \Semitexa\Dev\Application\Service\Ai\Verify\Receipt\RecordingProcessRunner(new \Semitexa\Dev\Application\Service\Ai\Verify\ShellProcessRunner()), baseRef: $baseRef, uiFlow: new \Semitexa\Dev\Application\Service\Ai\Verify\UiFlowCheck($this->connections, projectRoot: $projectRoot));
         // What the targets are about to check: a file edited before the receipt is written must not ride on this verdict.
-        $treeBefore = (new \Semitexa\Dev\Application\Service\Ai\Verify\Receipt\VerifyReceipts($projectRoot))->fingerprintOf(array_map(static fn (ChangedFile $f): string => $f->path, $plan->changedFiles));
+        $treeBefore = (new \Semitexa\Dev\Application\Service\Ai\Verify\Receipt\VerifyReceipts($projectRoot))->fingerprintOf(\Semitexa\Dev\Application\Service\Ai\Verify\Receipt\CommitCoverage::names($plan->changedFiles));
         $results = $executor->execute($plan);
 
         $verdict = CoverageGap::of($plan, $results, $this->getProjectRoot())->adjust($this->verdict($results));

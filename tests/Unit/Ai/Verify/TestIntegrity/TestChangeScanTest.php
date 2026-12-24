@@ -142,14 +142,28 @@ final class TestChangeScanTest extends TestCase
     {
         // Review of dev#127: renamed, the new path has no HEAD and read as new.
         $loosened = str_replace("self::assertSame('EUR', \$cart->currency());", '', self::BEFORE);
-        $files = ['tests/PriceTest.php' => [self::BEFORE, null], 'tests/PriceCheck.php' => [null, $loosened]];
+        $files = ['tests/PriceTest.php' => [self::BEFORE, null], 'tests/SumTest.php' => [null, $loosened]];
 
         self::assertSame(
             [[TestChangeFinding::ASSERTIONS_REMOVED, 'test_currency', 'test_currency(): 1 of 1 assertion(s) removed']],
-            self::summary($this->scan($files, ['tests/PriceCheck.php' => 'tests/PriceTest.php'], ['tests/PriceCheck.php'])['findings']),
+            self::summary($this->scan($files, ['tests/SumTest.php' => 'tests/PriceTest.php'], ['tests/SumTest.php'])['findings']),
         );
         $moved = ['tests/PriceTest.php' => [self::BEFORE, null], 'tests/CartPriceTest.php' => [null, self::BEFORE]];
         self::assertSame([], $this->scan($moved, ['tests/CartPriceTest.php' => 'tests/PriceTest.php'], ['tests/CartPriceTest.php'])['findings']);
+    }
+
+    /** PHPUnit runs the files that end in Test.php: under another name the same checks run nowhere. */
+    #[Test]
+    public function a_test_renamed_so_that_no_suite_runs_it_is_a_test_removed(): void
+    {
+        $scan = fn (string $now): array => $this->scan(['tests/PriceTest.php' => [self::BEFORE, null], 'tests/PriceCheck.php' => [null, $now]], ['tests/PriceCheck.php' => 'tests/PriceTest.php'], ['tests/PriceCheck.php']);
+        $silenced = $scan(self::BEFORE);
+
+        self::assertSame([[TestChangeFinding::FILE_REMOVED, null, 'test file removed with 3 assertion(s) in 2 method(s)']], self::summary($silenced['findings']));
+        self::assertSame('tests/PriceTest.php', $silenced['findings'][0]->path);
+        $explained = $scan(str_replace('<?php', "<?php\n// verify:accept-test-change the base class of CartPriceTest and SalePriceTest now", self::BEFORE));
+        self::assertSame([], $explained['findings']);
+        self::assertSame(['the base class of CartPriceTest and SalePriceTest now'], array_map(static fn (TestChangeFinding $f): ?string => $f->acceptedReason, $explained['accepted']));
     }
 
     #[Test]
