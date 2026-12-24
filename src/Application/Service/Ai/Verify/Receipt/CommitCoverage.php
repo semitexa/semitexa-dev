@@ -134,46 +134,40 @@ final readonly class CommitCoverage
         // A merge lists its changes against its first parent (-m --first-parent):
         // the plain listing is empty for one. A listing git cannot give is
         // the repository unresolved, never "nothing committed".
-        // Without the signature a developer's git may be set to print before it (log.showSignature).
-        $listing = $this->git($repository, ['show', '--no-show-signature', '--format=', '--name-status', '--no-renames', '-m', '--first-parent', '-z', $sha]);
-        if ($listing === null) {
+        $commit = $this->listed($repository, $sha, '-m', '--first-parent');
+        if ($commit === null) {
             return null;
         }
-        $asked = [];
-        $parents = null;
-        $fields = explode("\0", rtrim($listing, "\0"));
-        for ($i = 0; $i + 1 < count($fields); $i += 2) {
-            [$there, $path] = [$fields[$i] !== 'D', $fields[$i + 1]];
-            if (!$there) {
-                if (!self::isTest($path)) {
-                    continue;
-                }
-                $parents ??= explode(' ', trim((string) $this->git($repository, ['rev-list', '--parents', '-n', '1', $sha])));
-                foreach (array_slice($parents, 2) as $side) {
-                    if ($this->tookAway($side, $repository, $parents[1], $path)) {
-                        continue 2;
-                    }
-                }
-            }
-            $asked[$path] = $there;
-        }
+        [$parents, $files] = $commit;
+        // What a merged branch took away its own commits are asked about. The merge itself took away
+        // what git's own merge of the two would have kept; where git makes none (before 2.36, or of
+        // more than two), every test gone since the first parent.
+        $gone = $parents === 2 ? $this->listed($repository, $sha, '--remerge-diff')[1] ?? $files : $files;
 
-        return $asked;
+        return array_filter($files)
+            + array_filter($gone, static fn (bool $there, int|string $path): bool => !$there && self::isTest((string) $path), ARRAY_FILTER_USE_BOTH);
     }
 
     /**
-     * Whether a merged side took the test away: the first parent has it as it was when the two
-     * parted, and the side ends without it. Then a commit of the side's own is asked about it. Any
-     * other test the merge leaves out, written or changed since or still on that side, it takes
-     * away itself.
+     * @param string ...$against what git compares the commit with
+     * @return array{int, array<string, bool>}|null how many parents the commit has, and each file that
+     *     differs => whether the commit leaves it there; null when git cannot list them
      */
-    private function tookAway(string $side, string $repository, string $first, string $path): bool
+    private function listed(string $repository, string $sha, string ...$against): ?array
     {
-        $at = fn (string $commit): ?string => $this->git($repository, ['--literal-pathspecs', 'ls-tree', $commit, '--', $path]);
-        $there = $at($first);
+        // Without the signature a developer's git may be set to print first (log.showSignature). The
+        // commit and its parents are the answer's first word: some of git's failures end with 0.
+        $listing = (string) $this->git($repository, ['show', '--no-show-signature', '--format=%H %P', '--name-status', '--no-renames', ...array_values($against), '-z', $sha]);
+        if (preg_match('/\A[0-9a-f]{40,64}((?: [0-9a-f]{40,64})*) ?\0(?:\n(.*))?\z/s', $listing, $commit) !== 1) {
+            return null;
+        }
+        $files = [];
+        $fields = explode("\0", rtrim($commit[2] ?? '', "\0"));
+        for ($i = 0; $i + 1 < count($fields); $i += 2) {
+            $files[$fields[$i + 1]] = $fields[$i] !== 'D';
+        }
 
-        return $there !== null && $at($side) === ''
-            && $at(trim((string) $this->git($repository, ['merge-base', $first, $side]))) === $there;
+        return [substr_count($commit[1], ' '), $files];
     }
 
     private static function isTest(string $path): bool

@@ -61,7 +61,10 @@ final class ExplicitFilesTest extends TestCase
             'waiting' => "{$git} update-ref refs/remotes/origin/main HEAD~1",
             'pushed' => "{$git} update-ref refs/remotes/origin/main HEAD",
             'written and deleted while waiting' => "echo '<?php' > " . escapeshellarg($package . '/src/Gone.php') . " && {$git} add -A && {$git} commit -qm back && {$git} rm -q src/Gone.php && {$git} commit -qm gone",
-            'no remote has any of it' => "{$git} update-ref refs/remotes/origin/main \$({$git} commit-tree -m other \$({$git} hash-object -t tree -w /dev/null))",
+            'pushed as well' => "{$git} update-ref refs/remotes/origin/main HEAD",
+            'left out of a merge' => "{$git} checkout -q -b other && echo '<?php' > " . escapeshellarg($package . '/src/Gone.php') . " && {$git} add -A && {$git} commit -qm other && {$git} update-ref refs/remotes/origin/other HEAD"
+                . " && {$git} checkout -q - && {$git} commit -q --allow-empty -m here && {$git} merge -q --no-commit other && {$git} rm -qf src/Gone.php && {$git} commit -qm merged",
+            'no remote has any of it' => "{$git} update-ref -d refs/remotes/origin/other && {$git} update-ref refs/remotes/origin/main \$({$git} commit-tree -m other \$({$git} hash-object -t tree -w /dev/null))",
         ] as $when => $command) {
             exec("({$command}) 2>&1", $out, $code);
             self::assertSame(0, $code, $when . ': ' . implode("\n", $out));
@@ -80,6 +83,8 @@ final class ExplicitFilesTest extends TestCase
             'waiting' => [ChangedFile::STATUS_DELETED, 'refused'],
             'pushed' => ['refused', 'refused'],
             'written and deleted while waiting' => [ChangedFile::STATUS_DELETED, 'refused'],
+            'pushed as well' => ['refused', 'refused'],
+            'left out of a merge' => [ChangedFile::STATUS_DELETED, 'refused'],
             'no remote has any of it' => [ChangedFile::STATUS_DELETED, 'refused'],
         ], $said);
     }

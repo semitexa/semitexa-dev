@@ -40,7 +40,8 @@ final class UnpushedBase
 
     /**
      * Whether a commit that waits for a push touched the file. After the commit that deletes one,
-     * and before the push, that is where git still knows it.
+     * and before the push, that is where git still knows it. A merge that left out what a merged
+     * branch has touched it too: git passes over one that is like its first parent (--full-history).
      *
      * @throws \RuntimeException when git cannot say
      */
@@ -49,7 +50,7 @@ final class UnpushedBase
         $base = $this->of($repository);
 
         return $base !== 'HEAD' && preg_match('/^[0-9a-f]{40,64}$/m', (string) $this->ask(
-            $repository, '--literal-pathspecs', 'rev-list', '-n', '1', ($base === null ? '' : $base . '..') . 'HEAD', '--', $path,
+            $repository, '--literal-pathspecs', 'rev-list', '--full-history', '-n', '1', ($base === null ? '' : $base . '..') . 'HEAD', '--', $path,
         )) === 1;
     }
 
