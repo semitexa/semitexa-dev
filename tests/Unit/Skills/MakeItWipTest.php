@@ -91,8 +91,8 @@ final class MakeItWipTest extends TestCase
         }
     }
 
-    /** A package's directory is not always called as its repository is: gh says which it is. */
-    // verify:accept-test-change: the script reads no remote any more, gh does (its forms of an address are gh's to know); what gh names, or does not, is checked instead.
+    /** A package's directory is not always called as its repository is: gh says which one its origin is. */
+    // verify:accept-test-change: the script reads no address any more, gh does (its forms are gh's to know); what gh names, or does not, for the origin is checked instead.
     #[Test]
     public function a_package_is_asked_about_by_its_directory(): void
     {
@@ -127,16 +127,36 @@ final class MakeItWipTest extends TestCase
         self::assertSame([0, ['yes: semitexa/semitexa-core has no open PR, 2 of 3 slots free']], $this->wip(['semitexa/platform-user 77'], ['--can-open', 'semitexa/semitexa-core']));
     }
 
+    /** The PR is pushed to origin: gh by itself would take the remote called upstream. */
+    #[Test]
+    public function a_package_with_an_upstream_is_the_repository_of_its_origin(): void
+    {
+        $this->package('semitexa-core', 'semitexa/platform-user', 'semitexa/semitexa-core');
+
+        self::assertSame([1, ['no: semitexa/platform-user already has semitexa/platform-user#77 in review']], $this->wip(['semitexa/platform-user 77'], ['--can-open', 'semitexa-core']));
+        self::assertSame([0, ['yes: semitexa/platform-user has no open PR, 2 of 3 slots free']], $this->wip(['semitexa/semitexa-core 200'], ['--can-open', 'packages/semitexa-core']));
+    }
+
     /** Never GitHub's repository of the same name. */
     #[Test]
     public function a_package_gh_names_no_repository_for_is_not_known(): void
     {
         $this->package('semitexa-core', null);
         $this->package('semitexa-docs', '');
+        $this->package('semitexa-orm', 'elsewhere');
+        // No repository of its own, inside one: git by itself would answer with the project's origin.
+        $this->package('..', 'semitexa/semitexa-orm');
+        mkdir($this->dir() . '/packages/semitexa-mail/.git', 0o755, true);
 
-        foreach (['semitexa-core' => ['no known GitHub host'], 'semitexa-docs' => []] as $package => $why) {
+        $reasons = [
+            'semitexa-core' => ["error: No such remote 'origin'"],
+            'semitexa-docs' => [],
+            'semitexa-orm' => ['no known GitHub host'],
+            'semitexa-mail' => ["fatal: not a git repository: 'packages/semitexa-mail/.git'"],
+        ];
+        foreach ($reasons as $package => $why) {
             foreach ([$package, 'packages/' . $package] as $asked) {
-                self::assertSame([2, [...$why, "ERROR gh names no repository for packages/{$package}; whether it may get a PR is not known"]], $this->wip([], ['--can-open', $asked]), $asked);
+                self::assertSame([2, [...$why, "ERROR gh names no repository for the origin of packages/{$package}; whether it may get a PR is not known"]], $this->wip([], ['--can-open', $asked]), $asked);
             }
         }
     }
@@ -170,14 +190,16 @@ final class MakeItWipTest extends TestCase
         self::assertStringContainsString('repositories(first: 100, after: $endCursor, isArchived: false)', $script);
     }
 
-    /** @param string|null $repository what gh says it is; null when it knows none */
-    private function package(string $directory, ?string $repository): void
+    /** @param string|null $origin the repository gh names for its origin: '' for none, 'elsewhere' when gh fails; null without an origin */
+    private function package(string $directory, ?string $origin, ?string $upstream = null): void
     {
-        $git = $this->dir() . '/packages/' . $directory . '/.git';
-        self::assertTrue(mkdir($git, 0o755, true));
-        if ($repository !== null) {
-            file_put_contents($git . '/repository', $repository);
+        $path = escapeshellarg($this->dir() . '/packages/' . $directory);
+        $made = "git init -q {$path}";
+        foreach (['origin' => $origin, 'upstream' => $upstream] as $remote => $repository) {
+            $made .= $repository === null ? '' : " && git -C {$path} remote add {$remote} " . escapeshellarg("git@github.com:{$repository}.git");
         }
+        exec($made . ' 2>&1', $out, $status);
+        self::assertSame([0, []], [$status, $out]);
     }
 
     private function dir(): string
@@ -204,9 +226,10 @@ final class MakeItWipTest extends TestCase
         $answer = $open === null ? 'exit 1' : 'printf %s ' . escapeshellarg(implode("\n", [...$repositories, ...$open]) . "\n");
         // Only the paginated API listing for the owner is answered, as gh prints it after
         // --jq: without --paginate a second page of repositories would be dropped. And which
-        // repository the asked directory is.
+        // repository an address is; asked with none, gh would choose among the remotes itself.
         file_put_contents($this->dir() . '/bin/gh', "#!/bin/bash\ncase \" \$* \" in\n  ' api graphql --paginate -f owner=semitexa '*) {$answer} ;;\n"
-            . "  ' repo view --json nameWithOwner --jq .nameWithOwner ') cat \"\$GIT_DIR/repository\" 2>/dev/null || { echo 'no known GitHub host' >&2; exit 1; } ;;\n  *) echo \"unexpected gh \$*\" >&2; exit 1 ;;\nesac\n");
+            . "  ' repo view git@github.com:elsewhere.git '*) echo 'no known GitHub host' >&2; exit 1 ;;\n"
+            . "  ' repo view git@github.com:'*'.git --json nameWithOwner --jq .nameWithOwner ') name=\${3#git@github.com:}; printf '%s' \"\${name%.git}\" ;;\n  *) echo \"unexpected gh \$*\" >&2; exit 1 ;;\nesac\n");
         chmod($this->dir . '/bin/gh', 0o755);
 
         $script = dirname(__DIR__, 3) . '/resources/skills/make-it/scripts/wip.sh';

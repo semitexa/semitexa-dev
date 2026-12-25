@@ -85,8 +85,8 @@ known() {
     return 1
 }
 # A package may be asked about by its directory, or by that name alone, which is not always its
-# repository's: gh says which that is, as it will for the PR. A name with an owner is a
-# repository's already, and is never looked for on the disk.
+# repository's: its origin says which that is, where the PR will be pushed, and gh reads the
+# address. A name with an owner is a repository's already, and is never looked for on the disk.
 want=$2
 dir=packages/${want#packages/}
 case "$want" in
@@ -95,8 +95,9 @@ case "$want" in
     *) want="$OWNER/$want" ;;
 esac
 if [ -n "$dir" ] && [ -e "$dir/.git" ]; then
-    if ! want=$(GIT_DIR="$dir/.git" gh repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$want" ]; then
-        echo "ERROR gh names no repository for $dir; whether it may get a PR is not known"
+    if ! origin=$(git --git-dir="$dir/.git" remote get-url origin) \
+        || ! want=$(gh repo view "$origin" --json nameWithOwner --jq .nameWithOwner) || [ -z "$want" ]; then
+        echo "ERROR gh names no repository for the origin of $dir; whether it may get a PR is not known"
         exit 2
     fi
 fi
