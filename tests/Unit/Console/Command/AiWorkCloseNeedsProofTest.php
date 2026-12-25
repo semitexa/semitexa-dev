@@ -17,11 +17,14 @@ use Semitexa\Dev\Application\Service\Ai\Work\EpicStore;
 use Semitexa\Dev\Application\Service\Ai\Work\ResumeService;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskStore;
 use Semitexa\Dev\Tests\Support\ArrayContainer;
+use Semitexa\Dev\Tests\Unit\Presence\OutsideTheCallersSession;
 use Symfony\Component\Console\Tester\CommandTester;
 
 /** `ai:work update --status=done` through the command: refused with no proof, closed on a reason. */
 final class AiWorkCloseNeedsProofTest extends TestCase
 {
+    use OutsideTheCallersSession;
+
     private string $root;
     private ?string $originalCwd = null;
     private CommandTester $tester;

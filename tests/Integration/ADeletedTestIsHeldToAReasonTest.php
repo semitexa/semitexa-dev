@@ -14,6 +14,7 @@ use Semitexa\Dev\Application\Console\Command\LintTestIntegrityCommand;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceAutoAppender;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceStore;
 use Semitexa\Dev\Tests\Support\ArrayContainer;
+use Semitexa\Dev\Tests\Unit\Presence\OutsideTheCallersSession;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
 
@@ -25,6 +26,8 @@ use Symfony\Component\Console\Tester\CommandTester;
  */
 final class ADeletedTestIsHeldToAReasonTest extends TestCase
 {
+    use OutsideTheCallersSession;
+
     private const AT = 'packages/semitexa-x/';
 
     private const CODE = 'src/Domain/Model/Price.php';

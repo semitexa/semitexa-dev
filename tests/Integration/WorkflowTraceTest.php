@@ -17,6 +17,7 @@ use Semitexa\Dev\Application\Console\Command\AiTraceCommand;
 use Semitexa\Dev\Application\Console\Command\AiVerifyCommand;
 use Semitexa\Dev\Application\Console\Command\MakeCommand;
 use Semitexa\Dev\Tests\Support\ArrayContainer;
+use Semitexa\Dev\Tests\Unit\Presence\OutsideTheCallersSession;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -35,6 +36,8 @@ use Symfony\Component\Console\Tester\CommandTester;
  */
 class WorkflowTraceTest extends TestCase
 {
+    use OutsideTheCallersSession;
+
     private string $tmpRoot;
     private ?string $originalCwd = null;
 

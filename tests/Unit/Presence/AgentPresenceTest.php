@@ -31,27 +31,18 @@ use Semitexa\Dev\Application\Service\Ai\Work\TaskStore;
  */
 final class AgentPresenceTest extends TestCase
 {
+    use OutsideTheCallersSession;
+
     private string $root;
-    private string|false $envBefore;
-    /** @var array<string, string|false> what the container exported, put back after each test */
-    private array $presenceEnv = [];
 
     protected function setUp(): void
     {
         $this->root = sys_get_temp_dir() . '/semitexa-presence-' . uniqid();
         mkdir($this->root, 0o755, true);
-        $this->envBefore = getenv(AgentRegistry::ENV);
-        foreach ([AgentRegistry::DIR_ENV, AgentRegistry::HOST_ROOT_ENV, AgentRegistry::IMPLICIT_ENV] as $name) {
-            $this->presenceEnv[$name] = getenv($name);
-        }
     }
 
     protected function tearDown(): void
     {
-        foreach ($this->presenceEnv as $name => $value) {
-            $value === false ? putenv($name) : putenv($name . '=' . $value);
-        }
-        $this->envBefore === false ? putenv(AgentRegistry::ENV) : putenv(AgentRegistry::ENV . '=' . $this->envBefore);
         exec('rm -rf ' . escapeshellarg($this->root));
     }
 

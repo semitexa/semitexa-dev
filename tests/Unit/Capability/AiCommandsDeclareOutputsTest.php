@@ -12,6 +12,7 @@ use Semitexa\Dev\Application\Service\Ai\Intake\AppLogSignals;
 use Semitexa\Dev\Application\Service\Capability\AiCommandContracts;
 use Semitexa\Dev\Application\Service\Capability\RuntimeCommandCatalog;
 use Semitexa\Dev\Tests\Unit\Capability\Fixtures\ContractProbeHandler;
+use Semitexa\Dev\Tests\Unit\Presence\OutsideTheCallersSession;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 
@@ -26,6 +27,8 @@ use Symfony\Component\Console\Output\BufferedOutput;
  */
 final class AiCommandsDeclareOutputsTest extends TestCase
 {
+    use OutsideTheCallersSession;
+
     /** Not declared yet. Shrinks only; an entry that is declared or gone fails. */
     private const UNDECLARED = [];
 
