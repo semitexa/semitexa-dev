@@ -3,8 +3,8 @@
 #
 # Usage:
 #   wip.sh                     list open PRs, then "open=N limit=W free=F"
-#   wip.sh --can-open <repo>   exit 0 when <repo> may get a new PR, 1 when not,
-#                              with one line saying why ("semitexa-orm",
+#   wip.sh --can-open <repo>   exit 0 when <repo> may get a new PR, 1 when not, 2 when that
+#                              is not known, with one line saying why ("semitexa-orm",
 #                              "semitexa/semitexa-orm" or the package's directory,
 #                              "packages/semitexa-orm")
 #
@@ -86,16 +86,20 @@ known() {
 }
 want=$2
 case "$want" in */*) ;; *) want="$OWNER/$want" ;; esac
-if ! known "$want"; then
-    # A package's directory: its remote says which repository it is.
-    for dir in "$2" "packages/$2"; do
-        [ -e "$dir/.git" ] && url=$(git -C "$dir" remote get-url origin 2>/dev/null) || continue
-        url=${url%.git}
-        owner=${url%/*}
-        want="${owner##*[:/]}/${url##*/}"
-        break
-    done
-fi
+# A package's directory, or its name alone: its own remote says which repository it is, whatever
+# repository is called as the directory is. --git-dir, since in a .git that is none git -C goes
+# on to the repository around it.
+for dir in "$2" "packages/$2"; do
+    [ -e "$dir/.git" ] || continue
+    url=$(git --git-dir="$dir/.git" remote get-url origin 2>/dev/null) || url=''
+    url=${url,,}
+    if ! [[ "${url%/}" =~ ^([a-z]+://)?([^/@]*@)?github\.com[:/]/?([^/]+/[^/]+)$ ]]; then
+        echo "ERROR the origin of $dir is no repository on github.com; whether it may get a PR is not known"
+        exit 2
+    fi
+    want=${BASH_REMATCH[3]%.git}
+    break
+done
 if ! known "$want"; then
     echo "ERROR $want is none of the ${#repos[@]} repositories of $OWNER; whether it may get a PR is not known"
     exit 2

@@ -97,12 +97,44 @@ final class MakeItWipTest extends TestCase
     {
         $open = ['semitexa/platform-user 35'];
         $no = [1, ['no: semitexa/platform-user already has semitexa/platform-user#35 in review']];
-        foreach (['git@github.com:semitexa/platform-user.git', 'https://github.com/semitexa/platform-user'] as $remote) {
+        foreach ([
+            'git@github.com:semitexa/platform-user.git', 'ssh://git@github.com/semitexa/platform-user.git',
+            'https://github.com/semitexa/platform-user', 'https://name:token@github.com/semitexa/platform-user.git/', 'https://GitHub.com/semitexa/platform-user/',
+        ] as $remote) {
             $this->package('semitexa-platform-user', $remote);
             self::assertSame($no, $this->wip($open, ['--can-open', 'packages/semitexa-platform-user']), $remote);
             self::assertSame($no, $this->wip($open, ['--can-open', 'semitexa-platform-user']), $remote);
         }
         self::assertSame([0, ['yes: semitexa/platform-user has no open PR, 3 of 3 slots free']], $this->wip([], ['--can-open', 'packages/semitexa-platform-user']));
+    }
+
+    /** The directory is asked, though a repository has its name: both ways of asking are about one repository. */
+    #[Test]
+    public function a_package_called_as_another_repository_is_the_one_its_remote_names(): void
+    {
+        $this->package('semitexa-core', 'git@github.com:semitexa/platform-user.git');
+
+        foreach (['semitexa-core', 'packages/semitexa-core'] as $asked) {
+            self::assertSame([1, ['no: semitexa/platform-user already has semitexa/platform-user#77 in review']], $this->wip(['semitexa/platform-user 77'], ['--can-open', $asked]), $asked);
+        }
+        self::assertSame([0, ['yes: semitexa/semitexa-core has no open PR, 2 of 3 slots free']], $this->wip(['semitexa/platform-user 77'], ['--can-open', 'semitexa/semitexa-core']));
+    }
+
+    /** Never the repository around the package, nor GitHub's of the same name. */
+    #[Test]
+    public function a_package_whose_remote_is_not_on_github_is_not_known(): void
+    {
+        exec('git init -q ' . escapeshellarg($this->dir()) . ' && git -C ' . escapeshellarg($this->dir()) . ' remote add origin git@github.com:semitexa/semitexa-orm.git', $out, $status);
+        self::assertSame(0, $status, implode("\n", $out));
+        $this->package('semitexa-core', 'https://gitlab.com/semitexa/semitexa-core');
+        $this->package('semitexa-docs', 'https://example.test/github.com/semitexa/semitexa-docs');
+        mkdir($this->dir() . '/packages/semitexa-orm/.git', 0o755, true);
+
+        foreach (['semitexa-core', 'semitexa-docs', 'semitexa-orm'] as $package) {
+            foreach ([$package, 'packages/' . $package] as $asked) {
+                self::assertSame([2, ["ERROR the origin of packages/{$package} is no repository on github.com; whether it may get a PR is not known"]], $this->wip([], ['--can-open', $asked]), $asked);
+            }
+        }
     }
 
     #[Test]

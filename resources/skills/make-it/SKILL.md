@@ -57,10 +57,11 @@ re-arms. Each tick, in this order:
    before starting something new.
 3. **Pick.** If a slot is free, `bin/semitexa ai:make-it --with-framework
    [--phase=<phase>] --json`, and read `state`:
-   - `work`: it names the task. Its `context_refs` give the repositories. If one
-     has an open PR (`scripts/wip.sh --can-open <repo>` exits 1), or the task names
-     none and you cannot tell from its text, ask again with `--except=<task>`,
-     keeping the earlier ones. Hold that list for this tick only.
+   - `work`: it names the task. Its `context_refs` give the repositories. Take it
+     only when `scripts/wip.sh --can-open <repo>` exits 0 for each. If one may not
+     get a PR now (1) or that is not known (2), or the task names none and you
+     cannot tell from its text, ask again with `--except=<task>`, keeping the
+     earlier ones. Hold that list for this tick only.
    - `waiting`: everything open is blocked or set aside. End the tick.
    - `done` under `right` or `fast`: the profile's source is where its tickets come
      from. Look there, file what you find (`ai:work start --phase=<phase>`, which
