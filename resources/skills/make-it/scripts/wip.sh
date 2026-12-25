@@ -84,22 +84,22 @@ known() {
     done
     return 1
 }
+# A package may be asked about by its directory, or by that name alone, which is not always its
+# repository's: gh says which that is, as it will for the PR. A name with an owner is a
+# repository's already, and is never looked for on the disk.
 want=$2
-case "$want" in */*) ;; *) want="$OWNER/$want" ;; esac
-# A package's directory, or its name alone: its own remote says which repository it is, whatever
-# repository is called as the directory is. --git-dir, since in a .git that is none git -C goes
-# on to the repository around it.
-for dir in "$2" "packages/$2"; do
-    [ -e "$dir/.git" ] || continue
-    url=$(git --git-dir="$dir/.git" remote get-url origin 2>/dev/null) || url=''
-    url=${url,,}
-    if ! [[ "${url%/}" =~ ^([a-z]+://)?([^/@]*@)?github\.com[:/]/?([^/]+/[^/]+)$ ]]; then
-        echo "ERROR the origin of $dir is no repository on github.com; whether it may get a PR is not known"
+dir=packages/${want#packages/}
+case "$want" in
+    packages/*) ;;
+    */*) dir='' ;;
+    *) want="$OWNER/$want" ;;
+esac
+if [ -n "$dir" ] && [ -e "$dir/.git" ]; then
+    if ! want=$(GIT_DIR="$dir/.git" gh repo view --json nameWithOwner --jq .nameWithOwner) || [ -z "$want" ]; then
+        echo "ERROR gh names no repository for $dir; whether it may get a PR is not known"
         exit 2
     fi
-    want=${BASH_REMATCH[3]%.git}
-    break
-done
+fi
 if ! known "$want"; then
     echo "ERROR $want is none of the ${#repos[@]} repositories of $OWNER; whether it may get a PR is not known"
     exit 2
