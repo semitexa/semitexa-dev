@@ -14,7 +14,7 @@
             "blind": "routes with path parameters or behind authentication beyond their refusal, POST flows, repetition that differs only in bindings (an N+1 over distinct ids), and redacted bindings that differ in value but mask the same"
         },
         "requests.query-shapes": {
-            "total": 60,
+            "total": 62,
             "breakdown": {
                 "GET /demo/api/active-version": 3,
                 "GET /demo/api/rest-api": 1,
@@ -47,6 +47,8 @@
                 "GET /ui-playground/admin/leads/feed": 2,
                 "GET /ui-playground/admin/pings": 1,
                 "GET /ui-playground/admin/pings/feed": 2,
+                "GET /ui-playground/components/calendar": 1,
+                "GET /ui-playground/components/date-field": 1,
                 "GET /ui-playground/components/grid": 1,
                 "GET /ui-playground/primitives/buttons": 2
             },
@@ -1816,6 +1818,23 @@
                 }
             },
             "reason": "The pages of signing in and up speak the language of their address, in the console's own words, and a site may word those its own way: one read of locale_translation_override, the same that every translated page makes. Reading them once in a while per worker (idea-translation-overrides-one-read-per-worker) would take it from all of them."
+        },
+        {
+            "at": "2026-12-25",
+            "metric": "requests.query-shapes",
+            "from": 60,
+            "to": 62,
+            "keys": {
+                "GET /ui-playground/components/calendar": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/components/date-field": {
+                    "from": 0,
+                    "to": 1
+                }
+            },
+            "reason": "The demo pages of the calendar and of the date field speak the language of their page now (platform-ui#116): the first translated word of a page reads the site's own texts, one statement a request. The statement is the one other translated pages already run; idea-translation-overrides-one-read-per-worker would take it off every page."
         }
     ]
 }

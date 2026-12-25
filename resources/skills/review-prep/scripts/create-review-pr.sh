@@ -141,7 +141,8 @@ if { [ -z "$open_pr" ] || [ "$open_pr" = "null" ]; } && [ "$allow_over_limit" -e
     wip="$script_dir/../../make-it/scripts/wip.sh"
     if [ -f "$wip" ]; then
         wip_status=0
-        wip_answer="$(bash "$wip" --can-open "$repo_slug" 2>&1)" || wip_status=$?
+        # The listing it reads is of one owner: this repository's.
+        wip_answer="$(MAKE_IT_OWNER="${repo_slug%%/*}" bash "$wip" --can-open "$repo_slug" 2>&1)" || wip_status=$?
         if [ "$wip_status" -ne 0 ]; then
             printf 'Refusing to open a PR for %s: %s\nWait for a merge, or pass --allow-over-limit for a review answer that needs this PR (and say so in it).\n' "$repo_slug" "$wip_answer" >&2
             exit 1
