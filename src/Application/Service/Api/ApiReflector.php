@@ -224,7 +224,7 @@ final class ApiReflector
 
         $printed = var_export($value, true);
 
-        return $signature . ' = ' . (strlen($printed) > self::MAX_VALUE_LENGTH ? substr($printed, 0, self::MAX_VALUE_LENGTH) . '…' : $printed);
+        return $signature . ' = ' . (strlen($printed) > self::MAX_VALUE_LENGTH ? mb_strcut($printed, 0, self::MAX_VALUE_LENGTH, 'UTF-8') . '…' : $printed);
     }
 
     /**

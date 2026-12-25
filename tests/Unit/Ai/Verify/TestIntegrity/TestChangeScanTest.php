@@ -133,6 +133,16 @@ final class TestChangeScanTest extends TestCase
         }
     }
 
+    #[Test]
+    public function blanks_do_not_make_a_reason_longer(): void
+    {
+        foreach (['!' . str_repeat("\x0B", 19), 'moved' . str_repeat(' ', 20) . 'away'] as $written) {
+            $after = str_replace("self::assertSame('EUR', \$cart->currency());", '// verify:accept-test-change ' . $written, self::BEFORE);
+
+            self::assertCount(1, $this->scan(['tests/PriceTest.php' => [self::BEFORE, $after]])['findings']);
+        }
+    }
+
     /** What the numbers are for is a line of the file, as an editor and PHP count them. */
     #[Test]
     public function a_letter_is_no_line_break(): void

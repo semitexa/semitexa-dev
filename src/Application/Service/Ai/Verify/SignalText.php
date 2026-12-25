@@ -6,7 +6,7 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify;
 
 /**
  * The one-line `signal` every verification result carries: whitespace folded,
- * cut to a length a terminal line and an NDJSON reader both survive.
+ * cut, between two characters, to a length a terminal line and an NDJSON reader both survive.
  */
 final class SignalText
 {
@@ -16,7 +16,7 @@ final class SignalText
     {
         $value = preg_replace('/\s+/', ' ', $value) ?? $value;
 
-        return strlen($value) > self::MAX ? substr($value, 0, self::MAX - 3) . '...' : $value;
+        return strlen($value) > self::MAX ? mb_strcut($value, 0, self::MAX - 3, 'UTF-8') . '...' : $value;
     }
 
     /**

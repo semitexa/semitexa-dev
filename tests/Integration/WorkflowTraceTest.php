@@ -119,6 +119,17 @@ class WorkflowTraceTest extends TestCase
         $this->assertArrayHasKey('verdict', $trace->events[3]->payload);
     }
 
+    /** The summary of a task keeps 59 bytes of what was asked, and no half of a letter. */
+    public function test_a_long_task_is_cut_between_two_letters(): void
+    {
+        $app = $this->buildApplication();
+        $this->runCommand($app, 'ai:trace', ['action' => 'start', '--id' => 'letters']);
+        $this->runCommand($app, 'ai:task', ['description' => 'add json endpoint ' . str_repeat('х', 40), '--trace' => 'letters']);
+
+        $summary = (new TraceStore())->read('letters')->events[0]->summary;
+        $this->assertStringStartsWith('classified "add json endpoint ' . str_repeat('х', 20) . '…" → ', $summary);
+    }
+
     public function test_env_var_fallback_activates_trace_without_explicit_option(): void
     {
         $app = $this->buildApplication();

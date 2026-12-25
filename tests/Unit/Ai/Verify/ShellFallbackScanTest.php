@@ -242,6 +242,14 @@ while [ -f x ] || : > x; do sleep 1; done
     }
 
     #[Test]
+    public function blanks_do_not_make_a_reason_longer(): void
+    {
+        $result = ShellFallbackScan::scan("#!/bin/sh\n# verify:accept-shell-fallback wanted" . str_repeat("\x0B", 20) . "here\n: > a || echo fallback\n");
+
+        self::assertSame([true], array_column($result['findings'], 'shortReason'));
+    }
+
+    #[Test]
     public function a_project_scan_names_the_file_the_line_and_the_fix(): void
     {
         $root = $this->project([

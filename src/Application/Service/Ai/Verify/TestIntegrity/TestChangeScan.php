@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Ai\Verify\TestIntegrity;
 
+use Semitexa\Dev\Application\Service\Ai\Verify\MarkerReason;
+
 /**
  * Compares each changed test file with its committed version and reports the
  * changes that make a suite greener without making the code more correct:
@@ -253,7 +255,7 @@ final class TestChangeScan
             if (preg_match('~^\s*(?://|#|/\*+|\*)\s*' . preg_quote(self::MARKER, '~') . '(.*)$~u', $line, $match) !== 1) {
                 continue;
             }
-            $reason = (string) preg_replace('/^[ \t:—-]+|[ \t:—-]+$/u', '', str_replace('*/', '', $match[1]));
+            $reason = MarkerReason::of(str_replace('*/', '', $match[1]));
             if (mb_strlen($reason) >= self::MIN_REASON) {
                 return $reason;
             }

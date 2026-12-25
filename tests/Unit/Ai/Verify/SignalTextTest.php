@@ -56,6 +56,17 @@ final class SignalTextTest extends TestCase
         self::assertSame('Немає: хата, książka, Ånd', SignalText::lastLine("one\r\ntwo\rНемає: хата, książka, Ånd\n"));
     }
 
+    /** 240 bytes with the dots: a letter of two bytes that would be cut in half is left out whole. */
+    #[Test]
+    public function a_long_text_is_cut_between_two_letters(): void
+    {
+        $odd = 'х' . str_repeat('a', 233);
+
+        self::assertSame($odd . 'a...', SignalText::compress($odd . 'aббб'), 'the 237th byte begins a letter');
+        self::assertSame($odd . 'б...', SignalText::compress($odd . 'ббб'), 'the 237th byte ends one');
+        self::assertSame($odd . 'aбб', SignalText::compress($odd . 'aбб'), '240 bytes');
+    }
+
     /** CodeRabbit on #384: a last tag line is its own signal, and an indent that is not the block's is no continuation. */
     #[Test]
     public function only_a_line_wrapped_under_a_tag_joins_it(): void
