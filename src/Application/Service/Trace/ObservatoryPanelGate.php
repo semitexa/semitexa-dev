@@ -100,22 +100,10 @@ final class ObservatoryPanelGate
         return is_string($configured) && $configured !== '' && is_string($provided) && hash_equals($configured, $provided);
     }
 
+    /** As core's /metrics: a loopback peer that passes a request on is a proxy, not the operator's tunnel. */
     private function isDirectLoopback(Request $request): bool
     {
-        $remote = strtolower(trim($request->getServer('remote_addr')));
-        if (!in_array($remote, ['127.0.0.1', '::1'], true)) {
-            return false;
-        }
-
-        // Same list as core's MetricsHandler: any evidence of a proxy hop
-        // means the loopback peer is a proxy, not the operator's tunnel.
-        foreach (['X-Forwarded-For', 'Forwarded', 'X-Real-Ip', 'True-Client-Ip'] as $header) {
-            $value = $request->getHeader($header);
-            if (is_string($value) && $value !== '') {
-                return false;
-            }
-        }
-
-        return true;
+        return in_array(strtolower(trim($request->getServer('remote_addr'))), ['127.0.0.1', '::1'], true)
+            && !ThisMachine::isPassedOn($request->headers);
     }
 }

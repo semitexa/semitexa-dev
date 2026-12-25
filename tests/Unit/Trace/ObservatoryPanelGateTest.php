@@ -112,11 +112,18 @@ final class ObservatoryPanelGateTest extends TestCase
         putenv('SEMITEXA_OBSERVATORY_MODE=monitor');
         $gate = new ObservatoryPanelGate();
 
-        $this->request([], '127.0.0.1');
-        self::assertTrue($gate->allows(), 'an SSH tunnel straight to the app port is the operator');
+        foreach (['127.0.0.1', '::1'] as $loopback) {
+            $this->request([], $loopback);
+            self::assertTrue($gate->allows(), 'an SSH tunnel straight to the app port is the operator');
+        }
 
-        $this->request(['X-Forwarded-For' => '203.0.113.9'], '127.0.0.1');
-        self::assertFalse($gate->allows(), 'a loopback peer with forwarding headers is the reverse proxy');
+        // Whatever a proxy adds: the visitor's address, by any name, the host or the scheme, or only itself.
+        foreach (['X-Forwarded-For', 'X-Real-Ip', 'Cf-Connecting-Ip', 'X-Forwarded-Proto', 'Via'] as $header) {
+            $this->request([$header => '203.0.113.9'], '127.0.0.1');
+            self::assertFalse($gate->allows(), 'a loopback peer that sends ' . $header . ' is the reverse proxy');
+        }
+        $this->request(['X-Forwarded-For' => ''], '127.0.0.1');
+        self::assertFalse($gate->allows(), 'a proxy that names nobody is a proxy');
 
         $this->request([], '203.0.113.9');
         self::assertFalse($gate->allows(), 'a remote peer without the token stays out');
