@@ -9,6 +9,7 @@ use Semitexa\Core\Container\PropertyInjector;
 use Semitexa\Core\Support\ProjectRoot;
 use Semitexa\Dev\Application\Console\Command\AiWorkCommand;
 use Semitexa\Dev\Application\Service\Ai\Decision\DecisionStore;
+use Semitexa\Dev\Application\Service\Ai\Presence\AgentRegistry;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceStore;
 use Semitexa\Dev\Application\Service\Ai\Work\BacklogHygiene;
 use Semitexa\Dev\Application\Service\Ai\Work\Epic;
@@ -23,10 +24,11 @@ use Symfony\Component\Console\Tester\CommandTester;
 final class AiWorkAreaTest extends TestCase
 {
     /**
-     * The caller's own session, which this temporary project's registry does
-     * not know: with it a task update is refused (review, dev#415).
+     * The caller's own session, and the registry of sessions it names: with
+     * them this temporary project's task updates are refused, or leave a mark
+     * in a registry that is not its own (review, dev#415).
      */
-    private const ISOLATED_ENV = ['SEMITEXA_AI_TRACE_ID', 'SEMITEXA_AGENT_SESSION', 'SEMITEXA_AGENT_IMPLICIT'];
+    private const ISOLATED_ENV = ['SEMITEXA_AI_TRACE_ID', AgentRegistry::ENV, AgentRegistry::IMPLICIT_ENV, AgentRegistry::DIR_ENV, AgentRegistry::HOST_ROOT_ENV];
 
     /** @var array<string, string|false> */
     private array $savedEnv = [];
