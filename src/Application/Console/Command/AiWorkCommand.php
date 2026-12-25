@@ -36,10 +36,10 @@ use Symfony\Component\Console\Output\OutputInterface;
 /**
  * Work item (task) CLI — the main surface for agent decomposition and resume.
  *
- *   bin/semitexa ai:work start  --id=tk-fix-wm --epic=ep-wm --title="..." [--recipe=...] [--risk=...] [--phase=work|right|fast] [--trace=...] [--context-ref=...]* [--spec=...] [--next-step=...] [--blocker=<class> --evidence="<command> => <its output>"]
- *   bin/semitexa ai:work list   [--epic=...] [--status=new|in_progress|blocked|done[,...]] [--json]
+ *   bin/semitexa ai:work start  --id=tk-fix-wm --epic=ep-wm --title="..." [--recipe=...] [--risk=...] [--phase=work|right|fast] [--area=...] [--trace=...] [--context-ref=...]* [--spec=...] [--next-step=...] [--blocker=<class> --evidence="<command> => <its output>"]
+ *   bin/semitexa ai:work list   [--epic=...] [--status=new|in_progress|blocked|done[,...]] [--area=...[,...]] [--json]
  *   bin/semitexa ai:work show   --id=tk-fix-wm [--json]
- *   bin/semitexa ai:work update --id=tk-fix-wm [--status=...] [--title=...] [--recipe=...] [--risk=...] [--phase=...] [--spec=...] [--next-step=...] [--context-ref=...]* [--epic=...]
+ *   bin/semitexa ai:work update --id=tk-fix-wm [--status=...] [--title=...] [--recipe=...] [--risk=...] [--phase=...] [--area=...] [--spec=...] [--next-step=...] [--context-ref=...]* [--epic=...]
  *   bin/semitexa ai:work note   --id=tk-fix-wm --note="..." [--next-step=...]
  *   bin/semitexa ai:work resume --id=tk-fix-wm [--tail=5]
  *
@@ -143,6 +143,7 @@ final class AiWorkCommand extends BaseCommand
         $evidence = AiWorkOptions::optional($input, 'evidence');
         try {
             WorkId::assertValid($traceId, 'trace id');
+            $area = AiWorkOptions::area($input);
             $phase = TaskFiling::phaseOf(TaskFiling::parsePhase(AiWorkOptions::optional($input, 'phase')), $recipe);
             // The mode is read only when the answer turns on it; decisions that do not read refuse the filing.
             $stabilization = TaskFiling::countsByRule($phase, $recipe) && Stabilization::isOn($this->decisionStore);
@@ -170,6 +171,7 @@ final class AiWorkCommand extends BaseCommand
             phase:        $phase,
             spec:         AiWorkOptions::optional($input, 'spec'),
             accept:       AiWorkOptions::acceptOnStart($input),
+            area:         $area === '' ? null : $area,
         );
         $this->taskStore->save($task);
 
@@ -180,6 +182,7 @@ final class AiWorkCommand extends BaseCommand
             'recipe'       => $recipe,
             'risk'         => $risk,
             'phase'        => $phase?->value,
+            'area'         => $task->area,
             'context_refs' => $refs,
             'next_step'    => $task->nextStep,
             'spec'         => $task->spec,
@@ -193,6 +196,7 @@ final class AiWorkCommand extends BaseCommand
         $epicId = $input->getOption('epic') !== null ? (string) $input->getOption('epic') : null;
         try {
             $statuses = TaskStatus::parseList((string) ($input->getOption('status') ?? ''));
+            $areas = AiWorkOptions::areas($input);
         } catch (\InvalidArgumentException $e) {
             return $this->error($output, $e->getMessage(), $jsonMode);
         }
@@ -214,7 +218,7 @@ final class AiWorkCommand extends BaseCommand
 
         $all = array_values(array_filter(
             $this->taskStore->list($epicId),
-            static fn(Task $task): bool => $statuses === [] || in_array($task->status, $statuses, true),
+            static fn(Task $task): bool => ($statuses === [] || in_array($task->status, $statuses, true)) && ($areas === [] || in_array($task->area, $areas, true)),
         ));
         $rows = [];
         $hiddenByScope = 0;
@@ -232,31 +236,23 @@ final class AiWorkCommand extends BaseCommand
             ];
         }
 
-        if ($jsonMode) {
-            $output->writeln(json_encode([
-                'artifact'        => 'semitexa.ai-work.task-list/v1',
-                'epic'            => $epicId,
-                'status'          => $statusLabel,
-                'scope'           => $scope->value,
-                'tasks'           => $rows,
-                'task_count'      => count($rows),
-                'hidden_by_scope' => $hiddenByScope,
-                'total_in_store'  => count($all),
-            ], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
-            return self::SUCCESS;
-        }
-
-        $output->writeln(json_encode([
-            'kind'            => 'summary',
+        $summary = [
             'epic'            => $epicId,
             'status'          => $statusLabel,
+            'area'            => $areas === [] ? null : implode(',', $areas),
             'scope'           => $scope->value,
             'task_count'      => count($rows),
             'hidden_by_scope' => $hiddenByScope,
             'total_in_store'  => count($all),
-        ], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+        ];
+        if ($jsonMode) {
+            $output->writeln(json_encode(['artifact' => 'semitexa.ai-work.task-list/v1'] + $summary + ['tasks' => $rows], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), OutputInterface::OUTPUT_RAW);
+            return self::SUCCESS;
+        }
+
+        $output->writeln(json_encode(['kind' => 'summary'] + $summary, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), OutputInterface::OUTPUT_RAW);
         foreach ($rows as $row) {
-            $output->writeln(json_encode(['kind' => 'task'] + $row, JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+            $output->writeln(json_encode(['kind' => 'task'] + $row, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), OutputInterface::OUTPUT_RAW);
         }
         return self::SUCCESS;
     }
@@ -309,6 +305,7 @@ final class AiWorkCommand extends BaseCommand
         }
         try {
             $phase = TaskFiling::parsePhase(AiWorkOptions::optional($input, 'phase'));
+            $area = AiWorkOptions::area($input);
             $stabilization = ($recipe !== null || $phase !== null) && Stabilization::isOn($this->decisionStore);
             ($refused = TaskFiling::refusalOfEdit($task, $recipe, $stabilization)) === null || throw new \InvalidArgumentException($refused);
         } catch (\InvalidArgumentException|\RuntimeException $e) {
@@ -358,8 +355,8 @@ final class AiWorkCommand extends BaseCommand
         $note = AiWorkOptions::optional($input, 'note');
 
         if ($title === null && $recipe === null && $risk === null && $status === null
-            && $nextStep === null && $spec === null && $accept === null && $refsOpt === null && $note === null && $epicId === null && $phase === null) {
-            return $this->error($output, 'update requires at least one of --title, --recipe, --risk, --status, --phase, --spec, --accept, --next-step, --context-ref, --note, --epic', $jsonMode);
+            && $nextStep === null && $spec === null && $accept === null && $refsOpt === null && $note === null && $epicId === null && $phase === null && $area === null) {
+            return $this->error($output, 'update requires at least one of --title, --recipe, --risk, --status, --phase, --spec, --accept, --next-step, --context-ref, --note, --epic, --area', $jsonMode);
         }
 
         $because = TaskProofs::because($reasonGiven = AiWorkOptions::optional($input, 'no-proof-because'));
@@ -380,6 +377,7 @@ final class AiWorkCommand extends BaseCommand
                 phase:       $phase,
                 spec:        $spec,
                 accept:      $accept,
+                area:        $area,
             ), date('c'), $stabilization && TaskFiling::isRefiled($current, $recipe, $phase)), $status, $because, $claims));
         } catch (\RuntimeException $e) {
             return $this->error($output, $e->getMessage(), $jsonMode); // a close the proof under the lock does not support: the task was not written (the claim the gate took is already let go)
@@ -399,6 +397,7 @@ final class AiWorkCommand extends BaseCommand
             'risk'         => $risk,
             'status'       => $status?->value,
             'phase'        => $phase?->value,
+            'area'         => $area,
             'next_step'    => $nextStep,
             'spec'         => $spec,
             'accept'       => $accept,

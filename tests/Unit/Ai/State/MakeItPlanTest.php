@@ -25,8 +25,18 @@ final class MakeItPlanTest extends TestCase
         string $recipe = '',
         string $created = self::NOW,
         array $refs = [],
+        ?string $area = null,
     ): Task {
-        return new Task($id, 'ep-a', 't', $status, $recipe, 'low', $refs, null, $id, $created, $created, $approved ? new TaskApproval('owner', 'Так', self::NOW) : null, $phase);
+        return new Task($id, 'ep-a', 't', $status, $recipe, 'low', $refs, null, $id, $created, $created, $approved ? new TaskApproval('owner', 'Так', self::NOW) : null, $phase, area: $area);
+    }
+
+    /**
+     * @param list<Task> $tasks
+     * @param list<string> $areas
+     */
+    private function planOf(array $areas, array $tasks, ?string $mine = null, int $openQuestions = 0, ?Phase $only = null): MakeItPlan
+    {
+        return MakeItPlan::of($tasks, false, static fn (): bool => false, $mine, $openQuestions, only: $only, areas: $areas);
     }
 
     /**
@@ -112,6 +122,67 @@ final class MakeItPlanTest extends TestCase
         $plan = MakeItPlan::of([$this->task('tk-fast', Phase::FAST), $this->task('tk-mine', Phase::WORK, TaskStatus::IN_PROGRESS)], false, static fn (): bool => false, 'tk-mine', only: Phase::FAST);
 
         self::assertSame('tk-mine', $plan->tasks[0]['id']);
+    }
+
+    public function test_an_area_takes_its_own_tasks_and_those_that_name_none(): void
+    {
+        $tasks = [
+            $this->task('tk-a', created: '2026-10-01T00:00:00+00:00', area: 'billing'),
+            $this->task('tk-b', created: '2026-10-02T00:00:00+00:00', area: 'shop'),
+            $this->task('tk-c', created: '2026-10-03T00:00:00+00:00'),
+        ];
+
+        self::assertSame('Taking tk-a: t (3 open).', $this->planOf([], $tasks)->say());
+        self::assertSame('Taking tk-b: t (2 open for area shop).', $this->planOf(['shop'], $tasks)->say());
+        self::assertSame('Taking tk-c: t (1 open for area news).', $this->planOf(['news'], $tasks)->say());
+        self::assertSame('Taking tk-a: t (3 open for area shop, billing).', $this->planOf(['shop', 'billing'], $tasks)->say());
+    }
+
+    public function test_another_areas_work_does_not_keep_this_ones_ideas_back(): void
+    {
+        $plan = $this->planOf(['shop'], [$this->task('tk-a', area: 'billing'), $this->task('tk-b', approved: false, area: 'shop')], openQuestions: 6);
+
+        self::assertSame([MakeItPlan::IDEAS, ['tk-b'], 1], [$plan->state, array_column($plan->tasks, 'id'), $plan->total]);
+        self::assertSame('Nothing is approved for area shop yet. 1 ideas are waiting: offer them and ask which to approve.', $plan->say());
+    }
+
+    public function test_another_areas_ideas_are_not_offered(): void
+    {
+        $plan = $this->planOf(['shop'], [$this->task('tk-a', status: TaskStatus::DONE, area: 'shop'), $this->task('tk-b', approved: false, area: 'billing')]);
+
+        self::assertSame([MakeItPlan::DONE, [], false], [$plan->state, $plan->tasks, $plan->goOn()]);
+        self::assertSame('Nothing is open for area shop. Are there any new ideas?', $plan->say());
+        self::assertSame('Nothing approved is open under right for area shop.', $this->planOf(['shop'], [$this->task('tk-a', Phase::RIGHT, area: 'billing')], only: Phase::RIGHT)->say());
+    }
+
+    public function test_only_what_an_area_waits_for_is_listed(): void
+    {
+        $plan = $this->planOf(['shop'], [$this->task('tk-a', status: TaskStatus::BLOCKED, area: 'shop'), $this->task('tk-b', status: TaskStatus::BLOCKED, area: 'billing')]);
+
+        self::assertSame([MakeItPlan::WAITING, ['tk-a'], 1], [$plan->state, array_column($plan->tasks, 'id'), $plan->total]);
+        self::assertStringStartsWith('Nothing to take now for area shop: 1 open', $plan->say());
+    }
+
+    public function test_what_this_session_holds_stays_first_in_another_area(): void
+    {
+        $tasks = [$this->task('tk-a', area: 'shop'), $this->task('tk-mine', status: TaskStatus::IN_PROGRESS, area: 'billing')];
+
+        self::assertSame('tk-mine', $this->planOf(['shop'], $tasks, 'tk-mine')->tasks[0]['id']);
+        self::assertSame('tk-a', $this->planOf(['shop'], $tasks)->tasks[0]['id']);
+    }
+
+    public function test_whether_the_project_has_begun_is_asked_of_every_area(): void
+    {
+        self::assertSame(MakeItPlan::DONE, $this->planOf(['shop'], [$this->task('tk-a', area: 'billing')], openQuestions: 6)->state, 'begun, in another area');
+        self::assertSame(MakeItPlan::EMPTY, $this->planOf(['shop'], [$this->task('tk-a', approved: false, area: 'billing')], openQuestions: 6)->state, 'an idea begins nothing');
+    }
+
+    public function test_where_areas_are_named_a_finding_is_filed_with_its_own(): void
+    {
+        $task = $this->task('tk-a', area: 'shop');
+
+        self::assertStringContainsString('--context-ref=<path> --area=<its area> with --recipe=fix_bug', implode("\n", $this->planOf(['shop'], [$task])->steps('x')));
+        self::assertStringContainsString('--context-ref=<path> with --recipe=fix_bug', implode("\n", $this->planOf([], [$task])->steps('x')));
     }
 
     public function test_the_task_named_says_where_it_lives(): void

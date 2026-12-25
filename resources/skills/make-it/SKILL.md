@@ -56,7 +56,9 @@ re-arms. Each tick, in this order:
    what Pick names next. Merging frees a slot and a repository, so it always comes
    before starting something new.
 3. **Pick.** If a slot is free, `bin/semitexa ai:make-it --with-framework
-   [--phase=<phase>] --json`, and read `state`:
+   [--phase=<phase>] --json`, and read `state`. Where sessions divide the backlog
+   by the tasks' `area`, name yours, `--area=<area>` for each, and give every task
+   you file its area (`ai:work start --area=<area>`):
    - `work`: it names the task. Its `context_refs` give the repositories. Take it
      only when `scripts/wip.sh --can-open <repo>` exits 0 for each. If one may not
      get a PR now (1) or that is not known (2), or the task names none and you

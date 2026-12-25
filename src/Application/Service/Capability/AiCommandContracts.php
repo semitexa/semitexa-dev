@@ -154,7 +154,7 @@ final class AiCommandContracts
                     'charter_error' => 'Why the charter could not be read, else null',
                     'decisions' => 'The owner\'s active decisions by tag, and a read error if any',
                     'stabilization' => 'The stabilization mode and when it ends, else null',
-                    'warning' => 'An audit that could not be read, else null',
+                    'warning' => 'An audit that could not be read, or an area no task names, else null',
                 ],
             ],
             'ai:observe' => [
@@ -537,16 +537,17 @@ final class AiCommandContracts
                 ],
             ],
             'ai:work' => [
-                'use_when' => 'Finding tasks in the backlog: `list` filtered by --status, --epic or --scope; `show`, `start`, `update`, `resume` and `note` work on one task. The outputs below are those of `list --json`.',
+                'use_when' => 'Finding tasks in the backlog: `list` filtered by --status, --epic, --area or --scope; `show`, `start`, `update`, `resume` and `note` work on one task. The outputs below are those of `list --json`.',
                 'outputs' => [
                     'artifact' => 'Envelope id, semitexa.ai-work.task-list/v1',
                     'epic' => 'The epic the list was filtered by, else null',
                     'status' => 'The status the list was filtered by, else null',
+                    'area' => 'The areas of the project the list was filtered by, else null',
                     'scope' => 'Which tasks are listed (the default is active)',
-                    'tasks' => 'Each task: id, title, status, epic_id, phase, recipe, risk, spec, next_step, context_refs, approval and proof, with its quality, issues, suggested status and suggested action',
+                    'tasks' => 'Each task: id, title, status, epic_id, phase, area when it has one, recipe, risk, spec, next_step, context_refs, approval and proof, with its quality, issues, suggested status and suggested action',
                     'task_count' => 'How many tasks are listed',
                     'hidden_by_scope' => 'How many the scope left out',
-                    'total_in_store' => 'How many tasks the backlog holds',
+                    'total_in_store' => 'How many tasks the other filters let through, whatever the scope hid',
                 ],
             ],
             'ai:review-graph:capabilities' => [

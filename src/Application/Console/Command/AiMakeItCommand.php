@@ -19,6 +19,7 @@ use Semitexa\Dev\Application\Service\Ai\State\AuditRecord;
 use Semitexa\Dev\Application\Service\Ai\State\AuditStore;
 use Semitexa\Dev\Application\Service\Ai\State\BacklogProgress;
 use Semitexa\Dev\Application\Service\Ai\State\MakeItPlan;
+use Semitexa\Dev\Application\Service\Ai\Work\AiWorkOptions;
 use Semitexa\Dev\Application\Service\Ai\Work\EpicStatus;
 use Semitexa\Dev\Application\Service\Ai\Work\EpicStore;
 use Semitexa\Dev\Application\Service\Ai\Work\Task;
@@ -36,6 +37,7 @@ use Symfony\Component\Console\Output\OutputInterface;
  *   bin/semitexa ai:make-it --with-framework   the framework's tasks as well
  *   bin/semitexa ai:make-it --phase=right      only that phase
  *   bin/semitexa ai:make-it --except=tk-a      not this task now: its repository is busy, say
+ *   bin/semitexa ai:make-it --area=shop        only tasks of that area, and those that name none
  *
  * Run it, do what it says, and run it again while go_on is true: that is the
  * whole loop, and any agent with a shell can walk it.
@@ -71,6 +73,7 @@ final class AiMakeItCommand extends BaseCommand
             ->addOption('with-framework', null, InputOption::VALUE_NONE, 'Count the framework\'s tasks as well as ./src (or ' . BacklogProgress::WITH_FRAMEWORK_ENV . '=1)')
             ->addOption('phase', null, InputOption::VALUE_REQUIRED, 'Only this phase: work | right | fast')
             ->addOption('except', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'A task not to take now, for a reason outside the backlog: its repository is busy, say (repeatable)')
+            ->addOption('area', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Take only tasks of this area (ai:work --area) and those that name none: the others are left to whoever works there (repeatable, or a comma list)')
             ->addOption('json', null, InputOption::VALUE_NONE, 'One JSON envelope (the default when not interactive)');
     }
 
@@ -78,6 +81,7 @@ final class AiMakeItCommand extends BaseCommand
     {
         try {
             $phase = TaskFiling::parsePhase(is_string($input->getOption('phase')) ? $input->getOption('phase') : null);
+            $areas = AiWorkOptions::areas($input);
         } catch (\InvalidArgumentException $e) {
             $output->writeln(json_encode(['artifact' => self::ARTIFACT, 'status' => 'error', 'error' => $e->getMessage()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '{}', OutputInterface::OUTPUT_RAW);
 
@@ -112,6 +116,7 @@ final class AiMakeItCommand extends BaseCommand
             $questions['error'],
             $phase,
             $mode,
+            $areas,
         );
         $interview = $plan->state === MakeItPlan::EMPTY ? self::runnable($questions) : null;
         $ownerDecides = $this->ownerDecides();
@@ -120,9 +125,14 @@ final class AiMakeItCommand extends BaseCommand
             'bin/semitexa ai:make-it',
             $withFramework ? '--with-framework' : null,
             $phase !== null ? '--phase=' . $phase->value : null,
+            ...array_map(static fn (string $area): string => '--area=' . $area, $areas),
             ...array_map(static fn (string $id): string => '--except=' . $id, $except),
         ])), $ownerDecides, $decisions['applies_to'] ?? null);
         [$audits, $warning] = $this->audits();
+        // A misspelt area leaves its tasks to nobody, and the answer looks like any other.
+        if (($unknown = array_diff($areas, array_map(static fn (Task $t): ?string => $t->area, $tasks))) !== []) {
+            $warning = ltrim($warning . ' No task names the area ' . implode(', ', $unknown) . ': misspelt, or nothing is filed under it yet.');
+        }
         $line = BacklogProgress::of($tasks, $withFramework, $audits)->line();
 
         if ($input->isInteractive() && !(bool) $input->getOption('json')) {

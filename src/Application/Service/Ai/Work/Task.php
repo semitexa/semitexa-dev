@@ -48,6 +48,8 @@ final readonly class Task
         public array $accept = [],
         /** @var list<array{n: int, test?: string, reason?: string}> how closing answered each one */
         public array $scenarios = [],
+        /** The part of the project it belongs to, a word of the project's own; null: nobody said. */
+        public ?string $area = null,
     ) {}
 
     /**
@@ -124,6 +126,7 @@ final readonly class Task
             spec:         $this->spec,
             accept:       $this->accept,
             scenarios:    $scenarios,
+            area:         $this->area,
         );
     }
 
@@ -180,6 +183,7 @@ final readonly class Task
             spec:         $this->spec,
             accept:       $this->accept,
             scenarios:    $this->scenarios,
+            area:         $this->area,
         );
     }
 
@@ -205,6 +209,7 @@ final readonly class Task
             spec:         $this->spec,
             accept:       $this->accept,
             scenarios:    $this->scenarios,
+            area:         $this->area,
         );
     }
 
@@ -232,8 +237,9 @@ final readonly class Task
         ?Phase $phase = null,
         ?string $spec = null,
         ?array $accept = null,
+        ?string $area = null,
     ): self {
-        // $spec: null keeps the spec, '' takes it away, any other text replaces it. $accept: null keeps the scenarios, a list replaces them.
+        // $spec, $area: null keeps it, '' takes it away, any other text replaces it. $accept: null keeps the scenarios, a list replaces them.
         return new self(
             id:           $this->id,
             epicId:       $epicId ?? $this->epicId,
@@ -254,6 +260,7 @@ final readonly class Task
             accept:       $accept ?? $this->accept,
             // The answers are numbered by position: a list that changed (reordered, edited, one dropped) is not the one they answered.
             scenarios:    $accept === null || $accept === $this->accept ? $this->scenarios : [],
+            area:         $area === null ? $this->area : ($area === '' ? null : $area),
         );
     }
 
@@ -282,7 +289,8 @@ final readonly class Task
             'no_proof'       => $this->noProof?->toArray(),
             'spec'           => $this->spec,
         ] + ($this->accept === [] ? [] : ['accept' => $this->accept])
-          + ($this->scenarios === [] ? [] : ['scenarios' => $this->scenarios]);
+          + ($this->scenarios === [] ? [] : ['scenarios' => $this->scenarios])
+          + ($this->area === null ? [] : ['area' => $this->area]);
     }
 
     /**
@@ -320,6 +328,7 @@ final readonly class Task
             spec:         isset($row['spec']) && is_string($row['spec']) && $row['spec'] !== '' ? $row['spec'] : null,
             accept:       is_array($row['accept'] ?? null) ? array_values(array_filter($row['accept'], static fn (mixed $s): bool => is_string($s) && $s !== '')) : [],
             scenarios:    self::scenariosFrom($row['scenarios'] ?? null),
+            area:         is_string($row['area'] ?? null) && $row['area'] !== '' ? $row['area'] : null,
         );
     }
 }
