@@ -137,6 +137,28 @@ final class MakeItWipTest extends TestCase
         self::assertSame([0, ['yes: semitexa/platform-user has no open PR, 2 of 3 slots free']], $this->wip(['semitexa/semitexa-core 200'], ['--can-open', 'packages/semitexa-core']));
     }
 
+    /** The PR's commits go to the push address, when origin has one of its own. */
+    #[Test]
+    public function a_package_is_the_repository_its_origin_is_pushed_to(): void
+    {
+        $this->package('semitexa-core', 'semitexa/semitexa-core');
+        exec('git -C ' . escapeshellarg($this->dir() . '/packages/semitexa-core') . ' remote set-url --push origin git@github.com:semitexa/platform-user.git', $out, $status);
+        self::assertSame([0, []], [$status, $out]);
+
+        self::assertSame([1, ['no: semitexa/platform-user already has semitexa/platform-user#77 in review']], $this->wip(['semitexa/platform-user 77'], ['--can-open', 'semitexa-core']));
+    }
+
+    /** Asked with an empty address, gh would choose a repository itself. A git of its own, since only some versions print one. */
+    #[Test]
+    public function a_package_whose_origin_has_no_address_is_not_known(): void
+    {
+        $this->package('semitexa-orm', 'semitexa/semitexa-orm');
+        file_put_contents($this->dir() . '/bin/git', "#!/bin/bash\necho\n");
+        chmod($this->dir() . '/bin/git', 0o755);
+
+        self::assertSame([2, ['ERROR gh names no repository for the origin of packages/semitexa-orm; whether it may get a PR is not known']], $this->wip([], ['--can-open', 'semitexa-orm']));
+    }
+
     /** Never GitHub's repository of the same name. */
     #[Test]
     public function a_package_gh_names_no_repository_for_is_not_known(): void

@@ -95,7 +95,7 @@ case "$want" in
     *) want="$OWNER/$want" ;;
 esac
 if [ -n "$dir" ] && [ -e "$dir/.git" ]; then
-    if ! origin=$(git --git-dir="$dir/.git" remote get-url origin) \
+    if ! origin=$(git --git-dir="$dir/.git" remote get-url --push origin) || [ -z "$origin" ] \
         || ! want=$(gh repo view "$origin" --json nameWithOwner --jq .nameWithOwner) || [ -z "$want" ]; then
         echo "ERROR gh names no repository for the origin of $dir; whether it may get a PR is not known"
         exit 2
