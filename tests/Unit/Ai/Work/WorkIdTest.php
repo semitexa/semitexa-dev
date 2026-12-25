@@ -38,6 +38,13 @@ class WorkIdTest extends TestCase
         WorkId::assertValid('ep fix');
     }
 
+    /** `$` stops before a last newline: an area stored with one was no longer the word a listing asks for. */
+    public function test_rejects_a_newline_after_the_word(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        WorkId::assertValid("shop\n", 'area');
+    }
+
     public function test_rejects_overlong_ids(): void
     {
         $this->expectException(\InvalidArgumentException::class);

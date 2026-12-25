@@ -28,6 +28,7 @@ final class AiWorkOptions
             ->addOption('recipe', null, InputOption::VALUE_REQUIRED, 'Recipe id (see ai:task)')
             ->addOption('risk', null, InputOption::VALUE_REQUIRED, 'Risk: ' . implode('|', self::ALLOWED_RISK))
             ->addOption('phase', null, InputOption::VALUE_REQUIRED, 'work | right | fast. Filed under right or fast, or under a bug recipe, it counts at once; other new work is an idea until ai:work:approve. In the stabilization mode (an active ai:decision ' . Stabilization::ID_PREFIX . '*) only a --blocker with --evidence counts at once')
+            ->addOption('area', null, InputOption::VALUE_REQUIRED, 'The part of the project it belongs to, a word of your own (billing, shop): start and update set it, --area="" on update takes it away. list shows only the areas named (a comma list), ai:make-it --area takes only theirs')
             ->addOption('blocker', null, InputOption::VALUE_REQUIRED, 'The failed release criterion a finding is (start): ' . implode('|', TaskFiling::BLOCKERS) . '; needs --evidence')
             ->addOption('evidence', null, InputOption::VALUE_REQUIRED, 'The proof of a finding (start): "<command> => <its output>"; kept on the task\'s trace, and in its approval when it is a blocker')
             ->addOption('status', null, InputOption::VALUE_REQUIRED, 'Status: ' . implode('|', TaskStatus::all()) . ' (list accepts a comma list)')
@@ -85,6 +86,37 @@ final class AiWorkOptions
         $given = $input->getOption('spec');
 
         return is_string($given) ? (trim($given) === '' ? '' : $given) : null;
+    }
+
+    /**
+     * The area a task is given, '' to take it away (--area=""), null when the option was not given.
+     *
+     * @throws \InvalidArgumentException when it is no word
+     */
+    public static function area(InputInterface $input): ?string
+    {
+        $given = $input->getOption('area');
+        if (!is_string($given)) {
+            return null;
+        }
+        $given === '' || WorkId::assertValid($given, 'area');
+
+        return $given;
+    }
+
+    /**
+     * The areas a listing, or ai:make-it, is asked for, by a comma list or the option repeated; [] for all.
+     *
+     * @return list<string>
+     * @throws \InvalidArgumentException when one is no word
+     */
+    public static function areas(InputInterface $input): array
+    {
+        $given = array_filter((array) $input->getOption('area'), is_string(...));
+        $areas = array_values(array_unique(array_filter(array_map(trim(...), explode(',', implode(',', $given))), static fn (string $area): bool => $area !== '')));
+        array_walk($areas, static fn (string $area) => WorkId::assertValid($area, 'area'));
+
+        return $areas;
     }
 
     /**

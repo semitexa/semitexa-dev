@@ -15,7 +15,7 @@ namespace Semitexa\Dev\Application\Service\Ai\Work;
  */
 final class WorkId
 {
-    public const PATTERN = '/^[a-z0-9][a-z0-9_-]{0,63}$/';
+    public const PATTERN = '/^[a-z0-9][a-z0-9_-]{0,63}\z/';
 
     public static function assertValid(string $id, string $label = 'work id'): void
     {

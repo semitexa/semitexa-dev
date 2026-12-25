@@ -26,10 +26,10 @@ final class AiWorkOptionsTest extends TestCase
         AiWorkOptions::define($command);
         $names = array_keys($command->getDefinition()->getOptions());
 
-        foreach (['id', 'epic', 'title', 'recipe', 'risk', 'phase', 'blocker', 'evidence', 'status', 'scope', 'take-over', 'context-ref', 'spec', 'accept', 'proves', 'unproved', 'next-step', 'note', 'no-proof-because', 'tail', 'trace', 'json'] as $option) {
+        foreach (['id', 'epic', 'title', 'recipe', 'risk', 'phase', 'area', 'blocker', 'evidence', 'status', 'scope', 'take-over', 'context-ref', 'spec', 'accept', 'proves', 'unproved', 'next-step', 'note', 'no-proof-because', 'tail', 'trace', 'json'] as $option) {
             self::assertContains($option, $names);
         }
-        self::assertCount(22, $names, 'an option added or lost: ' . implode(', ', $names));
+        self::assertCount(23, $names, 'an option added or lost: ' . implode(', ', $names));
     }
 
     #[Test]
@@ -38,6 +38,27 @@ final class AiWorkOptionsTest extends TestCase
         self::assertNull(AiWorkOptions::specEdit($this->input([])), 'omitted: left as it is');
         self::assertSame('', AiWorkOptions::specEdit($this->input(['--spec' => '  '])), 'blank: taken away');
         self::assertSame('Done means X.', AiWorkOptions::specEdit($this->input(['--spec' => 'Done means X.'])));
+    }
+
+    #[Test]
+    public function an_area_is_kept_taken_away_or_a_word(): void
+    {
+        self::assertNull(AiWorkOptions::area($this->input([])), 'omitted: left as it is');
+        self::assertSame('', AiWorkOptions::area($this->input(['--area' => ''])), 'blank: taken away');
+        self::assertSame('shop', AiWorkOptions::area($this->input(['--area' => 'shop'])));
+
+        $this->expectExceptionMessage("invalid area 'The shop'");
+        AiWorkOptions::area($this->input(['--area' => 'The shop']));
+    }
+
+    #[Test]
+    public function a_listing_is_asked_for_several_areas(): void
+    {
+        self::assertSame([], AiWorkOptions::areas($this->input([])));
+        self::assertSame(['shop', 'billing'], AiWorkOptions::areas($this->input(['--area' => 'shop, billing,,shop'])));
+
+        $this->expectExceptionMessage("invalid area 'Billing'");
+        AiWorkOptions::areas($this->input(['--area' => 'shop,Billing']));
     }
 
     #[Test]

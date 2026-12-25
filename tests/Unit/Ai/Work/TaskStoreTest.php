@@ -245,6 +245,30 @@ class TaskStoreTest extends TestCase
         $this->assertSame('next', $updated->nextStep);
     }
 
+    public function test_a_task_keeps_its_area_through_every_change_and_a_reload(): void
+    {
+        $now = '2026-12-25T00:00:00+00:00';
+        $plain = new Task('tk-a', 'ep-a', 't', TaskStatus::NEW, 'r', 'low', [], null, 'tk-a', $now, $now);
+        $stored = $plain->toArray();
+        self::assertSame('tk-a', $stored['id']);
+        self::assertArrayNotHasKey('area', $stored, 'a task nobody gave one is stored as before');
+        self::assertNull(Task::fromArray(['area' => ''] + $stored)->area);
+
+        $task = Task::fromArray(['area' => 'shop'] + $stored);
+        foreach ([
+            $task,
+            $task->with(status: TaskStatus::DONE),
+            $task->withApproval(null, $now),
+            $task->withProof(null),
+            $task->withScenarios([]),
+            Task::fromArray($task->toArray()),
+        ] as $after) {
+            self::assertSame('shop', $after->area);
+        }
+        self::assertSame('billing', $task->with(area: 'billing')->area);
+        self::assertNull($task->with(area: '')->area);
+    }
+
     public function test_list_logs_and_skips_a_corrupt_record_instead_of_silently_dropping_it(): void
     {
         $store = new TaskStore();

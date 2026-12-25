@@ -59,11 +59,11 @@ final class AiMakeItCommandTest extends TestCase
      * @param array<string, mixed> $input
      * @return array<string, mixed>
      */
-    private function run_(array $input = []): array
+    private function run_(array $input = [], int $exit = 0): array
     {
         $command = new AiMakeItCommand();
         $tester = $this->tester($command);
-        self::assertSame(0, $tester->execute($input, ['interactive' => false]));
+        self::assertSame($exit, $tester->execute($input, ['interactive' => false]));
         $result = json_decode($tester->getDisplay(), true);
         self::assertIsArray($result);
 
@@ -91,10 +91,10 @@ final class AiMakeItCommandTest extends TestCase
     }
 
     /** @param list<string> $refs */
-    private function file(string $id, array $refs = [], TaskStatus $status = TaskStatus::NEW): void
+    private function file(string $id, array $refs = [], TaskStatus $status = TaskStatus::NEW, ?string $area = null): void
     {
         $this->epic('ep-a', EpicStatus::NEW);
-        (new TaskStore())->save(new Task($id, 'ep-a', 't', $status, '', 'low', $refs, null, $id, self::NOW, self::NOW, new TaskApproval('owner', 'Так', self::NOW), Phase::WORK));
+        (new TaskStore())->save(new Task($id, 'ep-a', 't', $status, '', 'low', $refs, null, $id, self::NOW, self::NOW, new TaskApproval('owner', 'Так', self::NOW), Phase::WORK, area: $area));
     }
 
     public function test_the_line_beside_the_answer_knows_the_audits(): void
@@ -174,6 +174,32 @@ final class AiMakeItCommandTest extends TestCase
         $result = $this->run_(['--except' => ['tk-a']]);
 
         self::assertSame(['waiting', false], [$result['state'], $result['go_on']]);
+    }
+
+    public function test_the_areas_reach_the_plan_and_stay_in_the_steps(): void
+    {
+        $this->file('tk-a', area: 'billing');
+        $this->file('tk-b', area: 'shop');
+
+        self::assertSame('tk-a', $this->run_()['tasks'][0]['id']);
+        $shop = $this->run_(['--area' => ['shop']]);
+        self::assertSame(['tk-b', null], [$shop['tasks'][0]['id'], $shop['warning']]);
+        self::assertStringContainsString('ai:make-it --area=shop again', implode("\n", $shop['steps']));
+        $both = $this->run_(['--area' => ['shop, billing', 'shop']]);
+        self::assertSame(['tk-a', 2], [$both['tasks'][0]['id'], $both['total']]);
+        self::assertStringContainsString('ai:make-it --area=shop --area=billing again', implode("\n", $both['steps']));
+    }
+
+    public function test_an_area_no_task_names_is_said_and_one_that_is_no_word_is_refused(): void
+    {
+        $this->file('tk-a', area: 'shop');
+
+        $result = $this->run_(['--area' => ['shop', 'shpo']]);
+        self::assertSame(['tk-a', 'No task names the area shpo: misspelt, or nothing is filed under it yet.'], [$result['tasks'][0]['id'], $result['warning']]);
+
+        $refused = $this->run_(['--area' => ['The shop']], 1);
+        self::assertSame('error', $refused['status']);
+        self::assertStringStartsWith("invalid area 'The shop'", (string) $refused['error']);
     }
 
     public function test_the_phase_reaches_the_plan_and_stays_in_the_steps(): void
