@@ -16,6 +16,7 @@ use Semitexa\Dev\Application\Service\Ai\Trace\TraceStore;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationPlan;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerifyReportSerializer;
 use Semitexa\Dev\Tests\Support\ArrayContainer;
+use Semitexa\Dev\Tests\Unit\Presence\OutsideTheCallersSession;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 
@@ -33,6 +34,8 @@ use Symfony\Component\Console\Output\BufferedOutput;
  */
 final class VerifyDirtyCleanTreeTest extends TestCase
 {
+    use OutsideTheCallersSession;
+
     private string $root;
     private string $previousCwd = '';
 

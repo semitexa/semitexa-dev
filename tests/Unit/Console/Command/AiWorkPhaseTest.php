@@ -22,10 +22,13 @@ use Semitexa\Dev\Application\Service\Ai\Work\ResumeService;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskApproval;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskStore;
 use Semitexa\Dev\Tests\Support\ArrayContainer;
+use Semitexa\Dev\Tests\Unit\Presence\OutsideTheCallersSession;
 use Symfony\Component\Console\Tester\CommandTester;
 
 final class AiWorkPhaseTest extends TestCase
 {
+    use OutsideTheCallersSession;
+
     private string $root;
     private ?string $originalCwd = null;
     private TaskStore $tasks;

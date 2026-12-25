@@ -9,12 +9,15 @@ use PHPUnit\Framework\TestCase;
 use Semitexa\Core\Support\ProjectRoot;
 use Semitexa\Dev\Application\Console\Command\AiVerifyReceiptCommand;
 use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\VerifyReceipts;
+use Semitexa\Dev\Tests\Unit\Presence\OutsideTheCallersSession;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
 /** --unread on a project with a known green and a known red run (review of dev#130: an empty list proved nothing). */
 final class AiVerifyReceiptCommandTest extends TestCase
 {
+    use OutsideTheCallersSession;
+
     private string $root;
     private string|false $cwd;
 

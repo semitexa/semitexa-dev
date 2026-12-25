@@ -18,10 +18,13 @@ use Semitexa\Dev\Application\Service\Ai\Work\TaskApproval;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskStatus;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskStore;
 use Semitexa\Dev\Tests\Support\ArrayContainer;
+use Semitexa\Dev\Tests\Unit\Presence\OutsideTheCallersSession;
 use Symfony\Component\Console\Tester\CommandTester;
 
 final class AiWorkApproveCommandTest extends TestCase
 {
+    use OutsideTheCallersSession;
+
     private const NOW = '2026-11-06T00:00:00+00:00';
 
     private string $root;

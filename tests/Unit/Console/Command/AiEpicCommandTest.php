@@ -14,6 +14,7 @@ use Semitexa\Dev\Application\Service\Ai\Work\EpicStore;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskStore;
 use Semitexa\Dev\Application\Console\Command\AiEpicCommand;
 use Semitexa\Dev\Tests\Support\ArrayContainer;
+use Semitexa\Dev\Tests\Unit\Presence\OutsideTheCallersSession;
 use Symfony\Component\Console\Tester\CommandTester;
 
 /**
@@ -24,6 +25,8 @@ use Symfony\Component\Console\Tester\CommandTester;
  */
 class AiEpicCommandTest extends TestCase
 {
+    use OutsideTheCallersSession;
+
     private string $root;
     private ?string $originalCwd = null;
 

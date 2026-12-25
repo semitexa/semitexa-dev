@@ -10,12 +10,15 @@ use Semitexa\Core\Support\ProjectRoot;
 use Semitexa\Dev\Application\Console\Command\AiVerifyHookCommand;
 use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\VerifyHookGate;
 use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\VerifyReceipts;
+use Semitexa\Dev\Tests\Unit\Presence\OutsideTheCallersSession;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
 /** The turn-end gate on a real repository: a change no passing run covers refuses "done". */
 final class AiVerifyHookCommandTest extends TestCase
 {
+    use OutsideTheCallersSession;
+
     private string $root;
     private string|false $cwd;
 

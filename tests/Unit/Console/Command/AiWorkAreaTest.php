@@ -9,7 +9,6 @@ use Semitexa\Core\Container\PropertyInjector;
 use Semitexa\Core\Support\ProjectRoot;
 use Semitexa\Dev\Application\Console\Command\AiWorkCommand;
 use Semitexa\Dev\Application\Service\Ai\Decision\DecisionStore;
-use Semitexa\Dev\Application\Service\Ai\Presence\AgentRegistry;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceStore;
 use Semitexa\Dev\Application\Service\Ai\Work\BacklogHygiene;
 use Semitexa\Dev\Application\Service\Ai\Work\Epic;
@@ -18,20 +17,14 @@ use Semitexa\Dev\Application\Service\Ai\Work\EpicStore;
 use Semitexa\Dev\Application\Service\Ai\Work\ResumeService;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskStore;
 use Semitexa\Dev\Tests\Support\ArrayContainer;
+use Semitexa\Dev\Tests\Unit\Presence\OutsideTheCallersSession;
 use Symfony\Component\Console\Tester\CommandTester;
 
 /** The part of a project a task belongs to: agents that share a backlog divide it by this word. */
 final class AiWorkAreaTest extends TestCase
 {
-    /**
-     * The caller's own session, and the registry of sessions it names: with
-     * them this temporary project's task updates are refused, or leave a mark
-     * in a registry that is not its own (review, dev#415).
-     */
-    private const ISOLATED_ENV = ['SEMITEXA_AI_TRACE_ID', AgentRegistry::ENV, AgentRegistry::IMPLICIT_ENV, AgentRegistry::DIR_ENV, AgentRegistry::HOST_ROOT_ENV];
+    use OutsideTheCallersSession;
 
-    /** @var array<string, string|false> */
-    private array $savedEnv = [];
     private string $root;
     private string $cwd;
     private TaskStore $tasks;
@@ -46,10 +39,6 @@ final class AiWorkAreaTest extends TestCase
         $this->cwd = (string) getcwd();
         chdir($this->root);
         ProjectRoot::reset();
-        foreach (self::ISOLATED_ENV as $name) {
-            $this->savedEnv[$name] = getenv($name);
-            putenv($name);
-        }
 
         $this->tasks = new TaskStore();
         $this->traces = new TraceStore();
@@ -73,9 +62,6 @@ final class AiWorkAreaTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach ($this->savedEnv as $name => $value) {
-            putenv($value === false ? $name : $name . '=' . $value);
-        }
         chdir($this->cwd);
         ProjectRoot::reset();
         exec('rm -rf ' . escapeshellarg($this->root));
