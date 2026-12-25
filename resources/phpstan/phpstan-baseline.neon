@@ -955,18 +955,6 @@ parameters:
 			path: packages/semitexa-core/src/Server/SwooleBootstrap.php
 
 		-
-			message: '#^Method Semitexa\\Core\\Session\\RedisSessionHandler\:\:read\(\) should return array\<string, mixed\> but returns array\<mixed\>\.$#'
-			identifier: return.type
-			count: 1
-			path: packages/semitexa-core/src/Session/RedisSessionHandler.php
-
-		-
-			message: '#^Parameter \#2 \$data of method Semitexa\\Core\\Session\\SessionHandlerInterface\:\:write\(\) expects array\<string, mixed\>, array given\.$#'
-			identifier: argument.type
-			count: 1
-			path: packages/semitexa-core/src/Session/Session.php
-
-		-
 			message: '#^Property Semitexa\\Core\\Session\\Session\:\:\$data type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
@@ -980,12 +968,6 @@ parameters:
 
 		-
 			message: '#^Property Semitexa\\Core\\Session\\Session\:\:\$flash type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: packages/semitexa-core/src/Session/Session.php
-
-		-
-			message: '#^Property Semitexa\\Core\\Session\\Session\:\:\$flashNext type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
 			path: packages/semitexa-core/src/Session/Session.php
@@ -1005,18 +987,6 @@ parameters:
 		-
 			message: '#^Cannot cast mixed to int\.$#'
 			identifier: cast.int
-			count: 1
-			path: packages/semitexa-core/src/Session/SwooleTableSessionHandler.php
-
-		-
-			message: '#^Method Semitexa\\Core\\Session\\SwooleTableSessionHandler\:\:read\(\) should return array\<string, mixed\> but returns array\<mixed\>\.$#'
-			identifier: return.type
-			count: 1
-			path: packages/semitexa-core/src/Session/SwooleTableSessionHandler.php
-
-		-
-			message: '#^Parameter \#1 \$json of function json_decode expects string, mixed given\.$#'
-			identifier: argument.type
 			count: 1
 			path: packages/semitexa-core/src/Session/SwooleTableSessionHandler.php
 
