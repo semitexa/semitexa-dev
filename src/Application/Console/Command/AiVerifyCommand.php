@@ -378,7 +378,7 @@ final class AiVerifyCommand extends BaseCommand
     private function readStdinPaths(): array
     {
         $raw = (string) stream_get_contents(STDIN);
-        $lines = preg_split('/\R/', trim($raw)) ?: [];
+        $lines = preg_split('/\r\n|\n|\r/', trim($raw)) ?: [];
         return $this->parseNameStatus($lines);
     }
 

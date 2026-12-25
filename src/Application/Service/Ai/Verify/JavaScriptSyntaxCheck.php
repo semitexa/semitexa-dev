@@ -145,7 +145,7 @@ final readonly class JavaScriptSyntaxCheck
     {
         $location = null;
         $error = null;
-        foreach (preg_split('/\R/', $output) ?: [] as $line) {
+        foreach (preg_split('/\r\n|\n|\r/', $output) ?: [] as $line) {
             $line = trim($line);
             if ($location === null && str_starts_with($line, $abs . ':')) {
                 $location = $rel . substr($line, strlen($abs));

@@ -317,7 +317,7 @@ class ContractMoveResolver
             // fall through to per-line scan
         }
 
-        $lines = preg_split('/\R/', $output) ?: [];
+        $lines = preg_split('/\r\n|\n|\r/', $output) ?: [];
         for ($i = count($lines) - 1; $i >= 0; $i--) {
             $line = trim($lines[$i]);
             if ($line === '' || $line[0] !== '[') {

@@ -153,6 +153,15 @@ final class E2eSpecVerificationTest extends TestCase
     }
 
     #[Test]
+    public function the_first_error_is_told_whole_in_another_alphabet_too(): void
+    {
+        self::assertSame(
+            '1 failed, 2 passed (3s) — Error: немає: хата, książka, Ånd',
+            E2eSpecResultCheck::summary("  1) shop.spec.ts\n\n    Error: немає: хата, książka, Ånd\r\n\n  1 failed\n  2 passed (3s)\n"),
+        );
+    }
+
+    #[Test]
     public function two_specs_with_the_same_body_do_not_share_a_result(): void
     {
         $other = 'packages/semitexa-tasks/tests/E2E/copy.spec.ts';

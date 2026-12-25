@@ -22,7 +22,7 @@ final class PhpunitFailureHeadline
      */
     public static function of(string $output): string
     {
-        $lines = preg_split('/\R/', $output) ?: [];
+        $lines = preg_split('/\r\n|\n|\r/', $output) ?: [];
         foreach ($lines as $i => $line) {
             // `1) Class::method` or `1) Class::method with data set #3 (1, 1, 3)`.
             if (preg_match('/^1\) (\S+)(.*)$/', $line, $m) !== 1) {

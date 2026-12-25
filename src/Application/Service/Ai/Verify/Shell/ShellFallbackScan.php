@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Ai\Verify\Shell;
 
+use Semitexa\Dev\Application\Service\Ai\Verify\MarkerReason;
+
 /**
  * Finds the fallback a POSIX shell never reaches (tk-verify-catches-review-no-classes, class 1a).
  *
@@ -210,7 +212,7 @@ final class ShellFallbackScan
             if (preg_match('~^#+\s*' . preg_quote(self::MARKER, '~') . '(?![\w-])(.*)$~u', $comments[$at] ?? '', $match) !== 1) {
                 continue;
             }
-            $reason = trim($match[1], " \t\r:—-");
+            $reason = MarkerReason::of($match[1]);
             if (mb_strlen($reason) >= self::MIN_REASON) {
                 return $reason;
             }

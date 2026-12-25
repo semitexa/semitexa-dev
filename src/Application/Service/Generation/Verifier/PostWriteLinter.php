@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Generation\Verifier;
 
+use Semitexa\Dev\Application\Service\Ai\Verify\SignalText;
 use Semitexa\Dev\Application\Service\Generation\Data\GenerationResult;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Exception\CommandNotFoundException;
@@ -82,7 +83,7 @@ final class PostWriteLinter
         } catch (\Throwable $e) {
             return [
                 'status'  => 'skipped',
-                'summary' => "{$commandName} threw " . $e::class . ': ' . $this->compress($e->getMessage()),
+                'summary' => "{$commandName} threw " . $e::class . ': ' . SignalText::compress($e->getMessage()),
             ];
         }
 
@@ -94,20 +95,14 @@ final class PostWriteLinter
 
     private function lastSignalLine(string $output): string
     {
-        $lines = preg_split('/\R/', trim($output)) ?: [];
+        $lines = preg_split('/\r\n|\n|\r/', trim($output)) ?: [];
         for ($i = count($lines) - 1; $i >= 0; $i--) {
             $line = trim(preg_replace('/\[[a-zA-Z]+\]/', '', $lines[$i]) ?? '');
             if ($line === '') {
                 continue;
             }
-            return $this->compress($line);
+            return SignalText::compress($line);
         }
         return '';
-    }
-
-    private function compress(string $value): string
-    {
-        $value = preg_replace('/\s+/', ' ', $value) ?? $value;
-        return strlen($value) > 240 ? substr($value, 0, 237) . '...' : $value;
     }
 }

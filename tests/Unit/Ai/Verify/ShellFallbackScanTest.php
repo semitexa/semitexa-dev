@@ -232,6 +232,23 @@ while [ -f x ] || : > x; do sleep 1; done
         );
     }
 
+    /** A trim by bytes took what р shares with a dash (tk-lines-split-inside-a-letter). */
+    #[Test]
+    public function a_reason_keeps_its_last_letter(): void
+    {
+        $result = ShellFallbackScan::scan("#!/bin/sh\n# verify:accept-shell-fallback — вийти тут і є те, на що чекає оператор\n: > a || echo fallback\n");
+
+        self::assertSame(['вийти тут і є те, на що чекає оператор'], array_column($result['accepted'], 'reason'));
+    }
+
+    #[Test]
+    public function blanks_do_not_make_a_reason_longer(): void
+    {
+        $result = ShellFallbackScan::scan("#!/bin/sh\n# verify:accept-shell-fallback wanted" . str_repeat("\x0B", 20) . "here\n: > a || echo fallback\n");
+
+        self::assertSame([true], array_column($result['findings'], 'shortReason'));
+    }
+
     #[Test]
     public function a_project_scan_names_the_file_the_line_and_the_fix(): void
     {

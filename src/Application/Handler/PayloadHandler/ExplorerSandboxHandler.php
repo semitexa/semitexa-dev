@@ -77,7 +77,7 @@ final class ExplorerSandboxHandler implements TypedHandlerInterface
      */
     public static function lastJsonObject(string $output): ?array
     {
-        $lines = preg_split('/\R/', trim($output)) ?: [];
+        $lines = preg_split('/\r\n|\n|\r/', trim($output)) ?: [];
         for ($i = count($lines) - 1; $i >= 0; $i--) {
             $decoded = json_decode($lines[$i], true);
             if (is_array($decoded) && !array_is_list($decoded)) {

@@ -7,6 +7,7 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify\Phpstan;
 use Semitexa\Dev\Application\Service\Ai\Verify\DocsPath;
 use Semitexa\Dev\Application\Service\Ai\Verify\ProcessRunner;
 use Semitexa\Dev\Application\Service\Ai\Verify\ShellProcessRunner;
+use Semitexa\Dev\Application\Service\Ai\Verify\SignalText;
 
 /**
  * Runs PHPStan against a list of changed files using the focused
@@ -99,12 +100,12 @@ final class PhpstanRunner
         try {
             $result = $this->processRunner->run($command, $this->projectRoot);
         } catch (\Throwable $e) {
-            return $this->error('phpstan process failed: ' . $this->compress($e->getMessage()));
+            return $this->error('phpstan process failed: ' . SignalText::compress($e->getMessage()));
         }
 
         $payload = $this->decode($result['output']);
         if ($payload === null) {
-            return $this->error('phpstan output was not valid JSON: ' . $this->compress($result['output']), $result['exit']);
+            return $this->error('phpstan output was not valid JSON: ' . SignalText::compress($result['output']), $result['exit']);
         }
         if (!$this->validPayload($payload)) {
             return $this->error('phpstan output has an invalid or inconsistent result schema', $result['exit']);
@@ -659,11 +660,5 @@ final class PhpstanRunner
             return substr($absOrRel, strlen($root));
         }
         return $absOrRel;
-    }
-
-    private function compress(string $value): string
-    {
-        $value = preg_replace('/\s+/', ' ', $value) ?? $value;
-        return strlen($value) > 240 ? substr($value, 0, 237) . '...' : $value;
     }
 }

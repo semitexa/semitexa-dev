@@ -213,6 +213,15 @@ final class ApiCatalogTest extends TestCase
         $this->assertSame('&byReference(): array', $this->member($class, 'byReference')->signature);
     }
 
+    /** 60 bytes, the opening quote among them, and no half of a letter. */
+    public function test_a_long_value_is_cut_between_two_letters(): void
+    {
+        $class = $this->catalog(LongLead::class)->lookup('LongLead');
+
+        $this->assertInstanceOf(ApiClass::class, $class);
+        $this->assertSame("const LEAD = '" . str_repeat('х', 29) . '…', $this->member($class, 'LEAD')->signature);
+    }
+
     public function test_a_default_expression_is_printed_and_never_evaluated(): void
     {
         $class = $this->catalog(SampleService::class)->lookup('SampleService');
@@ -503,4 +512,9 @@ final class ApiCatalogTest extends TestCase
 
         return $hits[0];
     }
+}
+
+final class LongLead
+{
+    public const string LEAD = 'хххххххххххххххххххххххххххххххххххххххх';
 }

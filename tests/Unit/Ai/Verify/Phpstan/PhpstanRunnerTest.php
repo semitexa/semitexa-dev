@@ -250,6 +250,14 @@ class PhpstanRunnerTest extends TestCase
         $this->assertStringContainsString('not valid JSON', $result->rawSignal);
     }
 
+    /** What the process said is shown in one line, cut between two letters. */
+    public function test_a_long_unparseable_output_is_cut_between_two_letters(): void
+    {
+        $result = $this->runnerWithFakeProcess(0, str_repeat('х', 200))->run(['Foo.php']);
+
+        $this->assertSame('phpstan output was not valid JSON: ' . str_repeat('х', 118) . '...', $result->rawSignal);
+    }
+
     public function test_empty_path_list_returns_immediate_pass(): void
     {
         $process = new class implements ProcessRunner {

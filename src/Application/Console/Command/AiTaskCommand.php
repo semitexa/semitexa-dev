@@ -131,7 +131,7 @@ final class AiTaskCommand extends BaseCommand
 
     private function truncate(string $value, int $max): string
     {
-        return strlen($value) > $max ? substr($value, 0, $max - 1) . '…' : $value;
+        return strlen($value) > $max ? mb_strcut($value, 0, $max - 1, 'UTF-8') . '…' : $value;
     }
 
     private function emitNdjson(OutputInterface $output, $result, string $description): void

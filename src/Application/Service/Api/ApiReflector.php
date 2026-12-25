@@ -224,7 +224,7 @@ final class ApiReflector
 
         $printed = var_export($value, true);
 
-        return $signature . ' = ' . (strlen($printed) > self::MAX_VALUE_LENGTH ? substr($printed, 0, self::MAX_VALUE_LENGTH) . '…' : $printed);
+        return $signature . ' = ' . (strlen($printed) > self::MAX_VALUE_LENGTH ? mb_strcut($printed, 0, self::MAX_VALUE_LENGTH, 'UTF-8') . '…' : $printed);
     }
 
     /**
@@ -386,7 +386,7 @@ final class ApiReflector
 
         $deprecated = preg_match('/@deprecated\b/', $doc) === 1 ? 'Deprecated. ' : '';
 
-        foreach (preg_split('/\R/', $doc) ?: [] as $line) {
+        foreach (preg_split('/\r\n|\n|\r/', $doc) ?: [] as $line) {
             $text = trim((string) preg_replace('~^\s*/?\*+/?|\*+/\s*$~', '', $line));
             if ($text === '') {
                 continue;
