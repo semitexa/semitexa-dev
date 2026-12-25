@@ -42,7 +42,11 @@ final class TestsSetTheCallersSessionAsideTest extends TestCase
     {
         $found = [];
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS)) as $file) {
-            $code = $file instanceof \SplFileInfo && $file->getExtension() === 'php' ? (string) file_get_contents($file->getPathname()) : '';
+            if (!$file instanceof \SplFileInfo || $file->getExtension() !== 'php') {
+                continue;
+            }
+            $code = file_get_contents($file->getPathname());
+            self::assertIsString($code, 'this guard cannot clear a file it cannot read: ' . $file->getPathname());
             if (preg_match($pattern, $code) === 1) {
                 $found[$file->getBasename('.php')] = $code;
             }
