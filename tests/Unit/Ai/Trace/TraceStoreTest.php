@@ -126,6 +126,14 @@ class TraceStoreTest extends TestCase
         $store->openOrCreate('../../etc/passwd');
     }
 
+    /** The id is a file's name: a line end would become part of it. */
+    public function test_trace_id_rejects_a_line_end(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage("invalid trace id 'tr-a\n'");
+        TraceStore::assertValidId("tr-a\n");
+    }
+
     public function test_list_enumerates_every_trace_sorted_by_created_at(): void
     {
         $store = new TraceStore();
