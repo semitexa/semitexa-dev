@@ -66,7 +66,7 @@ final class GitRefChanges
         fclose($pipes[1]);
         fclose($pipes[2]);
         if (proc_close($process) !== 0) {
-            throw new \RuntimeException(sprintf("git diff against '%s' failed in %s: %s", $ref, $prefix === '' ? 'the project root' : $prefix, trim(implode(' / ', array_slice(preg_split('/\R/', $stderr) ?: [], 0, 3)))));
+            throw new \RuntimeException(sprintf("git diff against '%s' failed in %s: %s", $ref, $prefix === '' ? 'the project root' : $prefix, trim(implode(' / ', array_slice(preg_split('/\r\n|\n|\r/', $stderr) ?: [], 0, 3)))));
         }
         $at = static fn (string $path): string => $prefix === '' ? $path : $prefix . '/' . $path;
         $changes = [];

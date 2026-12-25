@@ -85,6 +85,7 @@ final class SandboxTest extends TestCase
         $output = "PHP Warning: something noisy\n{\"artifact\":\"x\",\"verdict\":\"ok\"}\n";
 
         self::assertSame(['artifact' => 'x', 'verdict' => 'ok'], ExplorerSandboxHandler::lastJsonObject($output));
+        self::assertSame(['title' => 'хата'], ExplorerSandboxHandler::lastJsonObject("noise\n{\"title\":\"хата\"}\n"));
         self::assertNull(ExplorerSandboxHandler::lastJsonObject("Fatal error: boom\n[1,2]"), 'a JSON list is not an envelope');
         self::assertNull(ExplorerSandboxHandler::lastJsonObject(''));
     }

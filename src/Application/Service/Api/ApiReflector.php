@@ -386,7 +386,7 @@ final class ApiReflector
 
         $deprecated = preg_match('/@deprecated\b/', $doc) === 1 ? 'Deprecated. ' : '';
 
-        foreach (preg_split('/\R/', $doc) ?: [] as $line) {
+        foreach (preg_split('/\r\n|\n|\r/', $doc) ?: [] as $line) {
             $text = trim((string) preg_replace('~^\s*/?\*+/?|\*+/\s*$~', '', $line));
             if ($text === '') {
                 continue;

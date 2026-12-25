@@ -83,7 +83,7 @@ final readonly class E2eSpecResultCheck
         $text = (string) preg_replace('/\e\[[0-9;]*[A-Za-z]/', '', $log);
         $counts = [];
         $error = null;
-        foreach (preg_split('/\R/', $text) ?: [] as $line) {
+        foreach (preg_split('/\r\n|\n|\r/', $text) ?: [] as $line) {
             $line = trim($line);
             if (preg_match('/\A\d+ (?:passed|failed|flaky|skipped|did not run|interrupted)\b/', $line) === 1) {
                 $counts[] = $line;

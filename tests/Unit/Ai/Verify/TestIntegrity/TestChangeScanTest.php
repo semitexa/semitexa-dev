@@ -116,6 +116,33 @@ final class TestChangeScanTest extends TestCase
         self::assertCount(1, $this->scan(['tests/PriceTest.php' => [self::BEFORE, $terse]])['findings']);
     }
 
+    /** A trim by bytes took what a letter shares with a dash: the end of р, the beginning of “. */
+    #[Test]
+    public function a_reason_keeps_its_first_and_its_last_letter(): void
+    {
+        $reasons = [
+            '— currency moved to the test of Money —' => 'currency moved to the test of Money',
+            'валюту перевіряє тест грошей, як і її вибір' => 'валюту перевіряє тест грошей, як і її вибір',
+            '“EUR” is what the test of Money asks for' => '“EUR” is what the test of Money asks for',
+        ];
+        foreach ($reasons as $written => $kept) {
+            $after = str_replace("self::assertSame('EUR', \$cart->currency());", '// verify:accept-test-change ' . $written, self::BEFORE);
+
+            $result = $this->scan(['tests/PriceTest.php' => [self::BEFORE, $after]]);
+            self::assertSame([$kept], array_map(static fn (TestChangeFinding $finding): ?string => $finding->acceptedReason, $result['accepted']));
+        }
+    }
+
+    /** What the numbers are for is a line of the file, as an editor and PHP count them. */
+    #[Test]
+    public function a_letter_is_no_line_break(): void
+    {
+        $before = "<?php\r\n// хата, książka, Ånd\r\n\$a = 'х';\n";
+
+        self::assertSame([4], TestChangeScan::addedLineNumbers($before, $before . "\$b = 'х';"));
+        self::assertSame(["\$b = 'х';"], TestChangeScan::addedLines($before, $before . "\$b = 'х';"));
+    }
+
     #[Test]
     public function a_marker_already_committed_does_not_accept_a_new_weakening(): void
     {

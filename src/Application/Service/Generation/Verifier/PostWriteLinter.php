@@ -94,7 +94,7 @@ final class PostWriteLinter
 
     private function lastSignalLine(string $output): string
     {
-        $lines = preg_split('/\R/', trim($output)) ?: [];
+        $lines = preg_split('/\r\n|\n|\r/', trim($output)) ?: [];
         for ($i = count($lines) - 1; $i >= 0; $i--) {
             $line = trim(preg_replace('/\[[a-zA-Z]+\]/', '', $lines[$i]) ?? '');
             if ($line === '') {

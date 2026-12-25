@@ -42,7 +42,7 @@ final class PhpstanExcludedPaths
 
         $paths = [];
         $listIndent = null;
-        foreach (preg_split('/\R/', $source) ?: [] as $line) {
+        foreach (preg_split('/\r\n|\n|\r/', $source) ?: [] as $line) {
             if ($listIndent === null) {
                 if (preg_match('/^(\s*)excludePaths:\s*$/', $line, $match) === 1) {
                     $listIndent = strlen($match[1]);

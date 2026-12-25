@@ -28,7 +28,7 @@ final class SignalText
      */
     public static function lastLine(string $output): string
     {
-        $lines = preg_split('/\R/', rtrim($output)) ?: [];
+        $lines = preg_split('/\r\n|\n|\r/', rtrim($output)) ?: [];
         for ($i = count($lines) - 1; $i >= 0; $i--) {
             if (trim($lines[$i]) === '') {
                 continue;

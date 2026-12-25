@@ -43,7 +43,7 @@ final class RuleFireLedger
                 fwrite($handle, json_encode($run, JSON_UNESCAPED_SLASHES) . "\n");
                 if (ftell($handle) > self::MAX_RUNS * 400) {
                     rewind($handle);
-                    $lines = preg_split('/\R/', trim((string) stream_get_contents($handle))) ?: [];
+                    $lines = preg_split('/\r\n|\n|\r/', trim((string) stream_get_contents($handle))) ?: [];
                     ftruncate($handle, 0);
                     rewind($handle);
                     fwrite($handle, implode("\n", array_slice($lines, -self::MAX_RUNS)) . "\n");

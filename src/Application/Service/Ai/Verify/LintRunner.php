@@ -171,7 +171,7 @@ final class LintRunner
     private static function findingsIn(string $text): array
     {
         $found = [];
-        foreach (preg_split('/\R/u', $text) ?: [] as $row) {
+        foreach (preg_split('/\r\n|\n|\r/', $text) ?: [] as $row) {
             if (preg_match('#^\s*(\S+?\.md):(\d+)(?:\s+(.*))?$#u', $row, $m) !== 1) {
                 continue;
             }

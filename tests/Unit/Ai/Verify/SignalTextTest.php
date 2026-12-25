@@ -49,6 +49,13 @@ final class SignalTextTest extends TestCase
         self::assertSame('', SignalText::lastLine("\n\n"));
     }
 
+    /** \R alone takes the byte 85 for a line break, and that is half of х, of ą and of Å (tk-lines-split-inside-a-letter). */
+    #[Test]
+    public function a_letter_is_no_line_break(): void
+    {
+        self::assertSame('Немає: хата, książka, Ånd', SignalText::lastLine("one\r\ntwo\rНемає: хата, książka, Ånd\n"));
+    }
+
     /** CodeRabbit on #384: a last tag line is its own signal, and an indent that is not the block's is no continuation. */
     #[Test]
     public function only_a_line_wrapped_under_a_tag_joins_it(): void

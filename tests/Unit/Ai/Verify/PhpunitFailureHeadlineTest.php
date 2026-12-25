@@ -45,6 +45,14 @@ final class PhpunitFailureHeadlineTest extends TestCase
     }
 
     #[Test]
+    public function a_message_in_another_alphabet_stays_whole(): void
+    {
+        $output = "1) Tests\\Unit\\PageTest::title\nНемає: хата, książka, Ånd\nFailed asserting that false is true.\n";
+
+        self::assertSame('PageTest::title — Немає: хата, książka, Ånd · ', PhpunitFailureHeadline::of($output));
+    }
+
+    #[Test]
     public function a_passing_run_adds_nothing(): void
     {
         self::assertSame('', PhpunitFailureHeadline::of("OK (20 tests, 67 assertions)\n"));

@@ -210,7 +210,7 @@ final class ShellFallbackScan
             if (preg_match('~^#+\s*' . preg_quote(self::MARKER, '~') . '(?![\w-])(.*)$~u', $comments[$at] ?? '', $match) !== 1) {
                 continue;
             }
-            $reason = trim($match[1], " \t\r:—-");
+            $reason = (string) preg_replace('/^[ \t\r:—-]+|[ \t\r:—-]+$/u', '', $match[1]);
             if (mb_strlen($reason) >= self::MIN_REASON) {
                 return $reason;
             }

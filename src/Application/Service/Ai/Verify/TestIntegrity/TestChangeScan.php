@@ -199,7 +199,7 @@ final class TestChangeScan
      */
     public static function addedLines(?string $before, ?string $after): array
     {
-        $lines = preg_split('/\R/', (string) $after) ?: [];
+        $lines = preg_split('/\r\n|\n|\r/', (string) $after) ?: [];
 
         return array_map(static fn (int $n): string => $lines[$n - 1], self::addedLineNumbers($before, $after));
     }
@@ -216,8 +216,8 @@ final class TestChangeScan
         if ($after === null) {
             return [];
         }
-        $old = $before === null ? [] : (preg_split('/\R/', $before) ?: []);
-        $new = preg_split('/\R/', $after) ?: [];
+        $old = $before === null ? [] : (preg_split('/\r\n|\n|\r/', $before) ?: []);
+        $new = preg_split('/\r\n|\n|\r/', $after) ?: [];
         $start = 0;
         while ($start < count($old) && $start < count($new) && $old[$start] === $new[$start]) {
             $start++;
@@ -253,7 +253,7 @@ final class TestChangeScan
             if (preg_match('~^\s*(?://|#|/\*+|\*)\s*' . preg_quote(self::MARKER, '~') . '(.*)$~u', $line, $match) !== 1) {
                 continue;
             }
-            $reason = trim(str_replace('*/', '', $match[1]), " \t:—-");
+            $reason = (string) preg_replace('/^[ \t:—-]+|[ \t:—-]+$/u', '', str_replace('*/', '', $match[1]));
             if (mb_strlen($reason) >= self::MIN_REASON) {
                 return $reason;
             }
