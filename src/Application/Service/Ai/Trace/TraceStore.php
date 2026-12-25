@@ -33,7 +33,7 @@ use Semitexa\Dev\Application\Service\Ai\Presence\BacklogActivity;
 #[AsService]
 final class TraceStore
 {
-    private const ID_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,63}$/';
+    private const ID_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,63}\z/';
     private const SUBDIR     = 'var/ai-traces';
 
     public static function assertValidId(string $traceId): void

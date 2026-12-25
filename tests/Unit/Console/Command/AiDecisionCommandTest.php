@@ -100,7 +100,7 @@ final class AiDecisionCommandTest extends TestCase
             [['--words' => 'w', '--means' => 'm', '--applies-to' => 'a', '--scope' => 'once', '--expires' => '9999-12-31'], '--expires "9999-12-31" is not a date'],
             [['--words' => 'w', '--means' => 'm', '--applies-to' => 'a', '--scope' => 'once', '--expires' => '2099-01-01T00:00:00'], '--expires "2099-01-01T00:00:00" is not a date'],
             [['--id' => $base, '--words' => 'w', '--means' => 'm', '--applies-to' => 'a', '--scope' => 'once'], "decision '{$base}' already exists"],
-            [['--id' => '../x', '--words' => 'w', '--means' => 'm', '--applies-to' => 'a', '--scope' => 'once'], "invalid decision id '../x': must match /^[a-z0-9][a-z0-9_-]{0,63}$/"],
+            [['--id' => '../x', '--words' => 'w', '--means' => 'm', '--applies-to' => 'a', '--scope' => 'once'], "invalid decision id '../x': must match /^[a-z0-9][a-z0-9_-]{0,63}\\z/"],
         ];
         foreach ($refused as [$options, $message]) {
             self::assertSame([1, $message], $this->error('record', $options), json_encode($options) ?: '');

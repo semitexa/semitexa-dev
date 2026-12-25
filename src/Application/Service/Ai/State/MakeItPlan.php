@@ -81,15 +81,16 @@ final readonly class MakeItPlan
      */
     private static function decide(array $tasks, bool $withFramework, callable $heldByAnother, ?string $mine, int $openQuestions, ?string $charterError, ?Phase $only, bool $blockersFirst, array $areas): self
     {
+        // Whether the project has begun is asked of all of it, what to take only of the areas named.
+        $isOurs = static fn (Task $t): bool => $areas === [] || $t->area === null || $t->id === $mine || in_array($t->area, $areas, true);
         $inScope = array_values(array_filter($tasks, static fn (Task $t): bool => $t->status !== TaskStatus::DISCARDED && BacklogProgress::inScope($t, $withFramework)));
         if ($inScope === []) {
             // Not the same as nothing at all: say what the option would show.
-            return new self(self::EMPTY, [], count(array_filter($tasks, static fn (Task $t): bool => $t->status !== TaskStatus::DISCARDED)), $openQuestions, $charterError);
+            return new self(self::EMPTY, [], count(array_filter($tasks, static fn (Task $t): bool => $t->status !== TaskStatus::DISCARDED && $isOurs($t))), $openQuestions, $charterError);
         }
 
         $isOpen = static fn (Task $t): bool => $t->status !== TaskStatus::DONE;
-        // Whether the project has begun is asked of all of it, what to take only of the areas named.
-        $ours = array_values(array_filter($inScope, static fn (Task $t): bool => $areas === [] || $t->area === null || $t->id === $mine || in_array($t->area, $areas, true)));
+        $ours = array_values(array_filter($inScope, $isOurs));
         $open = array_values(array_filter($ours, $isOpen));
         $approved = array_values(array_filter($open, static fn (Task $t): bool => BacklogProgress::counts($t) && ($only === null || $t->id === $mine || TaskFiling::phaseOf($t->phase, $t->recipe) === $only)));
         usort($approved, static fn (Task $a, Task $b): int => [self::rank($a, $mine, $blockersFirst), $a->createdAt, $a->id] <=> [self::rank($b, $mine, $blockersFirst), $b->createdAt, $b->id]);
@@ -184,7 +185,7 @@ final readonly class MakeItPlan
                 $this->hasTasks => sprintf('The charter is not finished: %d questions are open. Finish the interview before any work.', $this->openQuestions),
                 $this->openQuestions > 0 => 'The backlog is empty. Before any code, find out what this project is: interview the architect.',
                 default => 'The backlog is empty and the charter is complete: find out what must work first.',
-            } . ($this->total > 0 ? sprintf(' %d framework tasks are left out: --with-framework counts them.', $this->total) : ''),
+            } . ($this->total > 0 ? sprintf(' %d framework tasks%s are left out: --with-framework counts them.', $this->total, $for) : ''),
             self::WORK => sprintf('Taking %s: %s (%d open%s).', $this->tasks[0]['id'], $this->tasks[0]['title'], $this->total, $for)
                 . ($this->tasks[0]['spec_changed'] ? ' Its spec changed after the owner approved it.' : ''),
             self::WAITING => sprintf('Nothing to take now%s: %d open, all blocked, set aside or held by another agent. Show the architect what they wait for.', $for, $this->total),
@@ -205,19 +206,22 @@ final readonly class MakeItPlan
      */
     public function steps(string $command, ?array $ownerDecides = null, ?array $decidedOn = null): array
     {
+        // Filed with no area, a task is anybody's: another area's run may take it.
+        $area = $this->areas === [] ? '' : ' --area=<its area>';
+
         return match ($this->state) {
             self::EMPTY => $this->charterError !== null ? ["The project charter cannot be read ({$this->charterError}). Show the architect and fix or remove it, then run {$command} again."] : [
                 $this->openQuestions > 0
                     ? "Ask the architect the question under interview, in their language and your own words, and record the answer as it says. {$this->openQuestions} left; run {$command} after each answer for the next one. They can stop at any point: it resumes where it stopped."
                     : 'The charter is complete. Ask the architect what must work first, and what a user should be able to do on day one; offer what the goal and the signs of success suggest (bin/semitexa ai:charter show has them).',
-                'As the answers come, file them: bin/semitexa ai:epic start --id=<id> --title="<what>" --goal="<why>", then bin/semitexa ai:work start --id=<id> --epic=<epic> --title="<what>" --phase=work for each piece of work. If the architect has a spec, cut it into tasks the same way, each small enough to prove with a test.',
+                'As the answers come, file them: bin/semitexa ai:epic start --id=<id> --title="<what>" --goal="<why>", then bin/semitexa ai:work start --id=<id> --epic=<epic> --title="<what>" --phase=work' . $area . ' for each piece of work. If the architect has a spec, cut it into tasks the same way, each small enough to prove with a test.',
                 'Show the architect the list. On their yes: bin/semitexa ai:work:approve --epic=<id> --words="<what they said>".',
                 'Run ' . $command . ' again.',
             ],
-            self::WORK => self::stepsFor($this->tasks[0]['id'], $command, $ownerDecides, $decidedOn, $this->mode, $this->tasks[0]['spec_changed'], count($this->tasks[0]['accept']), $this->areas !== []),
+            self::WORK => self::stepsFor($this->tasks[0]['id'], $command, $ownerDecides, $decidedOn, $this->mode, $this->tasks[0]['spec_changed'], count($this->tasks[0]['accept']), $area),
             self::WAITING => ['Commit var/ai-work if it changed. Name each task and what it waits for, then stop: a question for the architect is in its next step. When they answer, record it before you act on it: ' . self::RECORD . '.'],
             self::IDEAS => ['Commit var/ai-work if it changed. Offer them and take none. On a yes: bin/semitexa ai:work:approve --id=<id> --words="<what they said>", then run ' . $command . ' again.'],
-            default => [$this->only !== null ? ($this->mode !== null ? 'Commit var/ai-work if it changed, then stop here and report: in the stabilization mode nothing more is looked for under a phase.' : 'Commit var/ai-work if it changed, then stop here, or find what this phase owes and file it.') : 'Commit var/ai-work if it changed, then stop here. A new idea goes in with ai:work start; on a yes, approve it and run ' . $command . ' again.'],
+            default => [$this->only !== null ? ($this->mode !== null ? 'Commit var/ai-work if it changed, then stop here and report: in the stabilization mode nothing more is looked for under a phase.' : 'Commit var/ai-work if it changed, then stop here, or find what this phase owes and file it' . ($area === '' ? '' : ' with' . $area) . '.') : 'Commit var/ai-work if it changed, then stop here. A new idea goes in with ai:work start' . $area . '; on a yes, approve it and run ' . $command . ' again.'],
         };
     }
 
@@ -260,9 +264,9 @@ final readonly class MakeItPlan
      * @param list<string>|null $decidedOn
      * @return list<string>
      */
-    private static function stepsFor(string $id, string $command, ?array $ownerDecides, ?array $decidedOn, ?Stabilization $mode = null, bool $specChanged = false, int $scenarios = 0, bool $byArea = false): array
+    private static function stepsFor(string $id, string $command, ?array $ownerDecides, ?array $decidedOn, ?Stabilization $mode = null, bool $specChanged = false, int $scenarios = 0, string $area = ''): array
     {
-        $file = 'bin/semitexa ai:work start --id=<id> --epic=<epic> --title="<what>" --context-ref=<path>' . ($byArea ? ' --area=<its area>' : '');
+        $file = 'bin/semitexa ai:work start --id=<id> --epic=<epic> --title="<what>" --context-ref=<path>' . $area;
         $found = $mode === null
             ? 'Found a bug or debt off your path? File it and carry on: ' . $file . ' with --recipe=fix_bug, or --phase=right, or --phase=fast. File what this task showed you; do not go looking for more.'
             : 'Found a bug or debt off your path? ' . $mode->label() . ': file it as an idea and carry on: ' . $file . ' --evidence="<command> => <its output>", with no recipe and no phase. Only a blocker counts at once: add --recipe=fix_bug --blocker=<' . implode('|', TaskFiling::BLOCKERS) . '>. One class of finding is one ticket; end your report with Done / Quarantined (the idea ids). Do not go looking for more.';

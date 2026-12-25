@@ -22,6 +22,14 @@ use Symfony\Component\Console\Tester\CommandTester;
 /** The part of a project a task belongs to: agents that share a backlog divide it by this word. */
 final class AiWorkAreaTest extends TestCase
 {
+    /**
+     * The caller's own session, which this temporary project's registry does
+     * not know: with it a task update is refused (review, dev#415).
+     */
+    private const ISOLATED_ENV = ['SEMITEXA_AI_TRACE_ID', 'SEMITEXA_AGENT_SESSION', 'SEMITEXA_AGENT_IMPLICIT'];
+
+    /** @var array<string, string|false> */
+    private array $savedEnv = [];
     private string $root;
     private string $cwd;
     private TaskStore $tasks;
@@ -36,6 +44,10 @@ final class AiWorkAreaTest extends TestCase
         $this->cwd = (string) getcwd();
         chdir($this->root);
         ProjectRoot::reset();
+        foreach (self::ISOLATED_ENV as $name) {
+            $this->savedEnv[$name] = getenv($name);
+            putenv($name);
+        }
 
         $this->tasks = new TaskStore();
         $this->traces = new TraceStore();
@@ -59,6 +71,9 @@ final class AiWorkAreaTest extends TestCase
 
     protected function tearDown(): void
     {
+        foreach ($this->savedEnv as $name => $value) {
+            putenv($value === false ? $name : $name . '=' . $value);
+        }
         chdir($this->cwd);
         ProjectRoot::reset();
         exec('rm -rf ' . escapeshellarg($this->root));
@@ -114,6 +129,7 @@ final class AiWorkAreaTest extends TestCase
 
         $this->start('tk-a', 'shop');
         self::assertStringContainsString("invalid area '../x'", (string) $this->work('update', ['--id' => 'tk-a', '--area' => '../x'], 1)['error']);
+        self::assertStringContainsString("invalid area 'billing\n'", (string) $this->work('update', ['--id' => 'tk-a', '--area' => "billing\n"], 1)['error']);
         self::assertStringContainsString("invalid area '../x'", (string) $this->work('list', ['--area' => 'shop,../x'], 1)['error']);
         self::assertSame('shop', $this->tasks->get('tk-a')->area);
     }

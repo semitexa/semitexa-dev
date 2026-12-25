@@ -177,6 +177,42 @@ final class MakeItPlanTest extends TestCase
         self::assertSame(MakeItPlan::EMPTY, $this->planOf(['shop'], [$this->task('tk-a', approved: false, area: 'billing')], openQuestions: 6)->state, 'an idea begins nothing');
     }
 
+    /** What the option would show is counted as the run would take it (review, dev#415). */
+    public function test_the_framework_tasks_left_out_are_those_of_the_areas_named(): void
+    {
+        $framework = array_map(
+            fn (string $id, ?string $area): Task => $this->task($id, refs: ['packages/semitexa-orm/src/X.php'], area: $area),
+            ['tk-a', 'tk-b', 'tk-c'],
+            ['shop', 'billing', null],
+        );
+
+        $plan = $this->planOf(['shop'], $framework);
+        self::assertSame([MakeItPlan::EMPTY, 2], [$plan->state, $plan->total]);
+        self::assertStringEndsWith(' 2 framework tasks for area shop are left out: --with-framework counts them.', $plan->say());
+        self::assertStringEndsWith(' 3 framework tasks are left out: --with-framework counts them.', $this->planOf([], $framework)->say());
+    }
+
+    /** Filed with no area, a task is anybody's, and another area's run could take it (review, dev#415). */
+    public function test_where_areas_are_named_every_new_task_is_filed_with_its_own(): void
+    {
+        $done = [$this->task('tk-a', status: TaskStatus::DONE)];
+        $filing = fn (array $areas): array => [
+            'empty' => $this->planOf($areas, [])->steps('x')[1],
+            'done' => $this->planOf($areas, $done)->steps('x')[0],
+            'a phase done' => $this->planOf($areas, $done, only: Phase::RIGHT)->steps('x')[0],
+        ];
+
+        $named = $filing(['shop']);
+        self::assertStringContainsString('--title="<what>" --phase=work --area=<its area> for each piece of work', $named['empty']);
+        self::assertStringContainsString('A new idea goes in with ai:work start --area=<its area>; on a yes', $named['done']);
+        self::assertStringContainsString('find what this phase owes and file it with --area=<its area>.', $named['a phase done']);
+
+        $all = $filing([]);
+        self::assertStringContainsString('--title="<what>" --phase=work for each piece of work', $all['empty']);
+        self::assertStringContainsString('A new idea goes in with ai:work start; on a yes', $all['done']);
+        self::assertStringContainsString('find what this phase owes and file it.', $all['a phase done']);
+    }
+
     public function test_where_areas_are_named_a_finding_is_filed_with_its_own(): void
     {
         $task = $this->task('tk-a', area: 'shop');
