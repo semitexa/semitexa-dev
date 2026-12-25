@@ -60,7 +60,7 @@ final class ReviewPrepSlotGateTest extends TestCase
      */
     private function open(array $open, array $extra = []): array
     {
-        $answer = 'printf %s ' . escapeshellarg(implode("\n", $open) . "\n");
+        $answer = 'printf %s ' . escapeshellarg(implode("\n", ['REPO semitexa/semitexa-orm', ...$open]) . "\n");
         // repo view fails (the slug comes from the remote), pr list finds no PR for the branch,
         // wip.sh's API listing returns the open PRs (tk-wip-count-misses-just-opened-prs); anything
         // else, a push included, is reported and stopped.

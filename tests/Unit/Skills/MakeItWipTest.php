@@ -91,6 +91,31 @@ final class MakeItWipTest extends TestCase
         }
     }
 
+    /** A package's directory is not always called as its repository is: its remote says which it is. */
+    #[Test]
+    public function a_package_is_asked_about_by_its_directory(): void
+    {
+        $open = ['semitexa/platform-user 35'];
+        $no = [1, ['no: semitexa/platform-user already has semitexa/platform-user#35 in review']];
+        foreach (['git@github.com:semitexa/platform-user.git', 'https://github.com/semitexa/platform-user'] as $remote) {
+            $this->package('semitexa-platform-user', $remote);
+            self::assertSame($no, $this->wip($open, ['--can-open', 'packages/semitexa-platform-user']), $remote);
+            self::assertSame($no, $this->wip($open, ['--can-open', 'semitexa-platform-user']), $remote);
+        }
+        self::assertSame([0, ['yes: semitexa/platform-user has no open PR, 3 of 3 slots free']], $this->wip([], ['--can-open', 'packages/semitexa-platform-user']));
+    }
+
+    #[Test]
+    public function a_name_no_repository_has_is_no_repository_without_an_open_pr(): void
+    {
+        $this->package('semitexa-orm', 'git@github.com:semitexa/semitexa-orm.git');
+        $this->package('semitexa-mine', 'git@github.com:somebody/mine.git');
+
+        foreach (['semitexa-omr' => 'semitexa/semitexa-omr', 'other/semitexa-orm' => 'other/semitexa-orm', 'packages/semitexa-omr' => 'packages/semitexa-omr', 'semitexa-mine' => 'somebody/mine'] as $asked => $named) {
+            self::assertSame([2, ["ERROR {$named} is none of the 4 repositories of semitexa; whether it may get a PR is not known"]], $this->wip([], ['--can-open', $asked]), $asked);
+        }
+    }
+
     /** A search that came back full (1000) may have left open PRs out of the list. */
     #[Test]
     public function a_repository_with_more_open_prs_than_a_page_says_nothing_is_known(): void
@@ -109,9 +134,26 @@ final class MakeItWipTest extends TestCase
         self::assertStringContainsString('repositories(first: 100, after: $endCursor, isArchived: false)', $script);
     }
 
+    private function package(string $directory, string $remote): void
+    {
+        $path = escapeshellarg($this->dir() . '/packages/' . $directory);
+        exec("rm -rf {$path} && git init -q {$path} && git -C {$path} remote add origin " . escapeshellarg($remote), $out, $status);
+        self::assertSame(0, $status, implode("\n", $out));
+    }
+
+    private function dir(): string
+    {
+        if ($this->dir === '') {
+            $this->dir = sys_get_temp_dir() . '/make-it-wip-' . bin2hex(random_bytes(4));
+            mkdir($this->dir . '/bin', 0o755, true);
+        }
+
+        return $this->dir;
+    }
+
     /**
-     * Runs scripts/wip.sh against a fake gh that answers the API listing as the real
-     * one does after --jq, or fails it when $open is null.
+     * Runs scripts/wip.sh in a project against a fake gh that answers the API listing as the
+     * real one does after --jq, or fails it when $open is null.
      *
      * @param list<string>|null $open "<owner/repo> <number>"
      * @param list<string> $args
@@ -119,19 +161,17 @@ final class MakeItWipTest extends TestCase
      */
     private function wip(?array $open, array $args, int|string $wip = 3): array
     {
-        if ($this->dir === '') {
-            $this->dir = sys_get_temp_dir() . '/make-it-wip-' . bin2hex(random_bytes(4));
-            mkdir($this->dir . '/bin', 0o755, true);
-        }
-        $answer = $open === null ? 'exit 1' : 'printf %s ' . escapeshellarg(implode("\n", $open) . "\n");
+        $repositories = ['REPO semitexa/semitexa-core', 'REPO semitexa/semitexa-docs', 'REPO semitexa/semitexa-orm', 'REPO semitexa/platform-user'];
+        $answer = $open === null ? 'exit 1' : 'printf %s ' . escapeshellarg(implode("\n", [...$repositories, ...$open]) . "\n");
         // Only the paginated API listing for the owner is answered, as gh prints it after
         // --jq: without --paginate a second page of repositories would be dropped.
-        file_put_contents($this->dir . '/bin/gh', "#!/bin/bash\ncase \" \$* \" in\n  ' api graphql --paginate -f owner=semitexa '*) {$answer} ;;\n  *) echo \"unexpected gh \$*\" >&2; exit 1 ;;\nesac\n");
+        file_put_contents($this->dir() . '/bin/gh', "#!/bin/bash\ncase \" \$* \" in\n  ' api graphql --paginate -f owner=semitexa '*) {$answer} ;;\n  *) echo \"unexpected gh \$*\" >&2; exit 1 ;;\nesac\n");
         chmod($this->dir . '/bin/gh', 0o755);
 
         $script = dirname(__DIR__, 3) . '/resources/skills/make-it/scripts/wip.sh';
         exec(sprintf(
-            'env -i PATH=%s:/usr/bin:/bin MAKE_IT_WIP=%s bash %s %s 2>&1',
+            'cd %s && env -i PATH=%s:/usr/bin:/bin MAKE_IT_WIP=%s bash %s %s 2>&1',
+            escapeshellarg($this->dir),
             escapeshellarg($this->dir . '/bin'),
             escapeshellarg((string) $wip),
             escapeshellarg($script),

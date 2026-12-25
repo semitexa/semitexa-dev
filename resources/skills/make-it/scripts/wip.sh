@@ -4,8 +4,9 @@
 # Usage:
 #   wip.sh                     list open PRs, then "open=N limit=W free=F"
 #   wip.sh --can-open <repo>   exit 0 when <repo> may get a new PR, 1 when not,
-#                              with one line saying why ("semitexa-orm" or
-#                              "semitexa/semitexa-orm")
+#                              with one line saying why ("semitexa-orm",
+#                              "semitexa/semitexa-orm" or the package's directory,
+#                              "packages/semitexa-orm")
 #
 # The limits:
 #   - one open PR per repository: work happens on develop, and a PR from develop
@@ -19,7 +20,9 @@
 # of PRs opened a fourth one past the limit (tk-wip-count-misses-just-opened-prs).
 #
 # A listing that fails exits 2 and says so: "nothing open" read from a failed
-# listing would open a PR on top of one already in review.
+# listing would open a PR on top of one already in review. So does a name no repository
+# has: packages/semitexa-platform-user is semitexa/platform-user, and asked about by its
+# directory's name it had "no open PR" while one was in review.
 #
 # Environment:
 #   MAKE_IT_OWNER   GitHub org/user to scan (default: semitexa)
@@ -49,19 +52,20 @@ QUERY='query($owner: String!, $endCursor: String) {
 }'
 # A repository with more open PRs than one page holds is named, not cut short.
 if ! open=$(gh api graphql --paginate -f owner="$OWNER" -f query="$QUERY" \
-    --jq '.data.repositoryOwner.repositories.nodes[] | .nameWithOwner as $r
-          | if .pullRequests.totalCount > 100 then "TRUNCATED \($r)" else (.pullRequests.nodes[] | "\($r) \(.number)") end'); then
+    --jq '.data.repositoryOwner.repositories.nodes[] | .nameWithOwner as $r | "REPO \($r)",
+          (if .pullRequests.totalCount > 100 then "TRUNCATED \($r)" else (.pullRequests.nodes[] | "\($r) \(.number)") end)'); then
     echo "ERROR listing open PRs failed for owner $OWNER; nothing is known about what is open"
     exit 2
 fi
 
 prs=()
+repos=()
 while read -r repo number; do
-    if [ "$repo" = TRUNCATED ]; then
-        echo "ERROR $number has more than 100 open PRs; nothing is known about what is open"
-        exit 2
-    fi
-    [ -n "$repo" ] && prs+=("$repo#$number")
+    case "$repo" in
+        TRUNCATED) echo "ERROR $number has more than 100 open PRs; nothing is known about what is open"; exit 2 ;;
+        REPO) repos+=("$number") ;;
+        ?*) prs+=("$repo#$number") ;;
+    esac
 done <<< "$open"
 count=${#prs[@]}
 free=$(( WIP > count ? WIP - count : 0 ))
@@ -72,9 +76,30 @@ if [ "${1:-}" != "--can-open" ]; then
     exit 0
 fi
 
+# GitHub names are case-insensitive: Semitexa/Semitexa-Core is the same repo.
+known() {
+    local repo
+    for repo in ${repos[@]+"${repos[@]}"}; do
+        [ "${repo,,}" = "${1,,}" ] && return 0
+    done
+    return 1
+}
 want=$2
 case "$want" in */*) ;; *) want="$OWNER/$want" ;; esac
-# GitHub names are case-insensitive: Semitexa/Semitexa-Core is the same repo.
+if ! known "$want"; then
+    # A package's directory: its remote says which repository it is.
+    for dir in "$2" "packages/$2"; do
+        [ -e "$dir/.git" ] && url=$(git -C "$dir" remote get-url origin 2>/dev/null) || continue
+        url=${url%.git}
+        owner=${url%/*}
+        want="${owner##*[:/]}/${url##*/}"
+        break
+    done
+fi
+if ! known "$want"; then
+    echo "ERROR $want is none of the ${#repos[@]} repositories of $OWNER; whether it may get a PR is not known"
+    exit 2
+fi
 for pr in ${prs[@]+"${prs[@]}"}; do
     repo=${pr%#*}
     if [ "${repo,,}" = "${want,,}" ]; then
