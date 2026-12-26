@@ -58,14 +58,15 @@ final class AiVerifyReceiptCommand extends BaseCommand
         if ($check['found'] && $check['id'] !== null) {
             $receipts->markRead($check['id']);
         }
-        $holds = $check['found'] && $check['intact'] && $check['changed_since'] === [] && $check['changed_during_run'] === [] && $check['verdict'] === 'pass';
+        $current = $check['found'] && $check['intact'] && $check['changed_since'] === [] && $check['changed_during_run'] === [];
+        $holds = $current && $check['verdict'] === 'pass';
         $commit = null;
         if ($check['found'] && is_string($revision)) {
             $tree = [];
             foreach ((array) ($check['receipt']['tree'] ?? []) as $path => $hash) {
                 $tree[(string) $path] = is_string($hash) ? $hash : null;
             }
-            $commit = (new CommitCoverage($this->getProjectRoot()))->of($tree, $revision);
+            $commit = (new CommitCoverage($this->getProjectRoot()))->of($tree, $revision, $check['read_by_no_check']);
             $holds = $holds && $commit['commits'] !== [] && $commit['unresolved'] === [] && $commit['unchecked'] === [] && $commit['differs'] === [];
         }
 
@@ -88,9 +89,12 @@ final class AiVerifyReceiptCommand extends BaseCommand
         if ($check['changed_during_run'] !== []) {
             $output->writeln(sprintf('  run:     %d file(s) changed WHILE the run checked them: %s', count($check['changed_during_run']), implode(', ', $check['changed_during_run'])));
         }
+        if ($check['read_by_no_check'] !== []) {
+            $output->writeln(sprintf('  unread:  no check read %d of them: %s', count($check['read_by_no_check']), implode(', ', $check['read_by_no_check'])));
+        }
         if ($commit !== null) {
             $output->writeln(sprintf('  commit:  %s → %s', $commit['revision'], $commit['commits'] === [] ? 'no commit in the receipt\'s repositories' : implode(', ', array_map(static fn (string $repo, string $sha): string => $repo . '@' . substr($sha, 0, 7), array_keys($commit['commits']), $commit['commits']))));
-            foreach (['unresolved' => 'names no commit in', 'unchecked' => 'committed, never checked:', 'differs' => 'committed with other bytes than the run checked:'] as $key => $what) {
+            foreach (['unresolved' => 'names no commit in', 'unchecked' => 'committed, never checked:', 'differs' => 'committed with other bytes than the run checked:', 'unread' => 'committed, read by no check:'] as $key => $what) {
                 if ($commit[$key] !== []) {
                     $output->writeln(sprintf('           %s %s', $what, implode(', ', $commit[$key])));
                 }
@@ -106,8 +110,13 @@ final class AiVerifyReceiptCommand extends BaseCommand
         }
         $output->writeln(match (true) {
             !$holds && $commit !== null && ($commit['unchecked'] !== [] || $commit['differs'] !== [] || $commit['unresolved'] !== [] || $commit['commits'] === []) => 'The claim does not cover commit ' . $commit['revision'] . ': verify what it carries.',
+            // Nothing failed and nothing was left unfinished: on such files a second run could say no more.
+            !$holds && $current && $check['read_by_no_check'] !== [] && VerifyReceipts::clears((array) $check['receipt']) => 'There is no claim to hold: no check reads any of these files, and ai:verify would say the same again.',
             !$holds => 'The claim does not hold for the tree in front of you: re-run ai:verify.',
-            $check['not_checked'] !== [] => sprintf('The claim holds for the %d file(s) the run checked, not for the change(s) beside them.', count((array) ($check['receipt']['tree'] ?? []))),
+            $check['not_checked'] !== [] || $check['read_by_no_check'] !== [] => sprintf('The claim holds for the %d file(s) the run checked, not for %s.', count((array) ($check['receipt']['tree'] ?? [])) - count($check['read_by_no_check']), implode(' or ', array_filter([
+                $check['read_by_no_check'] !== [] ? sprintf('the %d no check read', count($check['read_by_no_check'])) : '',
+                $check['not_checked'] !== [] ? 'the change(s) beside them' : '',
+            ]))),
             default => 'The claim holds for the tree in front of you.',
         });
 

@@ -98,7 +98,7 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
 
         $this->write('composer.json', self::WITH); // the checkout only, not the commit
 
-        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
+        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head())['id'] ?? null);
     }
 
     /** Review, dev#393: a committed composer.json that is a symlink is read as PHP reads it, through the link. */
@@ -111,7 +111,7 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         $id = $this->run_(waived: true);
         $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
 
-        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
+        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head())['id'] ?? null);
     }
 
     /** Review, dev#393: a link through a directory and back is followed; an absolute one is nothing the commit holds. */
@@ -167,7 +167,7 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         $id = $this->run_(waived: true);
         $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
 
-        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
+        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head())['id'] ?? null);
     }
 
     /** Review, dev#393: a manifest reached through a linked directory is found, not refused. */
@@ -182,7 +182,7 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         $id = $this->run_(waived: true);
         $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
 
-        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
+        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head())['id'] ?? null);
     }
 
     /**
@@ -200,7 +200,7 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         $id = $this->run_(waived: true);
         $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
 
-        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
+        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head())['id'] ?? null);
     }
 
     /** Review, dev#393: the conversion is the commit's own: attributes edited in the checkout since do not change it. */
@@ -213,7 +213,7 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
         $this->write('.gitattributes', "composer.json eol=crlf\n"); // edited after, not committed
 
-        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
+        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head())['id'] ?? null);
     }
 
     /** Review, dev#393: a conversion git cannot run is said as such, not as a missing receipt. */
@@ -250,7 +250,7 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         $this->run_(waived: true, skipRead: self::WITHOUT);
         $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
 
-        self::assertSame($unwaived, (new ReceiptForCommit($this->root))->find('', $this->head()));
+        self::assertSame($unwaived, (new ReceiptForCommit($this->root))->find('', $this->head())['id'] ?? null);
     }
 
     /** Review, dev#393: a filter that says a lot on stderr while it converts does not stall the gate. */
@@ -263,7 +263,7 @@ final class PhpstanWaiverBoundToManifestTest extends TestCase
         $id = $this->run_(waived: true);
         $this->git('add src tests && %s commit -q -m "the task" -m "Task: tk-a"');
 
-        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head()));
+        self::assertSame($id, (new ReceiptForCommit($this->root))->find('', $this->head())['id'] ?? null);
     }
 
     /** Review, dev#393: a kept proof that no longer holds does not answer the close's own check either. */

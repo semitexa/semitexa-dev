@@ -71,7 +71,7 @@ final class AiVerifyHookCommand extends BaseCommand
             if ($agent !== null || !(bool) $input->getOption('json')) {
                 $this->stderr($output)->writeln('ai:verify:hook could not decide, so the stop goes through (fail open): ' . $e->getMessage());
             } else {
-                $output->writeln((string) json_encode(['artifact' => 'semitexa-dev.verify-hook/v1', 'verdict' => 'error', 'reason' => 'Could not decide, so the stop goes through (fail open): ' . $e->getMessage(), 'uncovered' => [], 'strikes' => 0], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
+                $output->writeln((string) json_encode(['artifact' => 'semitexa-dev.verify-hook/v1', 'verdict' => 'error', 'reason' => 'Could not decide, so the stop goes through (fail open): ' . $e->getMessage(), 'uncovered' => [], 'unread' => [], 'strikes' => 0], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
             }
 
             return self::SUCCESS;
@@ -81,7 +81,8 @@ final class AiVerifyHookCommand extends BaseCommand
             // Exit 0 with JSON: a block on stdout, nothing else there (Gemini reads any other stdout as allow).
             if ($decision['verdict'] === 'not_verified') {
                 $output->writeln((string) json_encode(['decision' => 'block', 'reason' => $decision['reason']], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
-            } elseif ($decision['verdict'] === 'released') {
+            } elseif ($decision['verdict'] === 'released' || $decision['unread'] !== []) {
+                // Let through and still said: changes no run covers, or files that no check of a passing one read.
                 $output->writeln((string) json_encode(['systemMessage' => $decision['reason']], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
             }
 

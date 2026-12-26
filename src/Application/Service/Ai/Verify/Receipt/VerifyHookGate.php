@@ -31,19 +31,23 @@ final class VerifyHookGate
 
     /**
      * @param list<string> $changed workspace-relative paths of the uncommitted changes
-     * @return array{verdict: 'verified'|'not_verified'|'released', reason: string, uncovered: list<string>, strikes: int}
+     * @return array{verdict: 'verified'|'not_verified'|'released', reason: string, uncovered: list<string>, unread: list<string>, strikes: int}
      */
     public function decide(array $changed, ?string $session): array
     {
-        $uncovered = (new VerifyReceipts($this->projectRoot))->uncovered($changed);
+        ['uncovered' => $uncovered, 'unread' => $unread] = (new VerifyReceipts($this->projectRoot))->judged($changed);
         if ($uncovered === []) {
             $this->clearStrikes($session);
 
-            return ['verdict' => 'verified', 'reason' => $changed === [] ? 'No uncommitted change.' : 'A passing ai:verify run covers every uncommitted change.', 'uncovered' => [], 'strikes' => 0];
+            return ['verdict' => 'verified', 'reason' => match (true) {
+                $changed === [] => 'No uncommitted change.',
+                $unread === []  => 'A passing ai:verify run covers every uncommitted change.',
+                default         => sprintf('A passing ai:verify run covers every uncommitted change, but no check read %s%s: do not call that checked.', implode(',', array_slice($unread, 0, self::LISTED)), self::more($unread)),
+            }, 'uncovered' => [], 'unread' => $unread, 'strikes' => 0];
         }
 
         $listed = implode(',', array_slice($uncovered, 0, self::LISTED));
-        $more = count($uncovered) > self::LISTED ? sprintf(' (and %d more)', count($uncovered) - self::LISTED) : '';
+        $more = self::more($uncovered);
         // The refusals count against this set of uncovered paths: a different set starts over.
         $set = hash('sha256', implode("\0", $uncovered));
         [$strikes, $countedSet] = $this->readStrikes($session);
@@ -54,12 +58,12 @@ final class VerifyHookGate
         // stop (its own hook config and an imported .claude one) would otherwise loop
         // 1, 2, 3+release, 1, 2 ... with a block on every stop.
         if ($strikes >= self::STRIKES) {
-            return $this->released($uncovered, $listed, $more, $strikes);
+            return ['unread' => $unread] + $this->released($uncovered, $listed, $more, $strikes);
         }
         $strikes++;
         if ($session !== null && $session !== '' && !$this->writeStrikes($session, $strikes, $set)) {
             // A counter that cannot be kept is no cap: refusing without one could loop forever.
-            return $this->released($uncovered, $listed, $more, $strikes, 'Could not record the refusal under ' . self::DIR . ', so the stop goes through');
+            return ['unread' => $unread] + $this->released($uncovered, $listed, $more, $strikes, 'Could not record the refusal under ' . self::DIR . ', so the stop goes through');
         }
         // --files splits on commas and trims each item: a path it cannot carry gets --dirty.
         $carried = array_filter(array_slice($uncovered, 0, self::LISTED), static fn (string $p): bool => !str_contains($p, ',') && trim($p) === $p);
@@ -69,8 +73,15 @@ final class VerifyHookGate
             'verdict'   => 'not_verified',
             'reason'    => sprintf('No passing ai:verify run covers these changes as they are now: %s%s. Run %s and fix what it reports before you finish (refusal %d of %d).', $listed, $more, $run, $strikes, self::STRIKES),
             'uncovered' => $uncovered,
+            'unread'    => $unread,
             'strikes'   => $strikes,
         ];
+    }
+
+    /** @param list<string> $paths */
+    private static function more(array $paths): string
+    {
+        return count($paths) > self::LISTED ? sprintf(' (and %d more)', count($paths) - self::LISTED) : '';
     }
 
     /**

@@ -99,6 +99,22 @@ final class CommitCoverageTest extends TestCase
         self::assertSame([[], [], []], [$coverage['unresolved'], $coverage['unchecked'], $coverage['differs']]);
     }
 
+    /** It passes, since no run could do better on it, and whoever trusts the commit is told of it by name. */
+    #[Test]
+    public function a_file_no_check_read_is_named_when_the_commit_has_it_as_the_run_saw_it(): void
+    {
+        $this->write('README.md', "# one\n");
+        $this->write('NOTES.md', "# two\n");
+        $this->write('src/Selected.php', "<?php // A\n");
+        $this->commit('A');
+        $tree = self::checked(...['README.md' => "# one\n", 'NOTES.md' => "# before\n", 'src/Selected.php' => "<?php // A\n", 'CHANGES.md' => "# three\n"]);
+
+        $coverage = (new CommitCoverage($this->root))->of($tree, 'HEAD', ['./packages/semitexa-one/README.md', 'packages/semitexa-one/NOTES.md', 'packages/semitexa-one/CHANGES.md']);
+
+        self::assertSame(['packages/semitexa-one/README.md'], $coverage['unread'], 'neither one with other bytes nor one that was not committed');
+        self::assertSame([[], ['packages/semitexa-one/NOTES.md']], [$coverage['unchecked'], $coverage['differs']]);
+    }
+
     #[Test]
     public function a_file_committed_beside_the_checked_one_is_named(): void
     {
