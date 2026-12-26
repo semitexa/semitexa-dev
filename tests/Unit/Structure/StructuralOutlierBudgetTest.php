@@ -173,7 +173,9 @@ final class StructuralOutlierBudgetTest extends TestCase
         // person's role is refused (an editor was proposed Prompts).
         // 1275 -> 1130 on 2026-12-24: what a turn has run, and how the chat and
         // the planner are told, moved to SkillTrail.
-        'semitexa-os/src/Application/Service/SkillLoopRunner.php' => [35, 1130],
+        // 1130 -> 904 on 2026-12-26: what the model is told of the
+        // conversation before a message moved to ConversationMemory.
+        'semitexa-os/src/Application/Service/SkillLoopRunner.php' => [30, 904],
         'semitexa-webhooks/src/Domain/Model/OutboundDelivery.php' => [35, 155],
         // 932 -> 935 on 2026-10-04: the route's `exposure` (Public | Hug) is read
         // and passed through like sseGateModel. No new method.
