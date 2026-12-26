@@ -316,7 +316,7 @@ class AiTraceCommandTest extends TestCase
     private function ndjsonLines(string $output): array
     {
         $lines = [];
-        foreach (preg_split('/\R/', trim($output)) ?: [] as $line) {
+        foreach (preg_split('/\r\n|\n|\r/', trim($output)) ?: [] as $line) {
             $line = trim($line);
             if ($line === '' || $line[0] !== '{') {
                 continue;
