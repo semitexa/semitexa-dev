@@ -63,9 +63,12 @@ final class AiVerifyCoversCommand extends BaseCommand
         $commits = array_values(array_filter((array) $input->getArgument('commits'), static fn ($c): bool => is_string($c) && $c !== ''));
         $finder = new ReceiptForCommit($root);
         $found = [];
+        $unread = [];
         try {
             foreach ($commits as $sha) {
-                $found[$sha] = $finder->find($repo, $sha);
+                $receipt = $finder->find($repo, $sha);
+                $found[$sha] = $receipt['id'] ?? null;
+                $unread[$sha] = $receipt['unread'] ?? [];
             }
         } catch (\RuntimeException $e) {
             // A receipt the gate cannot read is not one it can vouch with or rule out.
@@ -76,10 +79,13 @@ final class AiVerifyCoversCommand extends BaseCommand
         $missing = array_keys(array_filter($found, static fn (?string $id): bool => $id === null));
 
         if ((bool) $input->getOption('json')) {
-            $output->writeln((string) json_encode(['artifact' => 'semitexa-dev.verify-covers/v1', 'repo' => $repo, 'covered' => $missing === [], 'receipts' => $found], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+            $output->writeln((string) json_encode(['artifact' => 'semitexa-dev.verify-covers/v1', 'repo' => $repo, 'covered' => $missing === [], 'receipts' => $found, 'unread' => $unread], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
         } else {
             foreach ($found as $sha => $id) {
                 $output->writeln(sprintf('%s  %s', substr((string) $sha, 0, 12), $id ?? 'NO passing ai:verify receipt checked these bytes'));
+                if ($unread[$sha] !== []) {
+                    $output->writeln('              no check of that run read, so nothing vouches for what is in them: ' . implode(', ', $unread[$sha]));
+                }
                 // A rename lists its old name nowhere, so a run over "the commit's files" would miss it again.
                 $gone = $id === null ? (new CommitCoverage($root))->testsTakenAway($repo, (string) $sha) : [];
                 if ($gone !== []) {

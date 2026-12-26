@@ -483,6 +483,7 @@ final class AiCommandContracts
                     'repo' => 'The workspace-relative repository checked; empty for the project root',
                     'covered' => 'Whether every commit named has a passing receipt',
                     'receipts' => 'Each commit sha with the id of the passing receipt that covers it, or null (the command then exits 1)',
+                    'unread' => 'Each commit sha with its files that no check of that run read; they do not refuse a push',
                 ],
             ],
             'ai:verify:receipt' => [
@@ -501,6 +502,7 @@ final class AiCommandContracts
                     'verdict' => 'verified, not_verified, released (the stop let through after three refusals) or error (fail open)',
                     'reason' => 'What to do next: the ai:verify run to make, or why the stop went through',
                     'uncovered' => 'The changed paths no passing run covers',
+                    'unread' => 'The changed paths a passing run covers though no check of it read them',
                     'strikes' => 'How many times in a row this session was refused',
                 ],
             ],

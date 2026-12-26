@@ -6,8 +6,12 @@ namespace Semitexa\Dev\Tests\Unit\Ai\Verify;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Semitexa\Core\Support\ProjectRoot;
+use Semitexa\Dev\Application\Console\Command\AiVerifyCoversCommand;
 use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\PushHook;
 use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\ReceiptForCommit;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Tester\CommandTester;
 
 /**
  * A push asks whether a passing ai:verify run vouches for each commit it sends
@@ -41,7 +45,41 @@ final class PushGateTest extends TestCase
         $sha = $this->commit('src/B.php', "<?php // b\n");
         $this->receipt('rcpt-1', 'pass', ['packages/semitexa-x/src/B.php' => hash('sha256', "<?php // b\n")]);
 
-        self::assertSame('rcpt-1', (new ReceiptForCommit($this->root))->find('packages/semitexa-x', $sha));
+        self::assertSame(['id' => 'rcpt-1', 'unread' => []], (new ReceiptForCommit($this->root))->find('packages/semitexa-x', $sha));
+    }
+
+    /** The push went through as covered, and nobody was told what no check had read (review, dev#422). */
+    #[Test]
+    public function a_file_of_the_commit_that_no_check_read_is_named_and_holds_no_push_up(): void
+    {
+        $read = $this->commit('src/B.php', "<?php // b\n");
+        $with = $this->commit('README.md', "# X\n");
+        $tree = ['packages/semitexa-x/src/B.php' => hash('sha256', "<?php // b\n"), 'packages/semitexa-x/README.md' => hash('sha256', "# X\n"), 'packages/semitexa-x/NOTES.md' => hash('sha256', '')];
+        $this->receipt('rcpt-1', 'pass', $tree, ['packages/semitexa-x/README.md', 'packages/semitexa-x/NOTES.md']);
+
+        $covers = function (array $input): array {
+            $cwd = (string) getcwd();
+            mkdir($this->root . '/src/modules', 0o755, true);
+            file_put_contents($this->root . '/composer.json', '{}');
+            chdir($this->root);
+            ProjectRoot::reset();
+            try {
+                $tester = new CommandTester(new AiVerifyCoversCommand());
+
+                return [$tester->execute($input + ['--repo' => 'packages/semitexa-x']), $tester->getDisplay()];
+            } finally {
+                chdir($cwd);
+                ProjectRoot::reset();
+                exec('rm -rf ' . escapeshellarg($this->root . '/src'));
+            }
+        };
+        self::assertSame([Command::SUCCESS, substr($read, 0, 12) . "  rcpt-1\n" . substr($with, 0, 12) . "  rcpt-1\n              no check of that run read, so nothing vouches for what is in them: packages/semitexa-x/README.md\n"], $covers(['commits' => [$read, $with]]));
+        [$status, $json] = $covers(['commits' => [$read, $with], '--json' => true]);
+        self::assertSame([Command::SUCCESS, ['artifact' => 'semitexa-dev.verify-covers/v1', 'repo' => 'packages/semitexa-x', 'covered' => true, 'receipts' => [$read => 'rcpt-1', $with => 'rcpt-1'], 'unread' => [$read => [], $with => ['packages/semitexa-x/README.md']]]], [$status, json_decode($json, true)]);
+
+        // What no run covers is refused as before, whatever else a run did not read.
+        $other = $this->commit('src/C.php', "<?php // c\n");
+        self::assertSame(Command::FAILURE, $covers(['commits' => [$with, $other]])[0]);
     }
 
     #[Test]
@@ -174,10 +212,13 @@ final class PushGateTest extends TestCase
         return trim((string) shell_exec('git -C ' . escapeshellarg($worktree) . ' rev-parse HEAD'));
     }
 
-    /** @param array<string, string> $tree */
-    private function receipt(string $id, string $verdict, array $tree): void
+    /**
+     * @param array<string, string> $tree
+     * @param list<string>|null     $unread the files of it no check read; null: a receipt from before the list was kept
+     */
+    private function receipt(string $id, string $verdict, array $tree, ?array $unread = null): void
     {
-        file_put_contents($this->root . '/var/run/verify-receipts/' . $id . '.json', (string) json_encode(['id' => $id, 'verdict' => $verdict, 'tree' => $tree]));
+        file_put_contents($this->root . '/var/run/verify-receipts/' . $id . '.json', (string) json_encode(['id' => $id, 'verdict' => $verdict, 'tree' => $tree] + ($unread === null ? [] : ['read_by_no_check' => $unread])));
     }
 
     private function git(string $commands): void

@@ -188,7 +188,7 @@ final class AiVerifyHookCommandTest extends TestCase
         file_put_contents($this->root . '/src/A.php', "<?php\n// checked\n");
         file_put_contents($this->root . '/README.md', "# A\n");
         $this->receipt('pass', ['src/A.php', 'README.md'], time() - 120, [], ['README.md']);
-        self::assertSame(['verified', [], ['README.md'], 'A passing ai:verify run covers every uncommitted change, but no check read README.md: say so instead of calling them checked.'], $said());
+        self::assertSame(['verified', [], ['README.md'], 'A passing ai:verify run covers every uncommitted change, but no check read README.md: do not call that checked.'], $said());
 
         // The newest word on the file decides, and of two runs in one second a reading one is enough, whichever is looked at first.
         foreach ([['1', '2'], ['2', '1']] as $later => [$unread, $read]) {
@@ -199,9 +199,42 @@ final class AiVerifyHookCommandTest extends TestCase
             self::assertSame(['verified', [], [], 'A passing ai:verify run covers every uncommitted change.'], $said());
         }
 
+        // One from before the list was kept does not know, and does not speak for the run beside it that does; alone it is taken as before.
+        $at = time() - 30;
+        $before = $this->receipt('pass', ['README.md'], $at);
+        $receipt = json_decode((string) file_get_contents($before), true);
+        self::assertIsArray($receipt);
+        unset($receipt['read_by_no_check'], $receipt['digest']);
+        $receipt['digest'] = (new \ReflectionMethod(VerifyReceipts::class, 'digest'))->invoke(null, $receipt);
+        file_put_contents($before, (string) json_encode($receipt));
+        self::assertSame(['verified', [], []], array_slice($said(), 0, 3));
+        $this->receipt('pass', ['README.md'], $at, [], ['README.md']);
+        self::assertSame(['verified', [], ['README.md']], array_slice($said(), 0, 3));
+
         $this->receipt('pass', ['README.md'], null, [], ['README.md']);
         file_put_contents($this->root . '/src/A.php', "<?php\n// edited after the run\n");
         self::assertSame(['not_verified', ['src/A.php'], ['README.md']], array_slice($said(), 0, 3));
+    }
+
+    /** The gate knew it and the hook that is installed kept silent (review, dev#422). */
+    #[Test]
+    public function the_claude_adapter_lets_the_turn_end_and_says_what_no_check_read(): void
+    {
+        $reply = static function (): string {
+            $tester = new CommandTester(new AiVerifyHookCommand());
+            $tester->setInputs([(string) json_encode(['session_id' => 'sess-6'])]);
+            self::assertSame(Command::SUCCESS, $tester->execute(['--agent' => 'claude']));
+
+            return $tester->getDisplay();
+        };
+        file_put_contents($this->root . '/src/A.php', "<?php\n// checked\n");
+        file_put_contents($this->root . '/README.md', "# A\n");
+        $this->receipt('pass', ['src/A.php', 'README.md'], time() - 60, [], ['README.md']);
+        self::assertSame(['systemMessage' => 'A passing ai:verify run covers every uncommitted change, but no check read README.md: do not call that checked.'], json_decode($reply(), true));
+
+        // Read by a later run, there is nothing to say.
+        $this->receipt('pass', ['src/A.php', 'README.md']);
+        self::assertSame('', $reply());
     }
 
     /**

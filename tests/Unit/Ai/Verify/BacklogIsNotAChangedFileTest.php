@@ -105,7 +105,7 @@ final class BacklogIsNotAChangedFileTest extends TestCase
         $this->git('add -A && %s commit -q -m "the task" -m "Task: tk-a"');
         $sha = trim((string) shell_exec('git -C ' . escapeshellarg($this->root) . ' rev-parse HEAD'));
 
-        self::assertSame($receipt, (new ReceiptForCommit($this->root))->find('', $sha));
+        self::assertSame($receipt, (new ReceiptForCommit($this->root))->find('', $sha)['id'] ?? null);
 
         // Code the run never read still stops the push.
         $this->write('src/Unread.php', "<?php\n");

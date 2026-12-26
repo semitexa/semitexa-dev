@@ -24,10 +24,11 @@ final readonly class ReceiptForCommit
 
     /**
      * @param string $repository workspace-relative repository ('' for the project root, 'packages/semitexa-dev')
-     * @return string|null the id of a passing receipt that covers the commit
+     * @return array{id: string, unread: list<string>}|null the passing receipt that covers the commit, and the
+     *     files of the commit that no check of its run read: no run could do better, so they hold no push up
      * @throws \RuntimeException when a receipt cannot be read
      */
-    public function find(string $repository, string $sha): ?string
+    public function find(string $repository, string $sha): ?array
     {
         $prefix = $repository === '' ? '' : rtrim($repository, '/') . '/';
         $receipts = new VerifyReceipts($this->projectRoot);
@@ -66,9 +67,9 @@ final readonly class ReceiptForCommit
             if ($own === []) {
                 continue;
             }
-            $coverage = (new CommitCoverage($this->projectRoot))->of($own, $sha);
+            $coverage = (new CommitCoverage($this->projectRoot))->of($own, $sha, VerifyReceipts::unreadIn($receipt));
             if ($coverage['commits'] !== [] && $coverage['unresolved'] === [] && $coverage['unchecked'] === [] && $coverage['differs'] === []) {
-                return $id;
+                return ['id' => $id, 'unread' => $coverage['unread']];
             }
         }
         if ($unconverted !== null) {

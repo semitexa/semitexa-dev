@@ -58,7 +58,8 @@ final class AiVerifyReceiptCommand extends BaseCommand
         if ($check['found'] && $check['id'] !== null) {
             $receipts->markRead($check['id']);
         }
-        $holds = $check['found'] && $check['intact'] && $check['changed_since'] === [] && $check['changed_during_run'] === [] && $check['verdict'] === 'pass';
+        $current = $check['found'] && $check['intact'] && $check['changed_since'] === [] && $check['changed_during_run'] === [];
+        $holds = $current && $check['verdict'] === 'pass';
         $commit = null;
         if ($check['found'] && is_string($revision)) {
             $tree = [];
@@ -109,6 +110,8 @@ final class AiVerifyReceiptCommand extends BaseCommand
         }
         $output->writeln(match (true) {
             !$holds && $commit !== null && ($commit['unchecked'] !== [] || $commit['differs'] !== [] || $commit['unresolved'] !== [] || $commit['commits'] === []) => 'The claim does not cover commit ' . $commit['revision'] . ': verify what it carries.',
+            // Nothing failed and nothing was left unfinished: on such files a second run could say no more.
+            !$holds && $current && $check['read_by_no_check'] !== [] && VerifyReceipts::clears((array) $check['receipt']) => 'There is no claim to hold: no check reads any of these files, and ai:verify would say the same again.',
             !$holds => 'The claim does not hold for the tree in front of you: re-run ai:verify.',
             $check['not_checked'] !== [] || $check['read_by_no_check'] !== [] => sprintf('The claim holds for the %d file(s) the run checked, not for %s.', count((array) ($check['receipt']['tree'] ?? [])) - count($check['read_by_no_check']), implode(' or ', array_filter([
                 $check['read_by_no_check'] !== [] ? sprintf('the %d no check read', count($check['read_by_no_check'])) : '',

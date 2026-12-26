@@ -42,7 +42,7 @@ final class VerifyHookGate
             return ['verdict' => 'verified', 'reason' => match (true) {
                 $changed === [] => 'No uncommitted change.',
                 $unread === []  => 'A passing ai:verify run covers every uncommitted change.',
-                default         => sprintf('A passing ai:verify run covers every uncommitted change, but no check read %s%s: say so instead of calling them checked.', implode(',', array_slice($unread, 0, self::LISTED)), self::more($unread)),
+                default         => sprintf('A passing ai:verify run covers every uncommitted change, but no check read %s%s: do not call that checked.', implode(',', array_slice($unread, 0, self::LISTED)), self::more($unread)),
             }, 'uncovered' => [], 'unread' => $unread, 'strikes' => 0];
         }
 

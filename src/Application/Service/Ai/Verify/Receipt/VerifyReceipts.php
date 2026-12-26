@@ -415,14 +415,17 @@ final class VerifyReceipts
                     $current = $now[$path] ?? null;
                     $covers = $run['holds'] && !isset($during[$path]) && $current === $hash && $current !== self::UNREADABLE;
                     $verdicts[$path] = ($verdicts[$path] ?? true) && $covers;
-                    $read[$path] = ($read[$path] ?? false) || !isset($byNoCheck[$path]);
+                    // One from before the list was kept does not know what was read, so it has no say in it.
+                    if (array_key_exists('read_by_no_check', $receipt)) {
+                        $read[$path] = ($read[$path] ?? false) || !isset($byNoCheck[$path]);
+                    }
                 }
             }
             foreach ($verdicts as $path => $covered) {
                 unset($pending[$path]);
                 if (!$covered) {
                     $uncovered[] = (string) $path;
-                } elseif (!$read[$path]) {
+                } elseif (!($read[$path] ?? true)) {
                     $unread[] = (string) $path;
                 }
             }
@@ -441,7 +444,7 @@ final class VerifyReceipts
      * @param array<array-key, mixed> $receipt one from before the list was kept names none
      * @return list<string>
      */
-    private static function unreadIn(array $receipt): array
+    public static function unreadIn(array $receipt): array
     {
         return array_values(array_filter((array) ($receipt['read_by_no_check'] ?? []), is_string(...)));
     }
@@ -535,7 +538,7 @@ final class VerifyReceipts
      *
      * @param array<string, mixed> $receipt
      */
-    private static function clears(array $receipt): bool
+    public static function clears(array $receipt): bool
     {
         $verdict = $receipt['verdict'] ?? null;
         if ($verdict === 'pass' || $verdict === 'skipped') {
