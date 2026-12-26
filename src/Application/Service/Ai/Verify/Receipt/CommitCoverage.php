@@ -21,7 +21,8 @@ use Semitexa\Dev\Application\Service\Ai\Verify\UnselectedChanges;
  * left for a check to read and is not asked about, with one exception:
  * lint:test-integrity asks why a test went, so the run must have been told of it,
  * by the name it had. The backlog ({@see BacklogPaths}) a project commits beside
- * its code is not asked about either: it is not code.
+ * its code is not asked about either: it is not code. A file no check of the run read passes, for
+ * no run could do better on it, and is named under `unread`.
  *
  * Each workspace repository a receipt touches is its own git repository, so the
  * revision is resolved in each (HEAD, a sha, a branch); one it does not name a
@@ -67,11 +68,14 @@ final readonly class CommitCoverage
     }
 
     /**
-     * @param array<string, ?string> $tree the receipt's tree: path => sha256 of what the run checked
-     * @return array{revision: string, commits: array<string, string>, unresolved: list<string>, unchecked: list<string>, differs: list<string>}
+     * @param array<string, ?string> $tree   the receipt's tree: path => sha256 of what the run checked
+     * @param list<string>           $unread the files of it no check read
+     * @return array{revision: string, commits: array<string, string>, unresolved: list<string>, unchecked: list<string>, differs: list<string>, unread: list<string>}
      */
-    public function of(array $tree, string $revision): array
+    public function of(array $tree, string $revision, array $unread = []): array
     {
+        $byNoCheck = array_flip(array_map(UnselectedChanges::normalize(...), $unread));
+        $unread = [];
         // Keyed as the scanner and git write paths: ./a, a//b and a/../b are one file.
         $normalized = [];
         foreach ($tree as $path => $hash) {
@@ -114,13 +118,16 @@ final readonly class CommitCoverage
                 $blob = $there ? $this->git($absolute, ['show', $sha . ':' . $relative]) : null;
                 if ($there ? $blob === null || hash('sha256', $blob) !== $tree[$path] : $tree[$path] !== null) {
                     $differs[] = $path;
+                } elseif (isset($byNoCheck[$path])) {
+                    $unread[] = $path;
                 }
             }
         }
         sort($unchecked);
         sort($differs);
+        sort($unread);
 
-        return ['revision' => $revision, 'commits' => $commits, 'unresolved' => $unresolved, 'unchecked' => $unchecked, 'differs' => $differs];
+        return ['revision' => $revision, 'commits' => $commits, 'unresolved' => $unresolved, 'unchecked' => $unchecked, 'differs' => $differs, 'unread' => $unread];
     }
 
     /**

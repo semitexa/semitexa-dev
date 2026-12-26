@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Application\Service\Ai\Verify\Receipt;
 
 use Semitexa\Dev\Application\Service\Ai\Presence\AgentRegistry;
+use Semitexa\Dev\Application\Service\Ai\Verify\CoverageGap;
 use Semitexa\Dev\Application\Service\Ai\Verify\Phpstan\PhpstanRunner;
 use Semitexa\Dev\Application\Service\Ai\Verify\UnselectedChanges;
 
@@ -84,6 +85,12 @@ final class VerifyReceipts
             'phpstan'      => self::phpstanSites((array) ($envelope['violations'] ?? [])),
             'processes'    => $processes,
             'tree'         => self::namable($treeBefore ?? $now),
+            // Of those files the ones no check read ({@see CoverageGap}): a README, a template no page showed. Their
+            // bytes are known and nothing was found out about them, so whoever takes this run's word is told.
+            'read_by_no_check' => array_values(array_filter(array_map(
+                static fn (mixed $f): string => is_array($f) && is_string($f['path'] ?? null) ? $f['path'] : '',
+                array_values((array) ($envelope['unchecked_files'] ?? [])),
+            ), static fn (string $path): bool => $path !== '')),
             'changed_during_run' => $changedDuringRun,
         ];
         // A check passed over because the manifest opted out of it holds only for that manifest
@@ -162,14 +169,14 @@ final class VerifyReceipts
     }
 
     /**
-     * @return array{found: bool, id: ?string, intact: bool, verdict: ?string, generated_at: ?string, changed_since: list<string>, changed_during_run: list<string>, not_checked: array<string, string>, receipt: ?array<string, mixed>}
+     * @return array{found: bool, id: ?string, intact: bool, verdict: ?string, generated_at: ?string, changed_since: list<string>, changed_during_run: list<string>, read_by_no_check: list<string>, not_checked: array<string, string>, receipt: ?array<string, mixed>}
      */
     public function check(?string $id): array
     {
         $file = $id === null ? $this->latest() : $this->projectRoot . '/' . self::DIR . '/' . basename($id) . '.json';
         $receipt = $file !== null && is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
         if (!is_array($receipt)) {
-            return ['found' => false, 'id' => $id, 'intact' => false, 'verdict' => null, 'generated_at' => null, 'changed_since' => [], 'changed_during_run' => [], 'not_checked' => [], 'receipt' => null];
+            return ['found' => false, 'id' => $id, 'intact' => false, 'verdict' => null, 'generated_at' => null, 'changed_since' => [], 'changed_during_run' => [], 'read_by_no_check' => [], 'not_checked' => [], 'receipt' => null];
         }
         /** @var array<string, mixed> $receipt */
         $recorded = is_string($receipt['digest'] ?? null) ? $receipt['digest'] : '';
@@ -196,6 +203,7 @@ final class VerifyReceipts
             'generated_at'  => is_string($receipt['generated_at'] ?? null) ? $receipt['generated_at'] : null,
             'changed_since' => $changed,
             'changed_during_run' => array_values(array_filter((array) ($receipt['changed_during_run'] ?? []), is_string(...))),
+            'read_by_no_check' => self::unreadIn($receipt),
             // What the claim does not cover, as the tree stands now: the
             // uncommitted changes beside the checked files in their repositories.
             // path => status: 'unscanned' names a repository git could not answer for, not a change.
@@ -353,9 +361,21 @@ final class VerifyReceipts
      */
     public function uncovered(array $paths): array
     {
+        return $this->judged($paths)['uncovered'];
+    }
+
+    /**
+     * {@see uncovered()}, and beside it the paths a passing run vouches for though no check of it read
+     * them. No run could do better on such a file, so it holds nobody up; it is named instead.
+     *
+     * @param list<string> $paths workspace-relative
+     * @return array{uncovered: list<string>, unread: list<string>}
+     */
+    public function judged(array $paths): array
+    {
         $pending = array_fill_keys(array_values(array_filter(array_unique($paths), static fn (string $p): bool => $p !== '')), true);
         if ($pending === []) {
-            return [];
+            return ['uncovered' => [], 'unread' => []];
         }
         $now = $this->fingerprint(array_map('strval', array_keys($pending)));
         $runs = [];
@@ -378,12 +398,15 @@ final class VerifyReceipts
             $groups[$run['at']][] = $run;
         }
         $uncovered = [];
+        $unread = [];
         foreach ($groups as $group) {
             $verdicts = [];
+            $read = [];
             foreach ($group as $run) {
                 $receipt = $run['receipt'];
                 $during = array_flip(array_values(array_filter((array) ($receipt['changed_during_run'] ?? []), is_string(...))));
                 $tree = is_array($receipt['tree'] ?? null) ? $receipt['tree'] : [];
+                $byNoCheck = array_flip(self::unreadIn($receipt));
                 foreach ($tree as $path => $hash) {
                     $path = (string) $path;
                     if (!isset($pending[$path])) {
@@ -392,12 +415,15 @@ final class VerifyReceipts
                     $current = $now[$path] ?? null;
                     $covers = $run['holds'] && !isset($during[$path]) && $current === $hash && $current !== self::UNREADABLE;
                     $verdicts[$path] = ($verdicts[$path] ?? true) && $covers;
+                    $read[$path] = ($read[$path] ?? false) || !isset($byNoCheck[$path]);
                 }
             }
             foreach ($verdicts as $path => $covered) {
                 unset($pending[$path]);
                 if (!$covered) {
                     $uncovered[] = (string) $path;
+                } elseif (!$read[$path]) {
+                    $unread[] = (string) $path;
                 }
             }
             if ($pending === []) {
@@ -406,8 +432,18 @@ final class VerifyReceipts
         }
         $uncovered = array_merge($uncovered, array_map('strval', array_keys($pending)));
         sort($uncovered);
+        sort($unread);
 
-        return $uncovered;
+        return ['uncovered' => $uncovered, 'unread' => $unread];
+    }
+
+    /**
+     * @param array<array-key, mixed> $receipt one from before the list was kept names none
+     * @return list<string>
+     */
+    private static function unreadIn(array $receipt): array
+    {
+        return array_values(array_filter((array) ($receipt['read_by_no_check'] ?? []), is_string(...)));
     }
 
     /**
