@@ -8,6 +8,7 @@ import { request as https } from 'node:https';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
+import { look } from './look';
 
 /**
  * Opens each page ai:verify named (PAGE_CHECK_PAGES, one path per line) in
@@ -16,7 +17,7 @@ import { join } from 'node:path';
  * the e2e-runner, against the app that is already running.
  *
  * axe alone is not enough, measured on 2026-11-07: on a page with no skin it
- * found nothing, so the checks below look for what a person sees and axe does
+ * found nothing, so look() looks for what a person sees and axe does
  * not (a skin never linked, a control with no edge, text against the window).
  * Light alone is not enough either: the invented token failed only in dark.
  */
@@ -215,44 +216,6 @@ async function keepCookie(context: BrowserContext, line: string, from: URL): Pro
         secure: has.has('secure'),
         sameSite: sameSite as 'Strict' | 'None' | 'Lax',
     }]);
-}
-
-async function look(page: Page): Promise<string[]> {
-    return page.evaluate(() => {
-        const found: string[] = [];
-        // Only a page styled with the --ui tokens needs the skin that declares them.
-        let usesTokens = false;
-        for (const sheet of Array.from(document.styleSheets)) {
-            try {
-                for (const rule of Array.from(sheet.cssRules)) {
-                    if (rule.cssText.includes('var(--ui-')) { usesTokens = true; break; }
-                }
-            } catch { /* a sheet from another origin cannot be read */ }
-            if (usesTokens) break;
-        }
-        if (usesTokens && getComputedStyle(document.documentElement).getPropertyValue('--ui-surface-page').trim() === '') {
-            found.push('no skin: the page uses --ui tokens and --ui-surface-page is not set');
-        }
-        const visible = (el: Element): boolean => {
-            const s = getComputedStyle(el);
-            const edge = (parseFloat(s.borderTopWidth) || 0) > 0 && s.borderTopStyle !== 'none' && s.borderTopColor !== 'rgba(0, 0, 0, 0)';
-            const fill = s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundColor !== 'transparent';
-            return edge || fill;
-        };
-        // A field with no edge and no fill is where a person cannot see to type; a button
-        // drawn as a link is a design choice, and its text is what shows.
-        for (const el of Array.from(document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]):not([type=file]),textarea,select'))) {
-            if ((el as HTMLElement).offsetParent !== null && !visible(el)) {
-                const name = el.getAttribute('name');
-                found.push('invisible control: ' + el.tagName.toLowerCase() + (name ? '[' + name + ']' : ''));
-            }
-        }
-        const text = document.querySelector('main')?.querySelector('h1,h2,p,form');
-        if (text && text.getBoundingClientRect().left < 8) {
-            found.push('text against the window edge');
-        }
-        return found;
-    });
 }
 
 /** A partial: opens with an element (after comments) and carries no doctype, html, head, body or title. */
