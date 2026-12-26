@@ -784,7 +784,8 @@ final class StructuralOutlierBudgetTest extends TestCase
             [],
             $grown,
             "These classes grew past their recorded size. Split them, or record the new number "
-            . "deliberately:\n  - " . implode("\n  - ", $grown),
+            . "deliberately (a package checked out from before its record fails here too: update it first):\n  - "
+            . implode("\n  - ", $grown),
         );
     }
 

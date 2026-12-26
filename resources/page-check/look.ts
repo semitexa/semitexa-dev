@@ -17,22 +17,28 @@ export async function look(page: Page): Promise<string[]> {
         if (usesTokens && getComputedStyle(document.documentElement).getPropertyValue('--ui-surface-page').trim() === '') {
             found.push('no skin: the page uses --ui tokens and --ui-surface-page is not set');
         }
+        // A colour with no alpha paints nothing, whatever it would be.
+        const painted = (colour: string): boolean => !/^rgba\(.*, 0\)$|\/ 0\)$/.test(colour);
         const edge = (s: CSSStyleDeclaration, side: string): boolean => (parseFloat(s.getPropertyValue(`border-${side}-width`)) || 0) > 0
-            && s.getPropertyValue(`border-${side}-style`) !== 'none' && s.getPropertyValue(`border-${side}-color`) !== 'rgba(0, 0, 0, 0)';
+            && s.getPropertyValue(`border-${side}-style`) !== 'none' && painted(s.getPropertyValue(`border-${side}-color`));
         const visible = (el: Element): boolean => {
             const s = getComputedStyle(el);
-            const fill = s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundColor !== 'transparent';
-            return edge(s, 'top') || fill;
+            return edge(s, 'top') || painted(s.backgroundColor);
         };
-        // A frame around a field and its button shows where to type too. A card around a form does not, nor a
-        // bar with a field somewhere in it: the frame is hardly higher than the field, and mostly the field.
+        // A frame around a field, its button beside it or not, shows where to type too. A card around a form does
+        // not, nor a bar with a field somewhere in it: the frame is hardly higher than the field, and mostly the field.
         const framed = (el: Element): boolean => {
             const field = el.getBoundingClientRect();
+            const shown = getComputedStyle(el).visibility === 'visible';
             for (let at = el.parentElement; at !== null; at = at.parentElement) {
                 const box = at.getBoundingClientRect();
                 if (box.height > field.height + 48 || box.width > field.width * 2) return false;
+                // Around the field, of which a fifth may stick out: a padding on a field as wide as its frame does that.
+                const wide = Math.min(box.right, field.right) - Math.max(box.left, field.left);
+                const high = Math.min(box.bottom, field.bottom) - Math.max(box.top, field.top);
                 const s = getComputedStyle(at);
-                if (['top', 'right', 'bottom', 'left'].every((side) => edge(s, side))) return true;
+                if (wide >= field.width * 0.8 && high >= field.height * 0.8 && (s.visibility === 'visible' || !shown)
+                    && ['top', 'right', 'bottom', 'left'].every((side) => edge(s, side))) return true;
             }
             return false;
         };
