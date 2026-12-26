@@ -96,6 +96,7 @@ final class RuleCatalogTest extends TestCase
             'semitexa.mapperTypeConversion',
             'semitexa.moduleContractOwnership',
             'semitexa.noOpMapper',
+            'semitexa.patternInsideLetter',
             'semitexa.readonlyInjectionOfExecutionScoped',
             'semitexa.staticContainerAccess',
             'semitexa.staticFacadeAccess',
