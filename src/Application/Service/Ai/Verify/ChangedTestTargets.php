@@ -26,6 +26,10 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify;
  * target, and only one of them ran (tk-verify-plans-one-of-two-same-named-tests).
  * The first keeps the class-name key and id a proof claim names; the other is
  * keyed by its path.
+ *
+ * named() plans a test that says the name of a changed file with no class in it
+ * the same way. What it says may be a comment, so the file does not count as
+ * read by it, unless something else brought this test for that file too.
  */
 final class ChangedTestTargets
 {
@@ -42,24 +46,11 @@ final class ChangedTestTargets
         if ($planned !== null && $planned->filePath !== null && $planned->filePath !== $file->path) {
             // found() may have planned this path already, for the class beside
             // it: the changed test joins its triggers, so it counts as read.
-            $existing = $phpunitTargets[$file->path] ?? null;
-            $phpunitTargets[$file->path] = self::target(
-                $existing !== null ? $existing->id : "phpunit:{$file->path}",
-                $existing !== null ? $existing->reason : self::REASON,
-                array_values(array_unique([...($existing !== null ? $existing->triggeredBy : []), $file->path])),
-                $file->path,
-                $className,
-            );
+            $phpunitTargets[$file->path] = self::target($phpunitTargets[$file->path] ?? null, $file->path, self::REASON, $file->path, $file->path, $className);
 
             return $phpunitTargets;
         }
-        $phpunitTargets[$className] = self::target(
-            "phpunit:{$className}",
-            $planned !== null ? $planned->reason : self::REASON,
-            array_values(array_unique([...($planned !== null ? $planned->triggeredBy : []), $file->path])),
-            $file->path,
-            $className,
-        );
+        $phpunitTargets[$className] = self::target($planned, $className, self::REASON, $file->path, $file->path, $className);
 
         return $phpunitTargets;
     }
@@ -69,32 +60,44 @@ final class ChangedTestTargets
      *
      * @return array<string, VerificationTarget>
      */
-    public static function found(string $testPath, string $testClass, string $changedPath, string $reason, array $phpunitTargets): array
+    public static function found(string $testPath, string $testClass, string $changedPath, string $reason, array $phpunitTargets, bool $byName = false): array
     {
         $planned = $phpunitTargets[$testClass] ?? null;
         $key = $planned !== null && $planned->filePath !== null && $planned->filePath !== $testPath ? $testPath : $testClass;
         $existing = $phpunitTargets[$key] ?? null;
-        $phpunitTargets[$key] = self::target(
-            $existing !== null ? $existing->id : 'phpunit:' . $key,
-            $existing !== null ? $existing->reason : $reason,
-            array_values(array_unique([...($existing !== null ? $existing->triggeredBy : []), $changedPath])),
-            $existing !== null ? ($existing->filePath ?? $testPath) : $testPath,
-            $testClass,
-        );
+        $phpunitTargets[$key] = self::target($existing, $key, $reason, $changedPath, $existing->filePath ?? $testPath, $testClass, $byName);
 
         return $phpunitTargets;
     }
 
-    /** @param list<string> $triggeredBy */
-    private static function target(string $id, string $reason, array $triggeredBy, string $filePath, string $className): VerificationTarget
+    /**
+     * @param array<string, VerificationTarget> $phpunitTargets
+     *
+     * @return array<string, VerificationTarget>
+     */
+    public static function named(string $testPath, string $changedPath, string $name, array $phpunitTargets): array
     {
+        return self::found($testPath, basename($testPath, '.php'), $changedPath, 'a test names ' . $name, $phpunitTargets, byName: true);
+    }
+
+    /** A target for one more changed file: a new one under this key, or the one planned already with the file among its triggers. */
+    private static function target(?VerificationTarget $planned, string $key, string $reason, string $changedPath, string $filePath, string $className, bool $byName = false): VerificationTarget
+    {
+        $triggeredBy = $planned !== null ? $planned->triggeredBy : [];
+        $namedOnly = $planned !== null ? $planned->namedOnly : [];
+
         return new VerificationTarget(
             type: VerificationTarget::TYPE_PHPUNIT,
-            id: $id,
-            reason: $reason,
-            triggeredBy: $triggeredBy,
+            id: $planned !== null ? $planned->id : 'phpunit:' . $key,
+            reason: $planned !== null ? $planned->reason : $reason,
+            triggeredBy: array_values(array_unique([...$triggeredBy, $changedPath])),
             filePath: $filePath,
             testFilter: $className,
+            namedOnly: match (true) {
+                !$byName => array_values(array_diff($namedOnly, [$changedPath])),
+                in_array($changedPath, $triggeredBy, true) => $namedOnly,
+                default => [...$namedOnly, $changedPath],
+            },
         );
     }
 }

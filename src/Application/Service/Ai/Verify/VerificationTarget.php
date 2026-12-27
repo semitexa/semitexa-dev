@@ -79,5 +79,12 @@ final readonly class VerificationTarget
         public array $commandInput = [],
         public ?string $filePath = null,
         public ?string $testFilter = null,
+        /**
+         * Those of `triggeredBy` that brought the target by their name alone, which a test or an instruction to an agent says.
+         * It need not read them, so its pass is no evidence that a check read the file ({@see CoverageGap}).
+         *
+         * @var list<string>
+         */
+        public array $namedOnly = [],
     ) {}
 }

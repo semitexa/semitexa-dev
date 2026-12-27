@@ -156,6 +156,18 @@ final class CoverageGapTest extends TestCase
         self::assertSame([], $gap->unchecked);
     }
 
+    /** A test was planned for both: for the class because it reads it, for the script because it says its name. */
+    #[Test]
+    public function a_file_that_brought_a_check_by_its_name_alone_is_not_read_by_it(): void
+    {
+        $gap = $this->gap($this->plan(
+            [$this->file('src/A.php', ChangedFile::KIND_SERVICE), $this->file('js/a.cjs', ChangedFile::KIND_NON_PHP)],
+            [new VerificationTarget(VerificationTarget::TYPE_PHPUNIT, 'phpunit:ATest', 'test', ['src/A.php', 'js/a.cjs'], namedOnly: ['js/a.cjs'])],
+        ));
+
+        self::assertSame([['path' => 'js/a.cjs', 'kind' => ChangedFile::KIND_NON_PHP]], $gap->toArray()['unchecked_files']);
+    }
+
     #[Test]
     public function the_var_artifact_lint_reads_a_path_not_a_file(): void
     {

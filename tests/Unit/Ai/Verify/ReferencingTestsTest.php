@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Tests\Unit\Ai\Verify;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFile;
+use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFileClassifier;
+use Semitexa\Dev\Application\Service\Ai\Verify\ChangedTestTargets;
+use Semitexa\Dev\Application\Service\Ai\Verify\CoverageGap;
 use Semitexa\Dev\Application\Service\Ai\Verify\ReferencingTests;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationPlan;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationPlanner;
+use Semitexa\Dev\Application\Service\Ai\Verify\VerificationResult;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationTarget;
 
 /**
@@ -56,9 +61,7 @@ final class ReferencingTestsTest extends TestCase
     /** @param list<string> $changed @return list<VerificationTarget> */
     private function phpunitTargets(array $changed): array
     {
-        $plan = (new VerificationPlanner($this->root))->plan(array_map(static fn (string $path): ChangedFile => new ChangedFile($path, ChangedFile::KIND_COMMAND), $changed), VerificationPlan::SCOPE_STANDARD);
-
-        return array_values(array_filter($plan->targets, static fn (VerificationTarget $target): bool => $target->type === VerificationTarget::TYPE_PHPUNIT));
+        return $this->targets(array_map(static fn (string $path): ChangedFile => new ChangedFile($path, ChangedFile::KIND_COMMAND), $changed));
     }
 
     public function test_a_test_that_imports_the_class_is_planned_though_it_is_named_after_something_else(): void
@@ -244,5 +247,186 @@ final class ReferencingTestsTest extends TestCase
 
         // A file that is not there is not an error; it has no class to look for.
         self::assertSame([], (new ReferencingTests($this->root, $unreadable('anything')))->of('packages/semitexa-foo/src/Deleted.php'));
+    }
+
+    /**
+     * A script that was changed brought no test at all: a renamed function went out with four red tests beside it
+     * (platform-ui#123, tk-verify-changed-script-brings-no-tests).
+     *
+     * @param array<string, string> $inTests path => source
+     * @param list<string> $planned
+     */
+    #[DataProvider('filesWithoutAClass')]
+    public function test_a_test_that_names_a_file_without_a_class_is_planned(string $changed, array $inTests, array $planned): void
+    {
+        $this->inTests($inTests);
+
+        self::assertSame($planned, $this->plannedFor((new ChangedFileClassifier())->classify($changed)));
+    }
+
+    /** @return iterable<string, array{string, array<string, string>, list<string>}> */
+    public static function filesWithoutAClass(): iterable
+    {
+        $package = 'packages/semitexa-foo/';
+        $script = $package . 'src/Application/Static/js/core.js';
+
+        yield 'by its whole name' => [$script, [
+            'Unit/WiringTest.php' => "file_get_contents(__DIR__ . '/../../src/Application/Static/js/core.js')",
+            'Unit/CatalogTest.php' => "['core.js']",
+            'Unit/OthersTest.php' => "['ui-core.js', 'my.core.js', 'core.js.map', 'core.json', 'core-js', 'score.js']",
+        ], ['CatalogTest', 'WiringTest']];
+        yield 'through a harness and through a trait' => [$script, [
+            'Support/run.mjs' => "readFileSync('../../src/Application/Static/js/core.js')",
+            'Support/RunsTheScript.php' => "trait RunsTheScript { const SCRIPT = 'core.js'; }",
+            'Support/RunsTwice.php' => 'trait RunsTwice { use RunsTheScript; }',
+            'Unit/HarnessTest.php' => "exec('node ../Support/run.mjs')",
+            'Unit/TraitTest.php' => 'use Acme\\Foo\\Tests\\Support\\RunsTheScript;',
+            'Unit/TwoStepsAwayTest.php' => 'use RunsTwice;',
+            'Unit/AnotherTraitTest.php' => 'use AlsoRunsTheScript, RunsTheScripts;',
+        ], ['HarnessTest', 'TraitTest']];
+        yield 'a stylesheet' => [$package . 'src/Application/Static/css/zones.css', ['Unit/ZonesTest.php' => "'css/zones.css'"], ['ZonesTest']];
+        yield 'a template' => [$package . 'src/Application/View/templates/shell.html.twig', ['Unit/ShellTest.php' => "'@project-layouts-Foo/shell.html.twig'"], ['ShellTest']];
+        yield 'through a harness named like a test' => [$script, ['Support/RuntimeTest.mjs' => "readFileSync('core.js')", 'Unit/HarnessTest.php' => "exec('node ../Support/RuntimeTest.mjs')"], ['HarnessTest']];
+        yield 'through a class loaded by its file' => [$script, ['Support/RuntimeHarness.php' => "final class RuntimeHarness { const SCRIPT = 'core.js'; }", 'Unit/HarnessTest.php' => "require __DIR__ . '/../Support/RuntimeHarness.php'"], ['HarnessTest']];
+        yield 'nothing by the name of another test' => [$script, ['Unit/WiringTest.php' => "'core.js'", 'Unit/AnotherTest.php' => "'WiringTest'", 'Unit/ThirdTest.php' => "'WiringTest.php'"], ['WiringTest']];
+        yield 'a shell script' => [$package . 'resources/install.sh', ['Unit/InstallTest.php' => "'resources/install.sh'"], ['InstallTest']];
+        yield 'a locale pack, by its folder' => [$package . 'src/Application/View/locales/uk.json', [
+            'Unit/WordsTest.php' => "glob(__DIR__ . '/../../src/Application/View/locales/*.json')",
+            'Unit/AnotherTest.php' => "'uk.json'",
+        ], ['WordsTest']];
+        yield 'nothing by the word of every command' => [$package . 'bin/semitexa', ['Unit/HelpTest.php' => "'bin/semitexa server:start'"], []];
+        yield 'nothing for a file that no test runs' => [$package . 'composer.json', ['Unit/ManifestTest.php' => "'composer.json'"], []];
+        yield 'nothing in the tests of another package' => ['packages/semitexa-bar/src/Application/Static/js/core.js', ['Unit/WiringTest.php' => "'core.js'"], []];
+    }
+
+    public function test_a_script_that_was_renamed_or_removed_brings_the_tests_that_name_it_as_it_was(): void
+    {
+        $this->inTests(['Unit/OldTest.php' => "'js/core.js'", 'Unit/NewTest.php' => "'js/runtime.js'"]);
+        $static = 'packages/semitexa-foo/src/Application/Static/js/';
+
+        self::assertSame(['NewTest', 'OldTest'], $this->plannedFor(new ChangedFile($static . 'runtime.js', ChangedFile::KIND_CLIENT_SCRIPT, ChangedFile::STATUS_RENAMED, $static . 'core.js')));
+        self::assertSame(['OldTest'], $this->plannedFor(new ChangedFile($static . 'core.js', ChangedFile::KIND_CLIENT_SCRIPT, ChangedFile::STATUS_DELETED)));
+    }
+
+    /** What became of the file says nothing of what it was: a script that is a class now, or lies in another package. */
+    #[DataProvider('files_that_were_something_else')]
+    public function test_a_file_that_was_something_else_brings_the_tests_that_name_it_as_it_was(string $was, string $is): void
+    {
+        $this->inTests(['Unit/OldTest.php' => "['js/core.js', 'View/locales']", 'Unit/OtherTest.php' => "'js/other.js'"]);
+        $this->write('packages/semitexa-bar/tests/Unit/BarTest.php', "<?php\n\n'js/core.js';\n");
+        $targets = $this->targets([(new ChangedFileClassifier())->classify($is, ChangedFile::STATUS_RENAMED, $was)]);
+        $planned = array_map(static fn (VerificationTarget $target): string => (string) $target->filePath, $targets);
+        $times = static fn (string $test): int => count(array_keys($planned, "packages/semitexa-foo/tests/Unit/{$test}.php", true));
+
+        self::assertSame([1, 0], [$times('OldTest'), $times('OtherTest')], implode(', ', $planned));
+        $old = $targets[(int) array_search('packages/semitexa-foo/tests/Unit/OldTest.php', $planned, true)];
+        self::assertSame(['a test names ' . basename($was), [$is], [$is]], [$old->reason, $old->triggeredBy, $old->namedOnly]);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function files_that_were_something_else(): iterable
+    {
+        $package = 'packages/semitexa-foo/';
+        yield 'a script of a kind no check knows' => [$package . 'src/Application/Static/js/core.js', $package . 'src/Application/Static/js/runtime.cjs'];
+        yield 'a pack that is no pack any more' => [$package . 'src/Application/View/locales/en.json', $package . 'resources/en.json'];
+        yield 'a class' => [$package . 'src/Application/Static/js/core.js', $package . 'src/Application/Service/Core.php'];
+        yield 'a test' => [$package . 'src/Application/Static/js/core.js', $package . 'tests/Unit/CoreTest.php'];
+        yield 'a file beside the tests' => [$package . 'src/Application/Static/js/core.js', $package . 'tests/Support/Core.php'];
+        yield 'a script of another package' => [$package . 'src/Application/Static/js/core.js', 'packages/semitexa-bar/src/Application/Static/js/core.js'];
+    }
+
+    /** The name can stand in a comment, or in a list the test counts: what brought the test is no proof that it read the file. */
+    public function test_a_file_that_only_a_test_names_counts_as_read_by_no_check(): void
+    {
+        $this->inTests(['Unit/WiringTest.php' => "'js/core.js'"]);
+        $renamed = (new ChangedFileClassifier())->classify('packages/semitexa-foo/resources/runtime.cjs', ChangedFile::STATUS_RENAMED, 'packages/semitexa-foo/resources/js/core.js');
+        $plan = (new VerificationPlanner($this->root))->plan([$renamed], VerificationPlan::SCOPE_STANDARD);
+        $ran = array_map(static fn (VerificationTarget $target): VerificationResult => new VerificationResult($target, VerificationResult::STATUS_PASS, 0, ''), $plan->targets);
+
+        self::assertContains('phpunit:WiringTest', array_map(static fn (VerificationTarget $target): string => $target->id, $plan->targets));
+        $gap = CoverageGap::of($plan, $ran, $this->root);
+        self::assertSame([[$renamed], 'incomplete'], [$gap->unchecked, $gap->adjust(VerificationResult::STATUS_PASS)]);
+    }
+
+    public function test_one_test_that_names_two_changed_files_is_planned_once_for_both(): void
+    {
+        $this->inTests(['Unit/WiringTest.php' => "['js/core.js', 'css/zones.css']"]);
+        $static = 'packages/semitexa-foo/src/Application/Static/';
+        $targets = $this->targets([new ChangedFile($static . 'css/zones.css', ChangedFile::KIND_STYLESHEET), new ChangedFile($static . 'js/core.js', ChangedFile::KIND_CLIENT_SCRIPT)]);
+
+        self::assertCount(1, $targets);
+        self::assertSame(
+            ['packages/semitexa-foo/tests/Unit/WiringTest.php', 'a test names zones.css', [$static . 'css/zones.css', $static . 'js/core.js'], [$static . 'css/zones.css', $static . 'js/core.js']],
+            [$targets[0]->filePath, $targets[0]->reason, $targets[0]->triggeredBy, $targets[0]->namedOnly],
+        );
+    }
+
+    /** The test of a class that names a script too: it was found for the class, and only named the script. Whichever came first. */
+    public function test_a_test_found_for_a_class_reads_the_class_and_only_names_the_script(): void
+    {
+        $this->command();
+        $class = new ChangedFile(self::COMMAND, ChangedFile::KIND_COMMAND);
+        $script = new ChangedFile('packages/semitexa-foo/src/Application/Static/js/core.js', ChangedFile::KIND_CLIENT_SCRIPT);
+        $test = 'packages/semitexa-foo/tests/Unit/FindingsCommandTest.php';
+        $this->write($test, "<?php\n\n'js/core.js';\n");
+        $changed = new ChangedFile($test, ChangedFile::KIND_TEST);
+        $of = function (ChangedFile ...$files): array {
+            $targets = $this->targets(array_values($files));
+            self::assertCount(1, $targets);
+
+            return [$targets[0]->id, count($targets[0]->triggeredBy), $targets[0]->namedOnly];
+        };
+
+        self::assertSame(['phpunit:FindingsCommandTest', 2, [$script->path]], $of($class, $script));
+        self::assertSame(['phpunit:FindingsCommandTest', 2, [$script->path]], $of($script, $class));
+        self::assertSame(['phpunit:FindingsCommandTest', 3, [$script->path]], $of($script, $changed, $class));
+    }
+
+    /** One file brought the same test twice: as a class the test reads, and by the name of the script it was. */
+    public function test_a_file_that_a_test_reads_and_names_counts_as_read(): void
+    {
+        $targets = ChangedTestTargets::named('tests/CoreTest.php', 'src/Core.php', 'core.js', []);
+        self::assertSame(['src/Core.php'], $targets['CoreTest']->namedOnly);
+        $targets = ChangedTestTargets::found('tests/CoreTest.php', 'CoreTest', 'src/Core.php', 'matching test found for Core', $targets);
+        self::assertSame([['src/Core.php'], []], [$targets['CoreTest']->triggeredBy, $targets['CoreTest']->namedOnly]);
+        $targets = ChangedTestTargets::named('tests/CoreTest.php', 'src/Core.php', 'core.js', $targets);
+        self::assertSame([['src/Core.php'], []], [$targets['CoreTest']->triggeredBy, $targets['CoreTest']->namedOnly]);
+    }
+
+    /** The harness is read as the tests are: a check that leaves one out would plan fewer tests and pass. */
+    public function test_a_harness_that_cannot_be_read_is_an_error_naming_it(): void
+    {
+        $this->inTests(['Support/run.mjs' => "'core.js'", 'Unit/HarnessTest.php' => "'run.mjs'"]);
+        $picker = new ReferencingTests($this->root, static fn (string $path): string|false => str_ends_with($path, '.mjs') ? false : (string) file_get_contents($path));
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('cannot read ' . $this->root . '/packages/semitexa-foo/tests/Support/run.mjs');
+        $picker->planned(new ChangedFile('packages/semitexa-foo/src/Application/Static/js/core.js', ChangedFile::KIND_CLIENT_SCRIPT), []);
+    }
+
+    /** @param array<string, string> $files path in the package's tests => what stands in it */
+    private function inTests(array $files): void
+    {
+        foreach ($files as $path => $source) {
+            $this->write('packages/semitexa-foo/tests/' . $path, str_ends_with($path, '.php') ? "<?php\n\n{$source};\n" : $source);
+        }
+    }
+
+    /** @return list<string> the names of the tests, in the order of the plan */
+    private function plannedFor(ChangedFile $changed): array
+    {
+        return array_map(static fn (VerificationTarget $target): string => basename((string) $target->filePath, '.php'), $this->targets([$changed]));
+    }
+
+    /**
+     * @param list<ChangedFile> $changed
+     *
+     * @return list<VerificationTarget>
+     */
+    private function targets(array $changed): array
+    {
+        $plan = (new VerificationPlanner($this->root))->plan($changed, VerificationPlan::SCOPE_STANDARD);
+
+        return array_values(array_filter($plan->targets, static fn (VerificationTarget $target): bool => $target->type === VerificationTarget::TYPE_PHPUNIT));
     }
 }

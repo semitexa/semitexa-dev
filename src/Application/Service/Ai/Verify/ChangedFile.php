@@ -54,21 +54,22 @@ final readonly class ChangedFile
      *
      * Split out of KIND_NON_PHP so an edit to client JavaScript can trigger the
      * checks that only make sense for it, without a README change dragging the
-     * same work along. It behaves exactly like KIND_NON_PHP everywhere else:
-     * no PHPUnit target, no structural expansion.
+     * same work along. No structural expansion, as for KIND_NON_PHP; its PHPUnit
+     * targets are the tests that name it, as for a stylesheet, a template, a
+     * locale pack and a `*.sh` ({@see ReferencingTests::planned()}).
      */
     public const KIND_CLIENT_SCRIPT = 'client_script';
     /** A stylesheet: nothing fails on a token that does not exist, so a lint reads it. */
     public const KIND_STYLESHEET = 'stylesheet';
     /**
      * A module's or package's locale pack (View/locales/*.json): it fails silently, so a lint
-     * reads it (tk-verify-reads-locale-packs). Like KIND_NON_PHP everywhere else.
+     * reads it (tk-verify-reads-locale-packs), and the tests that name its folder.
      */
     public const KIND_LOCALE_PACK = 'locale_pack';
     /**
      * A shell script: any `*.sh`, and a file without an extension in a `bin`
      * directory (`bin/semitexa`). The path cannot say which shell runs it, so
-     * lint:shell-fallbacks reads the shebang. Like KIND_NON_PHP everywhere else.
+     * lint:shell-fallbacks reads the shebang, and the tests that name a `*.sh`.
      */
     public const KIND_SHELL_SCRIPT = 'shell_script';
     public const KIND_TEST         = 'test';

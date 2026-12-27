@@ -32,6 +32,13 @@ final class InstructionTargetsTest extends TestCase
         ]);
         self::assertSame(['packages/semitexa-x/src/Gone.php'], $deleted?->triggeredBy);
 
+        // It reads the instructions. A file that is only gone or renamed may be named in one, and is not read.
+        $both = $this->target([
+            new ChangedFile('AGENTS.md', ChangedFile::KIND_NON_PHP),
+            new ChangedFile('packages/semitexa-x/new.txt', ChangedFile::KIND_NON_PHP, ChangedFile::STATUS_RENAMED, 'packages/semitexa-x/old.txt'),
+        ]);
+        self::assertSame([['AGENTS.md', 'packages/semitexa-x/new.txt'], ['packages/semitexa-x/new.txt']], [$both?->triggeredBy, $both?->namedOnly]);
+
         self::assertNull($this->target([new ChangedFile('packages/semitexa-x/src/Kept.php', ChangedFile::KIND_PHP_OTHER)]));
         self::assertNull($this->target([new ChangedFile('AGENTS.md', ChangedFile::KIND_NON_PHP)], VerificationPlan::SCOPE_MINIMAL), 'a console boot: not at minimal');
     }
