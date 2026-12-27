@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Application\Service\Ai\Verify;
 
 /**
- * The tests written for a class that is not named after it.
+ * The tests written for a class that are not named after it, and the tests that read a file with no class in it
+ * ({@see planned()}).
  *
  * The planner picks a test by file name: `GetThingHandlerTest` for
  * `GetThingHandler`. A test named after what it checks (`UiFlowFindingsOutputTest`
@@ -25,7 +26,12 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify;
  */
 final class ReferencingTests
 {
-    /** @var array<string, array<string, string>> test root => project-relative test path => its source */
+    private const string TESTS = '~Test\.php\z~';
+
+    /** What stands beside the tests for their use: a trait, a class, the harness that runs a script in node. */
+    private const string SUPPORT = '~(?<!Test)\.(?:php|[cm]?js)\z~';
+
+    /** @var array<string, array<string, string>> which files of which test root => project-relative path => source */
     private array $sources = [];
 
     /** @var \Closure(string): (string|false) */
@@ -61,6 +67,62 @@ final class ReferencingTests
         // In path order: which of two same-named files keeps the class-name
         // target must not depend on the directory walk.
         ksort($found);
+
+        return $found;
+    }
+
+    /**
+     * The tests that name a script, a stylesheet, a template, a shell script or a locale pack. Such a change brought no test
+     * at all, and a signed check passed over a renamed function that four tests beside it knew by its old name
+     * (platform-ui#123).
+     *
+     * A test names the file by its whole file name, or it names a trait or a harness of its package's tests that does. A
+     * locale pack it names by its folder, for it reads all the languages there. A renamed file is looked for by its old name
+     * too, and one that is gone by the name it had. Left out: a file without an extension (`bin/semitexa` stands in the text
+     * of every command), a name put together from parts, and a test in another package.
+     *
+     * @param array<string, VerificationTarget> $phpunitTargets
+     *
+     * @return array<string, VerificationTarget>
+     */
+    public function planned(ChangedFile $file, array $phpunitTargets): array
+    {
+        $names = array_filter([self::calledIn($file, $file->path), self::calledIn($file, $file->originalPath)]);
+        if ($names === []) {
+            return $phpunitTargets;
+        }
+        $root = self::testRootOf($file->path);
+        foreach ($this->naming($names, $root, self::SUPPORT) as $support) {
+            $names[] = basename($support, '.php');
+        }
+        foreach ($this->naming($names, $root, self::TESTS) as $test) {
+            $phpunitTargets = ChangedTestTargets::found($test, basename($test, '.php'), $file->path, 'a test names ' . basename($file->path), $phpunitTargets);
+        }
+
+        return $phpunitTargets;
+    }
+
+    /** What a test calls a file with no class in it; null for a file nothing is looked for. */
+    private static function calledIn(ChangedFile $file, ?string $path): ?string
+    {
+        return match (true) {
+            $path === null || !in_array($file->kind, [ChangedFile::KIND_CLIENT_SCRIPT, ChangedFile::KIND_STYLESHEET, ChangedFile::KIND_TEMPLATE, ChangedFile::KIND_SHELL_SCRIPT, ChangedFile::KIND_LOCALE_PACK], true) => null,
+            $file->kind === ChangedFile::KIND_LOCALE_PACK => 'View/locales',
+            default => str_contains(basename($path), '.') ? basename($path) : null,
+        };
+    }
+
+    /**
+     * @param array<string> $names
+     *
+     * @return list<string> the paths of the files that name one of them, in order
+     */
+    private function naming(array $names, string $testRoot, string $files): array
+    {
+        // Whole names: neither `ui-core.js` nor `core.json` names `core.js`.
+        $pattern = '~(?<![\w.-])(?:' . implode('|', array_map(static fn (string $name): string => preg_quote($name, '~'), $names)) . ')(?![\w-]|\.\w)~';
+        $found = array_keys(array_filter($this->sourcesIn($testRoot, $files), static fn (string $source): bool => preg_match($pattern, $source) === 1));
+        sort($found);
 
         return $found;
     }
@@ -110,22 +172,23 @@ final class ReferencingTests
     }
 
     /** @return array<string, string> */
-    private function sourcesIn(string $testRoot): array
+    private function sourcesIn(string $testRoot, string $files = self::TESTS): array
     {
-        if (isset($this->sources[$testRoot])) {
-            return $this->sources[$testRoot];
+        $key = $testRoot . ' ' . $files;
+        if (isset($this->sources[$key])) {
+            return $this->sources[$key];
         }
         $dir = $this->projectRoot . '/' . $testRoot;
         $sources = [];
         if (is_dir($dir)) {
             foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)) as $entry) {
-                if ($entry instanceof \SplFileInfo && $entry->isFile() && str_ends_with($entry->getFilename(), 'Test.php')) {
+                if ($entry instanceof \SplFileInfo && $entry->isFile() && preg_match($files, $entry->getFilename()) === 1) {
                     $sources[ltrim(substr($entry->getPathname(), strlen($this->projectRoot)), '/')] = $this->contents($entry->getPathname());
                 }
             }
         }
 
-        return $this->sources[$testRoot] = $sources;
+        return $this->sources[$key] = $sources;
     }
 
     /** @throws \RuntimeException a file that exists and cannot be read: skipping it would plan fewer tests and pass */
@@ -133,7 +196,7 @@ final class ReferencingTests
     {
         $source = ($this->read)($file);
         if ($source === false) {
-            throw new \RuntimeException("cannot read {$file}: ai:verify cannot tell which tests name the changed class");
+            throw new \RuntimeException("cannot read {$file}: ai:verify cannot tell which tests name the changed class or file");
         }
 
         return $source;

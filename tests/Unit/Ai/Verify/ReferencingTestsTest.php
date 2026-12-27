@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Tests\Unit\Ai\Verify;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFile;
+use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFileClassifier;
 use Semitexa\Dev\Application\Service\Ai\Verify\ReferencingTests;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationPlan;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationPlanner;
@@ -56,9 +58,7 @@ final class ReferencingTestsTest extends TestCase
     /** @param list<string> $changed @return list<VerificationTarget> */
     private function phpunitTargets(array $changed): array
     {
-        $plan = (new VerificationPlanner($this->root))->plan(array_map(static fn (string $path): ChangedFile => new ChangedFile($path, ChangedFile::KIND_COMMAND), $changed), VerificationPlan::SCOPE_STANDARD);
-
-        return array_values(array_filter($plan->targets, static fn (VerificationTarget $target): bool => $target->type === VerificationTarget::TYPE_PHPUNIT));
+        return $this->targets(array_map(static fn (string $path): ChangedFile => new ChangedFile($path, ChangedFile::KIND_COMMAND), $changed));
     }
 
     public function test_a_test_that_imports_the_class_is_planned_though_it_is_named_after_something_else(): void
@@ -244,5 +244,111 @@ final class ReferencingTestsTest extends TestCase
 
         // A file that is not there is not an error; it has no class to look for.
         self::assertSame([], (new ReferencingTests($this->root, $unreadable('anything')))->of('packages/semitexa-foo/src/Deleted.php'));
+    }
+
+    /**
+     * A script that was changed brought no test at all: a renamed function went out with four red tests beside it
+     * (platform-ui#123, tk-verify-changed-script-brings-no-tests).
+     *
+     * @param array<string, string> $inTests path => source
+     * @param list<string> $planned
+     */
+    #[DataProvider('filesWithoutAClass')]
+    public function test_a_test_that_names_a_file_without_a_class_is_planned(string $changed, array $inTests, array $planned): void
+    {
+        $this->inTests($inTests);
+
+        self::assertSame($planned, $this->plannedFor((new ChangedFileClassifier())->classify($changed)));
+    }
+
+    /** @return iterable<string, array{string, array<string, string>, list<string>}> */
+    public static function filesWithoutAClass(): iterable
+    {
+        $package = 'packages/semitexa-foo/';
+        $script = $package . 'src/Application/Static/js/core.js';
+
+        yield 'by its whole name' => [$script, [
+            'Unit/WiringTest.php' => "file_get_contents(__DIR__ . '/../../src/Application/Static/js/core.js')",
+            'Unit/CatalogTest.php' => "['core.js']",
+            'Unit/OthersTest.php' => "['ui-core.js', 'my.core.js', 'core.js.map', 'core.json', 'core-js', 'score.js']",
+        ], ['CatalogTest', 'WiringTest']];
+        yield 'through a harness and through a trait' => [$script, [
+            'Support/run.mjs' => "readFileSync('../../src/Application/Static/js/core.js')",
+            'Support/RunsTheScript.php' => "trait RunsTheScript { const SCRIPT = 'core.js'; }",
+            'Support/RunsTwice.php' => 'trait RunsTwice { use RunsTheScript; }',
+            'Unit/HarnessTest.php' => "exec('node ../Support/run.mjs')",
+            'Unit/TraitTest.php' => 'use Acme\\Foo\\Tests\\Support\\RunsTheScript;',
+            'Unit/TwoStepsAwayTest.php' => 'use RunsTwice;',
+            'Unit/AnotherTraitTest.php' => 'use AlsoRunsTheScript, RunsTheScripts;',
+        ], ['HarnessTest', 'TraitTest']];
+        yield 'a stylesheet' => [$package . 'src/Application/Static/css/zones.css', ['Unit/ZonesTest.php' => "'css/zones.css'"], ['ZonesTest']];
+        yield 'a template' => [$package . 'src/Application/View/templates/shell.html.twig', ['Unit/ShellTest.php' => "'@project-layouts-Foo/shell.html.twig'"], ['ShellTest']];
+        yield 'a shell script' => [$package . 'resources/install.sh', ['Unit/InstallTest.php' => "'resources/install.sh'"], ['InstallTest']];
+        yield 'a locale pack, by its folder' => [$package . 'src/Application/View/locales/uk.json', [
+            'Unit/WordsTest.php' => "glob(__DIR__ . '/../../src/Application/View/locales/*.json')",
+            'Unit/AnotherTest.php' => "'uk.json'",
+        ], ['WordsTest']];
+        yield 'nothing by the word of every command' => [$package . 'bin/semitexa', ['Unit/HelpTest.php' => "'bin/semitexa server:start'"], []];
+        yield 'nothing for a file that no test runs' => [$package . 'composer.json', ['Unit/ManifestTest.php' => "'composer.json'"], []];
+        yield 'nothing in the tests of another package' => ['packages/semitexa-bar/src/Application/Static/js/core.js', ['Unit/WiringTest.php' => "'core.js'"], []];
+    }
+
+    public function test_a_script_that_was_renamed_or_removed_brings_the_tests_that_name_it_as_it_was(): void
+    {
+        $this->inTests(['Unit/OldTest.php' => "'js/core.js'", 'Unit/NewTest.php' => "'js/runtime.js'"]);
+        $static = 'packages/semitexa-foo/src/Application/Static/js/';
+
+        self::assertSame(['NewTest', 'OldTest'], $this->plannedFor(new ChangedFile($static . 'runtime.js', ChangedFile::KIND_CLIENT_SCRIPT, ChangedFile::STATUS_RENAMED, $static . 'core.js')));
+        self::assertSame(['OldTest'], $this->plannedFor(new ChangedFile($static . 'core.js', ChangedFile::KIND_CLIENT_SCRIPT, ChangedFile::STATUS_DELETED)));
+    }
+
+    public function test_one_test_that_names_two_changed_files_is_planned_once_and_reads_both(): void
+    {
+        $this->inTests(['Unit/WiringTest.php' => "['js/core.js', 'css/zones.css']"]);
+        $static = 'packages/semitexa-foo/src/Application/Static/';
+        $targets = $this->targets([new ChangedFile($static . 'css/zones.css', ChangedFile::KIND_STYLESHEET), new ChangedFile($static . 'js/core.js', ChangedFile::KIND_CLIENT_SCRIPT)]);
+
+        self::assertCount(1, $targets);
+        self::assertSame(
+            ['packages/semitexa-foo/tests/Unit/WiringTest.php', 'a test names zones.css', [$static . 'css/zones.css', $static . 'js/core.js']],
+            [$targets[0]->filePath, $targets[0]->reason, $targets[0]->triggeredBy],
+        );
+    }
+
+    /** The harness is read as the tests are: a check that leaves one out would plan fewer tests and pass. */
+    public function test_a_harness_that_cannot_be_read_is_an_error_naming_it(): void
+    {
+        $this->inTests(['Support/run.mjs' => "'core.js'", 'Unit/HarnessTest.php' => "'run.mjs'"]);
+        $picker = new ReferencingTests($this->root, static fn (string $path): string|false => str_ends_with($path, '.mjs') ? false : (string) file_get_contents($path));
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('cannot read ' . $this->root . '/packages/semitexa-foo/tests/Support/run.mjs');
+        $picker->planned(new ChangedFile('packages/semitexa-foo/src/Application/Static/js/core.js', ChangedFile::KIND_CLIENT_SCRIPT), []);
+    }
+
+    /** @param array<string, string> $files path in the package's tests => what stands in it */
+    private function inTests(array $files): void
+    {
+        foreach ($files as $path => $source) {
+            $this->write('packages/semitexa-foo/tests/' . $path, str_ends_with($path, '.php') ? "<?php\n\n{$source};\n" : $source);
+        }
+    }
+
+    /** @return list<string> the names of the tests, in the order of the plan */
+    private function plannedFor(ChangedFile $changed): array
+    {
+        return array_map(static fn (VerificationTarget $target): string => basename((string) $target->filePath, '.php'), $this->targets([$changed]));
+    }
+
+    /**
+     * @param list<ChangedFile> $changed
+     *
+     * @return list<VerificationTarget>
+     */
+    private function targets(array $changed): array
+    {
+        $plan = (new VerificationPlanner($this->root))->plan($changed, VerificationPlan::SCOPE_STANDARD);
+
+        return array_values(array_filter($plan->targets, static fn (VerificationTarget $target): bool => $target->type === VerificationTarget::TYPE_PHPUNIT));
     }
 }

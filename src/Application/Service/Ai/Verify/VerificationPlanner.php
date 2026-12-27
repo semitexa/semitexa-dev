@@ -164,6 +164,7 @@ final class VerificationPlanner
                 // deferred: true is now a lie, with no file left to notice it.
                 if ($effectiveScope !== VerificationPlan::SCOPE_MINIMAL) {
                     $this->collectLintsForFile($file, $effectiveScope, $lintsByCommand, onlyCrossFile: true);
+                    $phpunitTargets = $this->referencingTests->planned($file, $phpunitTargets); // a script a test still names
                 }
 
                 continue;
@@ -709,8 +710,8 @@ final class VerificationPlanner
             return;
         }
 
-        if (in_array($file->kind, [ChangedFile::KIND_NON_PHP, ChangedFile::KIND_LOCALE_PACK, ChangedFile::KIND_SHELL_SCRIPT, ChangedFile::KIND_CLIENT_SCRIPT, ChangedFile::KIND_TEMPLATE], true)) {
-            $phpunitTargets = RatchetRecordTargets::with($file, $phpunitTargets, $this->projectRoot);
+        if (in_array($file->kind, [ChangedFile::KIND_NON_PHP, ChangedFile::KIND_LOCALE_PACK, ChangedFile::KIND_SHELL_SCRIPT, ChangedFile::KIND_CLIENT_SCRIPT, ChangedFile::KIND_STYLESHEET, ChangedFile::KIND_TEMPLATE], true)) {
+            $phpunitTargets = $this->referencingTests->planned($file, RatchetRecordTargets::with($file, $phpunitTargets, $this->projectRoot));
             return;
         }
 
