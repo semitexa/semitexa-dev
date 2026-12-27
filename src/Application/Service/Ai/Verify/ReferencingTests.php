@@ -29,7 +29,7 @@ final class ReferencingTests
     private const string TESTS = '~Test\.php\z~';
 
     /** What stands beside the tests for their use: a trait, a class, the harness that runs a script in node. */
-    private const string SUPPORT = '~(?<!Test)\.(?:php|[cm]?js)\z~';
+    private const string SUPPORT = '~(?:(?<!Test)\.php|\.[cm]?js)\z~';
 
     /** @var array<string, array<string, string>> which files of which test root => project-relative path => source */
     private array $sources = [];
@@ -78,8 +78,10 @@ final class ReferencingTests
      *
      * A test names the file by its whole file name, or it names a trait or a harness of its package's tests that does. A
      * locale pack it names by its folder, for it reads all the languages there. A renamed file is looked for by its old name
-     * too, and one that is gone by the name it had. Left out: a file without an extension (`bin/semitexa` stands in the text
-     * of every command), a name put together from parts, and a test in another package.
+     * too, as what it was and where it was, and one that is gone by the name it had. Left out: a file without an extension
+     * (`bin/semitexa` stands in the text of every command), a name put together from parts, and a test in another package.
+     *
+     * A name may stand in a comment, so the file does not count as read by such a test ({@see VerificationTarget::$namedOnly}).
      *
      * @param array<string, VerificationTarget> $phpunitTargets
      *
@@ -87,33 +89,35 @@ final class ReferencingTests
      */
     public function planned(ChangedFile $file, array $phpunitTargets): array
     {
-        $names = array_filter([self::calledIn($file, $file->path), self::calledIn($file, $file->originalPath)]);
-        if ($names === []) {
-            return $phpunitTargets;
-        }
-        $root = self::testRootOf($file->path);
-        foreach ($this->naming($names, $root, self::SUPPORT) as $support) {
-            $names[] = basename($support, '.php');
-        }
-        foreach ($this->naming($names, $root, self::TESTS) as $test) {
-            $phpunitTargets = ChangedTestTargets::found($test, basename($test, '.php'), $file->path, 'a test names ' . basename($file->path), $phpunitTargets);
+        foreach (array_filter([$file->path, $file->originalPath]) as $path) {
+            $name = self::calledIn($path);
+            if ($name === null) {
+                continue;
+            }
+            $names = [$name];
+            foreach ($this->naming([$name], self::testRootOf($path), self::SUPPORT) as $support) {
+                array_push($names, basename($support), basename($support, '.php')); // its file, and the class or trait in it
+            }
+            foreach ($this->naming($names, self::testRootOf($path), self::TESTS) as $test) {
+                $phpunitTargets = ChangedTestTargets::named($test, $file->path, basename($path), $phpunitTargets);
+            }
         }
 
         return $phpunitTargets;
     }
 
     /** What a test calls a file with no class in it; null for a file nothing is looked for. */
-    private static function calledIn(ChangedFile $file, ?string $path): ?string
+    private static function calledIn(string $path): ?string
     {
-        return match (true) {
-            $path === null || !in_array($file->kind, [ChangedFile::KIND_CLIENT_SCRIPT, ChangedFile::KIND_STYLESHEET, ChangedFile::KIND_TEMPLATE, ChangedFile::KIND_SHELL_SCRIPT, ChangedFile::KIND_LOCALE_PACK], true) => null,
-            $file->kind === ChangedFile::KIND_LOCALE_PACK => 'View/locales',
-            default => str_contains(basename($path), '.') ? basename($path) : null,
+        return match ((new ChangedFileClassifier())->classify($path)->kind) {
+            ChangedFile::KIND_LOCALE_PACK => 'View/locales',
+            ChangedFile::KIND_CLIENT_SCRIPT, ChangedFile::KIND_STYLESHEET, ChangedFile::KIND_TEMPLATE, ChangedFile::KIND_SHELL_SCRIPT => str_contains(basename($path), '.') ? basename($path) : null,
+            default => null,
         };
     }
 
     /**
-     * @param array<string> $names
+     * @param list<string> $names
      *
      * @return list<string> the paths of the files that name one of them, in order
      */

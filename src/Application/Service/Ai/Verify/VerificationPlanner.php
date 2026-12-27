@@ -701,6 +701,7 @@ final class VerificationPlanner
      */
     private function collectPhpunitForFile(ChangedFile $file, array &$phpunitTargets): void
     {
+        $phpunitTargets = $this->referencingTests->planned($file, $phpunitTargets);
         if ($file->kind === ChangedFile::KIND_TEST) {
             $className = $this->testClassFromPath($file->path);
             if ($className === null) {
@@ -711,7 +712,7 @@ final class VerificationPlanner
         }
 
         if (in_array($file->kind, [ChangedFile::KIND_NON_PHP, ChangedFile::KIND_LOCALE_PACK, ChangedFile::KIND_SHELL_SCRIPT, ChangedFile::KIND_CLIENT_SCRIPT, ChangedFile::KIND_STYLESHEET, ChangedFile::KIND_TEMPLATE], true)) {
-            $phpunitTargets = $this->referencingTests->planned($file, RatchetRecordTargets::with($file, $phpunitTargets, $this->projectRoot));
+            $phpunitTargets = RatchetRecordTargets::with($file, $phpunitTargets, $this->projectRoot);
             return;
         }
 

@@ -138,6 +138,7 @@ final class ProjectGuardTargets
                 triggeredBy: $instructionTriggers,
                 commandName: 'docs:lint',
                 commandInput: ['--instructions' => true],
+                namedOnly: array_values(array_filter($instructionTriggers, static fn (string $path): bool => !self::isInstruction($path))),
             );
         }
 

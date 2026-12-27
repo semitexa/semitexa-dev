@@ -17,7 +17,8 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify;
  * AND ran to a pass or a fail: a planned check skipped because its command is
  * absent (docs:lint without semitexa/docs) read nothing. The structural targets
  * below select every file and read none of them, and lint:var-artifacts reads
- * a path's git status, not its content. A
+ * a path's git status, not its content. A target that a file brought by its
+ * name alone ({@see VerificationTarget::$namedOnly}) need not read it either. A
  * DIRECTORY (`--all`, or `--files=packages/x`) is a request about structure,
  * so for it the structural check is the content check, and it is not counted.
  */
@@ -64,7 +65,7 @@ final readonly class CoverageGap
             if (!$result->completed() || in_array($target->type, self::STRUCTURAL_ONLY, true) || in_array($target->id, self::PATH_ONLY_IDS, true) || in_array($target->id, self::ADVISORY_IDS, true)) {
                 continue;
             }
-            foreach ($target->triggeredBy as $path) {
+            foreach (array_diff($target->triggeredBy, $target->namedOnly) as $path) {
                 $checked[$path] = true;
             }
         }

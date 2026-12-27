@@ -69,17 +69,7 @@ final class RatchetRecordTargets
         if ($reader === null) {
             return $phpunitTargets;
         }
-        $class = basename($reader, '.php');
-        $planned = $phpunitTargets[$class] ?? null;
-        $phpunitTargets[$class] = new VerificationTarget(
-            type: VerificationTarget::TYPE_PHPUNIT,
-            id: "phpunit:{$class}",
-            reason: $planned !== null ? $planned->reason : 'a ratchet record changed: the test that reads it and fails when it is malformed',
-            triggeredBy: array_values(array_unique([...($planned !== null ? $planned->triggeredBy : []), $file->path])),
-            filePath: $planned !== null && $planned->filePath !== null ? $planned->filePath : $reader,
-            testFilter: $class,
-        );
 
-        return $phpunitTargets;
+        return ChangedTestTargets::found($reader, basename($reader, '.php'), $file->path, 'a ratchet record changed: the test that reads it and fails when it is malformed', $phpunitTargets);
     }
 }
