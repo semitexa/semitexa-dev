@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Application\Service\Ai\Verify;
 
 use Semitexa\Core\Attribute\AsResource;
+use Semitexa\Core\Attribute\RouteExposure;
 use Semitexa\Core\Attribute\TransportType;
 use Semitexa\Core\Auth\PayloadAccessType;
 use Semitexa\Core\Discovery\AttributeDiscovery;
@@ -20,14 +21,20 @@ use Semitexa\Ssr\Application\Service\Layout\LayoutSlotRegistry;
  * (tk-verify-never-opens-a-changed-sign-in-page). Each named by the module it belongs
  * to, as routes:list names it ("semitexa-demo" for a package, the module's own
  * name for one under src/modules).
+ *
+ * A page with a parameter is listed with it, for {@see PageCheckTargets} to say that it was not opened, and once more at
+ * each address the project names for it ({@see NamedPages}). A named address no page answers at is listed with the reason.
  */
 final class PageRoutes
 {
     private const ACTIONS = '#/(?:log-?out|sign-?out|start|callback|submit|delete|remove|unsubscribe|confirm|verify|reset|export|download)$#i';
     private const SIGN_IN = '#/(?:log-?in|sign-?in)$#i';
 
-    /** @return list<array{path: string, module: string, file: string, template: string, slots: list<string>, sources: list<string>}> */
-    public static function of(?AttributeDiscovery $discovery, ?ModuleRegistry $modules, bool $signedIn = false): array
+    /**
+     * @param list<string> $named the addresses the project names, {@see NamedPages::of()}
+     * @return list<array{path: string, module: string, file: string, template: string, slots: list<string>, sources: list<string>, named?: true, problem?: string, blocks?: bool}>
+     */
+    public static function of(?AttributeDiscovery $discovery, ?ModuleRegistry $modules, bool $signedIn = false, array $named = []): array
     {
         if ($discovery === null) {
             return [];
@@ -35,29 +42,94 @@ final class PageRoutes
 
         $routes = [];
         // Enriched: with the response class and the handlers, whose files sourcesOf() reads.
-        foreach ($discovery->getEnrichedRoutes() as $route) {
-            if (self::isPage($route, $signedIn)) {
-                $class = (string) ($route['class'] ?? '');
-                $routes[] = [
-                    'path' => (string) $route['path'],
-                    'module' => $modules?->getModuleNameForClass($class) ?? 'project',
-                    // Where the route is declared: a page check tells a server that has
-                    // not loaded it yet from a route that answers 404 (tk-page-check-stale-route).
-                    'file' => class_exists($class) ? (string) (new \ReflectionClass($class))->getFileName() : '',
-                    // What the page renders: a changed template opens the pages that render it,
-                    // not its package's shortest paths (tk-verify-page-check-off-site-redirect-incomplete).
-                    'template' => self::templateOf($route['responseClass'] ?? $route['responseWith'] ?? null),
-                    // And what its slots render: a slot's template is named by the slot, not by the page's
-                    // template (tk-verify-page-targeting-misses-slot-templates).
-                    'slots' => self::slotTemplatesOf($route['responseClass'] ?? $route['responseWith'] ?? null),
-                    // And the PHP that answers it: a handler hands its resource a template by name, which no
-                    // template and no attribute says (tk-verify-page-plan-misses-the-page-a-demo-template-renders).
-                    'sources' => self::sourcesOf($route),
-                ];
+        $all = $discovery->getEnrichedRoutes();
+        foreach ($all as $route) {
+            $path = is_string($route['path'] ?? null) ? $route['path'] : '';
+            if (self::isPage(['path' => (string) preg_replace('/\{[^}]*\}/', '1', $path)] + $route, $signedIn)) {
+                $routes[] = self::described($route, $path, $modules);
             }
+        }
+        foreach ($named as $address) {
+            array_push($routes, ...self::namedRoutes($address, $all, $modules, $signedIn));
         }
 
         return $routes;
+    }
+
+    /**
+     * What a named address opens, host by host: the first route that answers there, as the router takes it, or why it
+     * is not opened. That blocks when the address is a page on no host. Behind a sign-in it blocks nobody: without an
+     * account a protected page is never opened, named or not.
+     *
+     * @param list<array<string, mixed>> $all
+     * @return non-empty-list<array{path: string, module: string, file: string, template: string, slots: list<string>, sources: list<string>, named?: true, problem?: string, blocks?: bool}>
+     */
+    private static function namedRoutes(string $address, array $all, ?ModuleRegistry $modules, bool $signedIn): array
+    {
+        $malformed = NamedPages::malformed($address);
+        $path = NamedPages::pathOf($address);
+        $answering = [];
+        foreach ($malformed === null ? NamedPages::answering($path, $all) : [] as $route) {
+            $answering[PageHosts::forModule(self::moduleOf($route, $modules)) ?? ''] ??= ['path' => $path] + $route;
+        }
+        if ($answering === []) {
+            return [self::notOpened($address, '', $malformed ?? 'no GET route answers there', true)];
+        }
+        $somewhere = array_filter($answering, static fn (array $route): bool => self::isOpened($route, true)) !== [];
+
+        return array_map(static fn (array $route): array => match (true) {
+            self::isOpened($route, $signedIn) => self::described($route, $address, $modules) + ['named' => true],
+            self::isOpened($route, true) => self::notOpened($address, self::moduleOf($route, $modules), 'it is behind a sign-in: set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site, and the check signs in', false),
+            default => self::notOpened($address, self::moduleOf($route, $modules), 'what answers there is no page the check opens (it streams, gives no HTML, acts when opened, or is for a machine)', !$somewhere),
+        }, array_values($answering));
+    }
+
+    /**
+     * Whether the check opens it: by what the route says, and by its path, as the plan asks. An API may say nothing of what it gives.
+     *
+     * @param array<string, mixed> $route at the address's own path
+     */
+    private static function isOpened(array $route, bool $account): bool
+    {
+        return self::isPage($route, $account) && is_string($route['path'] ?? null) && PageCheckTargets::isPage($route['path']);
+    }
+
+    /** @return array{path: string, module: string, file: string, template: string, slots: list<string>, sources: list<string>, problem: string, blocks: bool} */
+    private static function notOpened(string $address, string $module, string $problem, bool $blocks): array
+    {
+        return ['path' => $address, 'module' => $module, 'file' => '', 'template' => '', 'slots' => [], 'sources' => [], 'problem' => $problem, 'blocks' => $blocks];
+    }
+
+    /** @param array<string, mixed> $route */
+    private static function moduleOf(array $route, ?ModuleRegistry $modules): string
+    {
+        return $modules?->getModuleNameForClass(is_string($route['class'] ?? null) ? $route['class'] : '') ?? 'project';
+    }
+
+    /**
+     * @param array<string, mixed> $route
+     * @return array{path: string, module: string, file: string, template: string, slots: list<string>, sources: list<string>}
+     */
+    private static function described(array $route, string $path, ?ModuleRegistry $modules): array
+    {
+        $class = is_string($route['class'] ?? null) ? $route['class'] : '';
+
+        return [
+            'path' => $path,
+            'module' => self::moduleOf($route, $modules),
+            // Where the route is declared: a page check tells a server that has
+            // not loaded it yet from a route that answers 404 (tk-page-check-stale-route).
+            'file' => class_exists($class) ? (string) (new \ReflectionClass($class))->getFileName() : '',
+            // What the page renders: a changed template opens the pages that render it,
+            // not its package's shortest paths (tk-verify-page-check-off-site-redirect-incomplete).
+            'template' => self::templateOf($route['responseClass'] ?? $route['responseWith'] ?? null),
+            // And what its slots render: a slot's template is named by the slot, not by the page's
+            // template (tk-verify-page-targeting-misses-slot-templates).
+            'slots' => self::slotTemplatesOf($route['responseClass'] ?? $route['responseWith'] ?? null),
+            // And the PHP that answers it: a handler hands its resource a template by name, which no
+            // template and no attribute says (tk-verify-page-plan-misses-the-page-a-demo-template-renders).
+            'sources' => self::sourcesOf($route),
+        ];
     }
 
     /** The template the route's resource names in #[AsResource], '' when it names none. */
@@ -151,6 +223,10 @@ final class PageRoutes
         }
         if (preg_match(self::SIGN_IN, rtrim($path, '/')) === 1 && self::templateOf($route['responseClass'] ?? $route['responseWith'] ?? null) === '') {
             return false; // it sends the visitor on to where the sign-in is
+        }
+        // Reached only by name through HUG: no address opens it, whatever path it has.
+        if (($route['exposure'] ?? null) === RouteExposure::Hug->value) {
+            return false;
         }
         // A route that streams (an SSE feed, a raw stream) answers a live connection, not a document; it says so in its transport.
         $transport = $route['transport'] ?? null;

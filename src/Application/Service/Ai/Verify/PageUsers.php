@@ -58,7 +58,7 @@ final class PageUsers
     private readonly \Closure $read;
 
     /**
-     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>}> $routes
+     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, problem?: string}> $routes one with a problem is not opened
      * @param (\Closure(string): (string|false))|null $read how a file is read; tests give one that fails
      */
     public function __construct(
@@ -97,7 +97,7 @@ final class PageUsers
     }
 
     /**
-     * The pages built on the package $file belongs to, when that package has no route: their
+     * The pages built on the package $file belongs to, when that package has no route that can be opened: their
      * chain extends one of its layouts or links its asset. Worth opening for any of its files,
      * and proof of none: a page on a sibling layout does not render the changed one (review,
      * dev#312), and a stylesheet is judged by what the page loaded.
@@ -116,7 +116,7 @@ final class PageUsers
      */
     public function builtOnRoutes(string $file): array
     {
-        if (preg_match('#^((?:packages/semitexa-|vendor/semitexa/)([^/]+))/#', $file, $m) !== 1 || in_array('semitexa-' . $m[2], array_column($this->routes, 'module'), true)) {
+        if (preg_match('#^((?:packages/semitexa-|vendor/semitexa/)([^/]+))/#', $file, $m) !== 1 || in_array('semitexa-' . $m[2], array_column(array_filter($this->routes, static fn (array $r): bool => !isset($r['problem']) && !str_contains($r['path'], '{')), 'module'), true)) {
             return [];
         }
         [$aliases, $assetModules] = $this->namesOf($this->projectRoot . '/' . $m[1]);

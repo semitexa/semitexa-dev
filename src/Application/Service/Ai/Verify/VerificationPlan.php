@@ -32,7 +32,7 @@ final readonly class VerificationPlan
     public function opensPages(): bool
     {
         foreach ($this->targets as $target) {
-            if ($target->type === VerificationTarget::TYPE_PAGE) {
+            if (PageCheckTargets::isOpened($target)) {
                 return true;
             }
         }

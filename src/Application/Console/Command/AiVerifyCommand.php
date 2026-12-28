@@ -201,11 +201,13 @@ final class AiVerifyCommand extends BaseCommand
             $paths,
         );
         /** @var list<ChangedFile> $changed */
+        // Before the plan reads them (composer.json names pages) and the targets check them: a file edited before the receipt is written must not ride on this verdict.
+        $treeBefore = (new \Semitexa\Dev\Application\Service\Ai\Verify\Receipt\VerifyReceipts($projectRoot))->fingerprintOf(\Semitexa\Dev\Application\Service\Ai\Verify\Receipt\CommitCoverage::names($changed));
 
-        $planner = new VerificationPlanner($projectRoot, $classifier, pageRoutes: \Semitexa\Dev\Application\Service\Ai\Verify\PageRoutes::of($this->attributeDiscovery, $this->moduleRegistry, \Semitexa\Dev\Application\Service\Ai\Verify\PageRoutes::signedIn()));
+        $planner = new VerificationPlanner($projectRoot, $classifier, pageRoutes: \Semitexa\Dev\Application\Service\Ai\Verify\PageRoutes::of($this->attributeDiscovery, $this->moduleRegistry, \Semitexa\Dev\Application\Service\Ai\Verify\PageRoutes::signedIn(), \Semitexa\Dev\Application\Service\Ai\Verify\NamedPages::of($projectRoot)));
         $plan = $planner->plan($changed, $scope, (bool) $input->getOption('all'), $baseRef = is_string($input->getOption('git-ref')) && $input->getOption('git-ref') !== '' ? $input->getOption('git-ref') : null);
         if ((bool) $input->getOption('list-pages')) {
-            $output->writeln(implode("\n", array_map(\Semitexa\Dev\Application\Service\Ai\Verify\PageHosts::line(...), array_values(array_filter($plan->targets, static fn (VerificationTarget $t): bool => $t->type === VerificationTarget::TYPE_PAGE)))), OutputInterface::OUTPUT_RAW);
+            $output->writeln(implode("\n", array_map(\Semitexa\Dev\Application\Service\Ai\Verify\PageHosts::line(...), array_values(array_filter($plan->targets, \Semitexa\Dev\Application\Service\Ai\Verify\PageCheckTargets::isOpened(...))))), OutputInterface::OUTPUT_RAW);
             return self::SUCCESS;
         }
         if ((bool) $input->getOption('list-e2e')) {
@@ -219,8 +221,6 @@ final class AiVerifyCommand extends BaseCommand
             return self::FAILURE;
         }
         $executor = new VerificationExecutor($app, $projectRoot, $recorder = new \Semitexa\Dev\Application\Service\Ai\Verify\Receipt\RecordingProcessRunner(new \Semitexa\Dev\Application\Service\Ai\Verify\ShellProcessRunner()), baseRef: $baseRef, uiFlow: new \Semitexa\Dev\Application\Service\Ai\Verify\UiFlowCheck($this->connections, projectRoot: $projectRoot));
-        // What the targets are about to check: a file edited before the receipt is written must not ride on this verdict.
-        $treeBefore = (new \Semitexa\Dev\Application\Service\Ai\Verify\Receipt\VerifyReceipts($projectRoot))->fingerprintOf(\Semitexa\Dev\Application\Service\Ai\Verify\Receipt\CommitCoverage::names($plan->changedFiles));
         $results = $executor->execute($plan);
 
         $verdict = CoverageGap::of($plan, $results, $this->getProjectRoot())->adjust($this->verdict($results));
