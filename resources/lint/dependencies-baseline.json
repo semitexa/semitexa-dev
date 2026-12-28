@@ -39,9 +39,6 @@
         ],
         "semitexa/testing -> semitexa/platform-user": [
             "src/Application/Service/E2e/Fixture/SignInOwnerFixture.php"
-        ],
-        "semitexa/webhooks -> semitexa/auth": [
-            "src/Auth/WebhookAuthHandler.php"
         ]
     }
 }
