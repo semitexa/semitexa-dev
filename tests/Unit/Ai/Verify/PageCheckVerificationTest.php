@@ -245,6 +245,46 @@ final class PageCheckVerificationTest extends TestCase
         self::assertSame('/ answers 302 to /gallery, checked there in light and dark: no finding; to have the page itself opened, set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site', $result->signal);
     }
 
+    /** tk-verify-signed-in-pages-edges: only the template changed, the page it was opened for is another one now, and the skip let it through unseen. */
+    #[Test]
+    public function a_redirect_does_not_show_the_template_the_page_was_opened_for(): void
+    {
+        $template = 'src/modules/Site/src/Application/View/templates/pages/home.html.twig';
+        $view = ['status' => 200, 'firstStatus' => 302, 'html' => true, 'findings' => [], 'stylesheets' => [], 'landed' => '/gallery'];
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/', 'modes' => ['light' => $view, 'dark' => $view]]));
+        $result = $this->check('/', 'run-1', [$template]);
+        self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$result->status, $result->required]);
+        self::assertSame('/ answers 302 to /gallery, checked there in light and dark: no finding, which does not say that home.html.twig was shown', $result->signal);
+
+        // With no account given for a sign-in the page is no fault of the change, as before.
+        $view = ['signIn' => 'needed'] + $view;
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/', 'modes' => ['light' => $view, 'dark' => $view]]));
+        self::assertFalse($this->check('/', 'run-1', [$template])->required);
+    }
+
+    /**
+     * tk-verify-signed-in-pages-edges: every protected page may be chosen, and one the account has no access to is not
+     * broken by the change.
+     *
+     * @param list<string> $findings
+     */
+    #[Test]
+    #[TestWith([403, 'done', '/users', VerificationResult::STATUS_INCOMPLETE, '/users was NOT checked: HTTP 403 in light (the account of CMS_E2E_EMAIL may not open it: give the check one that may); HTTP 403 in dark (the account of CMS_E2E_EMAIL may not open it: give the check one that may)'])]
+    #[TestWith([403, null, '/users', VerificationResult::STATUS_FAIL, '/users — light: HTTP 403; dark: HTTP 403'])]
+    #[TestWith([404, 'done', '/users', VerificationResult::STATUS_FAIL, '/users — light: HTTP 404; dark: HTTP 404'])]
+    #[TestWith([401, 'refused', '/login', VerificationResult::STATUS_INCOMPLETE, '/users was NOT checked: redirected to /login in light (it did not let the account of CMS_E2E_EMAIL in); redirected to /login in dark (it did not let the account of CMS_E2E_EMAIL in)'])]
+    #[TestWith([401, 'refused', '/users', VerificationResult::STATUS_INCOMPLETE, '/users was NOT checked: asks to sign in, in light (it did not let the account of CMS_E2E_EMAIL in); asks to sign in, in dark (it did not let the account of CMS_E2E_EMAIL in)', ['html-has-lang x1']])]
+    #[TestWith([401, null, '/users', VerificationResult::STATUS_FAIL, '/users — light: HTTP 401; dark: HTTP 401'])]
+    #[TestWith([500, 'refused', '/users', VerificationResult::STATUS_FAIL, '/users — asks to sign in, in light (it did not let the account of CMS_E2E_EMAIL in); asks to sign in, in dark (it did not let the account of CMS_E2E_EMAIL in); light: HTTP 500; dark: HTTP 500'])]
+    public function what_the_accounts_sign_in_or_rights_kept_from_view_is_no_failure_of_the_change(int $status, ?string $signIn, string $landed, string $verdict, string $says, array $findings = []): void
+    {
+        $view = ['status' => $status, 'html' => true, 'findings' => $findings, 'stylesheets' => [], 'landed' => $landed, 'signIn' => $signIn];
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/users'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/users', 'modes' => ['light' => $view, 'dark' => $view]]));
+
+        $result = $this->check('/users', 'run-1');
+        self::assertSame([$verdict, $says], [$result->status, $result->signal]);
+    }
+
     /** Each condition that makes a redirect deliberate, broken one at a time: it stays required. */
     #[Test]
     public function a_redirect_that_is_not_shown_to_be_deliberate_stays_required(): void
@@ -279,7 +319,8 @@ final class PageCheckVerificationTest extends TestCase
         file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/', 'modes' => ['light' => $loadsComponents, 'dark' => $loadsComponents]]));
         self::assertTrue($this->check('/', 'run-1', [$components, $layouts])->required, 'one of two changed stylesheets loaded');
         self::assertTrue($this->check('/', 'run-1', [$components, $layouts, 'src/modules/Gallery/src/Application/View/templates/pages/gallery.html.twig'])->required, 'a template beside them');
-        self::assertFalse($this->check('/', 'run-1', [$components, 'src/modules/Gallery/src/Application/View/templates/pages/gallery.html.twig'])->required, 'every changed stylesheet loaded: the skip holds');
+        self::assertFalse($this->check('/', 'run-1', [$components])->required, 'every changed stylesheet loaded: the skip holds');
+        self::assertTrue($this->check('/', 'run-1', [$components, 'src/modules/Gallery/src/Application/View/templates/pages/gallery.html.twig'])->required, 'but nothing says the template was shown');
     }
 
     /** REGRESSION (review dev#216): a finding beside a redirect in the other mode must keep both */

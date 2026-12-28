@@ -86,6 +86,12 @@ final readonly class PageCheckResult
 
         $deliberate = $this->deliberateRedirect($path, $seen['modes'], $target->triggeredBy);
         if ($deliberate !== null) {
+            $templates = self::templatesIn($target->triggeredBy);
+            if ($templates !== [] && !self::behindSignIn($seen['modes'])) {
+                // Required until settle() finds a page that passed for the same template.
+                return self::notRun($target, "{$deliberate}, which does not say that " . implode(', ', array_map('basename', $templates)) . ' was shown');
+            }
+
             return new VerificationResult($target, VerificationResult::STATUS_SKIPPED, 0, $deliberate, required: false);
         }
 
@@ -113,7 +119,13 @@ final readonly class PageCheckResult
                 $missing[] = !is_array($view) ? "not opened in {$mode}" : "could not be reached in {$mode}: " . SignalText::compress((string) ($view['error'] ?? 'no response'));
                 continue;
             }
-            if ($status >= 400) {
+            $signIn = $view['signIn'] ?? null;
+            if ($status === 403 && $signIn === 'done') {
+                $missing[] = "HTTP 403 in {$mode} (the account of CMS_E2E_EMAIL may not open it: give the check one that may)";
+                continue;
+            }
+            // A page that answers 401 is what sent the check to sign in: refused there, that is the reason, said below.
+            if ($status >= 400 && !($status === 401 && in_array($signIn, ['refused', 'unsafe'], true))) {
                 $found[] = "{$mode}: HTTP {$status}";
             }
             // A result has to say what was checked: a bare status is no evidence (review dev#216).
@@ -127,7 +139,7 @@ final readonly class PageCheckResult
             $isFragment = ($view['fragment'] ?? false) === true;
             $landed = is_string($view['landed'] ?? null) ? $view['landed'] : $path;
             if (rtrim(rawurldecode($landed), '/') !== rtrim(rawurldecode($path), '/')) {
-                $missing[] = "redirected to {$landed} in {$mode}" . match ($view['signIn'] ?? null) {
+                $missing[] = "redirected to {$landed} in {$mode}" . match ($signIn) {
                     'needed' => ' (a sign-in form: set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site, and the check signs in)',
                     'refused' => ' (it did not let the account of CMS_E2E_EMAIL in)',
                     'unsafe' => ' (a sign-in form the account of CMS_E2E_EMAIL was not sent to: it has to POST to this same origin, over https or on this machine)',
@@ -136,7 +148,7 @@ final readonly class PageCheckResult
                 continue;
             }
             // The page itself still asks for the password: what was looked at is its question, not its content.
-            if (($view['signIn'] ?? null) === 'refused') {
+            if ($signIn === 'refused') {
                 $missing[] = "asks to sign in, in {$mode} (it did not let the account of CMS_E2E_EMAIL in)";
                 continue;
             }
@@ -268,19 +280,28 @@ final readonly class PageCheckResult
             $modes = self::modesIn($seen);
             $offSite = self::sentOffSite($modes);
             $byDesign = $offSite === null ? (new DeliberateNotFound($this->projectRoot))->reason($result->target, $seen) : null;
-            // A redirect on purpose to a clean page of this site shows that page, not this one: the same case.
-            $moved = $offSite === null && $byDesign === null ? $this->deliberateRedirect($path, $modes, []) : null;
+            // A redirect on purpose to a clean page of this site shows that page, not this one: the same case. A page
+            // behind a sign-in did not move: nobody saw it, so nothing says what it loads.
+            $moved = $offSite === null && $byDesign === null && !self::behindSignIn($modes) ? $this->deliberateRedirect($path, $modes, []) : null;
             if ($offSite === null && $byDesign === null && $moved === null && $this->check(self::creditingNothing($result->target))->status !== VerificationResult::STATUS_PASS) {
                 continue;
             }
             // A 404 by design is judged by the stylesheets alone: it passes for a changed template, crediting nothing.
-            // A page that moved is not: nothing says the template it was opened for was ever shown (review, dev#406).
+            // A page that moved is not: nothing says the template it was opened for was ever shown (review, dev#406),
+            // unless another page that passed was opened for it too.
             $toShow = $byDesign === null ? $result->target->triggeredBy : array_values(array_filter($result->target->triggeredBy, static fn (string $file): bool => str_ends_with($file, '.css')));
+            $templates = $moved !== null ? self::templatesIn($toShow) : [];
             try {
-                if ($offSite === null && !$this->unloadedIn($toShow, $modes)) {
-                    continue; // incomplete for a reason of its own
+                $unloaded = $this->unloadedIn($toShow, $modes);
+                if ($offSite === null && !$unloaded) {
+                    if ($templates === []) {
+                        continue; // incomplete for a reason of its own
+                    }
+                    $toShow = $templates; // the page it moved to loads the stylesheets
                 }
-                $unshown = array_values(array_filter($toShow, fn (string $file): bool => !$this->shownOnAnotherPage($file, $results)));
+                $unshown = array_values(array_filter($toShow, fn (string $file): bool => in_array($file, $templates, true)
+                    ? !self::passedFor($file, $results)
+                    : !$this->shownOnAnotherPage($file, $results)));
             } catch (\RuntimeException $e) {
                 // An asset manifest that could not be read: reported as the executor reports one thrown from check().
                 $results[$i] = self::notRun($result->target, 'verification could not complete: ' . SignalText::compress($e->getMessage()));
@@ -289,11 +310,54 @@ final readonly class PageCheckResult
             $results[$i] = $unshown === [] && $toShow !== []
                 ? new VerificationResult($offSite !== null ? $result->target : self::creditingNothing($result->target), VerificationResult::STATUS_SKIPPED, 0, $offSite !== null
                     ? "{$path} {$offSite} in light and dark: another site, which cannot show the change; another opened page showed it"
-                    : ($moved ?? "{$path} " . ($byDesign !== null ? "answers 404 by design ({$byDesign})" : 'has no finding')) . ' and does not load every changed stylesheet; another opened page showed them', required: false)
+                    : ($moved ?? "{$path} " . ($byDesign !== null ? "answers 404 by design ({$byDesign})" : 'has no finding')) . ($unloaded
+                        ? ' and does not load every changed stylesheet; another opened page showed them'
+                        : '; another page that passed was opened for ' . implode(', ', array_map('basename', $templates))), required: false)
                 : self::notRun($result->target, $result->signal . '; no other opened page showed ' . implode(', ', array_map('basename', $unshown !== [] ? $unshown : ['it'])));
         }
 
         return $results;
+    }
+
+    /**
+     * Whether another page was opened for the template and passed: as much as a pass ever says of a template.
+     *
+     * @param list<VerificationResult> $results
+     */
+    private static function passedFor(string $template, array $results): bool
+    {
+        foreach ($results as $result) {
+            if ($result->target->type === VerificationTarget::TYPE_PAGE && $result->status === VerificationResult::STATUS_PASS && in_array($template, $result->target->triggeredBy, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param list<string> $files
+     * @return list<string>
+     */
+    private static function templatesIn(array $files): array
+    {
+        return array_values(array_filter($files, static fn (string $file): bool => str_ends_with($file, '.twig')));
+    }
+
+    /**
+     * Whether a mode ended at a sign-in form that the check had no account for.
+     *
+     * @param array<mixed> $modes
+     */
+    private static function behindSignIn(array $modes): bool
+    {
+        foreach (self::MODES as $mode) {
+            if (is_array($modes[$mode] ?? null) && ($modes[$mode]['signIn'] ?? null) === 'needed') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param list<VerificationResult> $results */
@@ -546,7 +610,8 @@ final readonly class PageCheckResult
      * projects give none, and a page behind their sign-in is no fault of the change.
      *
      * A changed stylesheet the landing page does not load is not shown there either, so that
-     * stays required too.
+     * stays required too. So does a changed template, until another page that was opened for it
+     * passed: {@see settle()}.
      *
      * @param mixed $modes
      * @param list<string> $triggeredBy
@@ -558,7 +623,6 @@ final readonly class PageCheckResult
         }
         $landing = null;
         $code = null;
-        $behindSignIn = false;
         foreach (self::MODES as $mode) {
             $view = $modes[$mode] ?? null;
             if (!is_array($view) || !is_string($view['landed'] ?? null) || !str_starts_with($view['landed'], '/')
@@ -579,11 +643,10 @@ final readonly class PageCheckResult
             }
             $landing = $view['landed'];
             $code = $view['firstStatus'];
-            $behindSignIn = $behindSignIn || ($view['signIn'] ?? null) === 'needed';
         }
 
         return "{$path} answers {$code} to {$landing}, checked there in light and dark: no finding"
-            . ($behindSignIn ? '; to have the page itself opened, set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site' : '');
+            . (self::behindSignIn($modes) ? '; to have the page itself opened, set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site' : '');
     }
 
     private static function notRun(VerificationTarget $target, string $why): VerificationResult

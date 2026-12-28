@@ -264,7 +264,9 @@ for (const { path, host } of entries) {
                     response = await page.goto(opened.href, { waitUntil: 'load' });
                     // Still asked, on the sign-in page or in the page itself: nobody was let in. A page's
                     // own password field (a change of password) sends elsewhere and is no such question.
+                    // A page that shows no form asks by its 401, and a form may refuse with a 200.
                     const asks = await signInForm(page);
+                    if (response?.status() === 401) signIn = 'refused';
                     if (asks !== null && (new URL(page.url()).pathname !== opened.pathname || asks.to === sent.sentTo)) signIn = 'refused';
                 }
                 await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
