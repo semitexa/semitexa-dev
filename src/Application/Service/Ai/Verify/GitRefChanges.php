@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Ai\Verify;
 
+use Semitexa\Dev\Application\Service\InheritedGit;
+
 /**
  * `git diff --name-status -z <ref>` for every repository the project is made of.
  *
@@ -56,6 +58,7 @@ final class GitRefChanges
      */
     public static function in(string $repository, string $ref, string $prefix): array
     {
+        InheritedGit::forget();
         $command = ['git', '-C', $repository, '-c', 'safe.directory=' . $repository, 'diff', '--name-status', '-z', '--find-renames', $ref, '--'];  // renames whatever diff.renames says
         $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (!is_resource($process)) {

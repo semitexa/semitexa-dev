@@ -9,6 +9,7 @@ use Semitexa\Dev\Application\Service\Ai\Verify\DirtyWorkspaceScanner;
 use Semitexa\Dev\Application\Service\Ai\Verify\ProjectGuardTargets;
 use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\VerifyReceipts;
 use Semitexa\Dev\Application\Service\Ai\Verify\UnselectedChanges;
+use Semitexa\Dev\Application\Service\InheritedGit;
 
 /**
  * Decides at the moment a task closes whether it is proven, because later work
@@ -437,6 +438,7 @@ final readonly class TaskProofs
     /** @return list<string> */
     private static function commitsNaming(string $repository, string $taskId): array
     {
+        InheritedGit::forget();
         // Read-only, scoped to this one repository (see DirtyWorkspaceScanner::statusOf).
         $process = proc_open(
             ['git', '-C', $repository, '-c', 'safe.directory=' . $repository, 'log', '--format=%H', '-E', '--grep=^Task: ' . preg_quote($taskId, '/') . '$'],

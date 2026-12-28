@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Ai\Verify\Receipt;
 
+use Semitexa\Dev\Application\Service\InheritedGit;
+
 /**
  * Which passing ai:verify run vouches for a commit (tk-prepush-refuses-red-verify).
  *
@@ -177,6 +179,7 @@ final readonly class ReceiptForCommit
      */
     private function git(array $args, ?string &$error = null): ?string
     {
+        InheritedGit::forget();
         $error = '';
         // stderr goes to a file, not a second pipe: read one pipe after the other and a filter that
         // fills stderr before git finishes stdout waits forever (review, dev#393).

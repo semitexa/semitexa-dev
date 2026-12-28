@@ -7,6 +7,7 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify\TestIntegrity;
 use Semitexa\Dev\Application\Service\Ai\Verify\DirtyWorkspaceScanner;
 use Semitexa\Dev\Application\Service\Ai\Verify\GitRefChanges;
 use Semitexa\Dev\Application\Service\Ai\Verify\UnpushedBase;
+use Semitexa\Dev\Application\Service\InheritedGit;
 
 /**
  * The committed and the working-tree content of a workspace path.
@@ -124,6 +125,7 @@ final class WorkspaceRevisions
      */
     private function git(string $repository, array $arguments, bool $content = false): array
     {
+        InheritedGit::forget();
         // `-c safe.directory=` for this repository only: the command runs as a
         // different user inside the container, and git refuses a "dubious
         // ownership" repository outright (same as DirtyWorkspaceScanner).

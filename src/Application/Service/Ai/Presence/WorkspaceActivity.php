@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Ai\Presence;
 
+use Semitexa\Dev\Application\Service\InheritedGit;
+
 /**
  * What is being edited in the workspace right now, whoever is editing it.
  *
@@ -115,6 +117,7 @@ final class WorkspaceActivity
      */
     private function porcelain(string $repo): ?array
     {
+        InheritedGit::forget();
         // safe.directory: the workspace is bind-mounted and owned by the host
         // user, so git inside the container refuses it as "dubious ownership"
         // and answers nothing — which would read as a clean workspace.

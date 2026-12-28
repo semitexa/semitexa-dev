@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Ai\Verify;
 
+use Semitexa\Dev\Application\Service\InheritedGit;
+
 /**
  * What a path named in `ai:verify --files` is: changed, deleted, or a mistake
  * (tk-verify-missing-path-is-not-modified).
@@ -81,6 +83,7 @@ final class ExplicitFiles
     /** @param list<string> $args */
     private static function git(string $repository, array $args): bool
     {
+        InheritedGit::forget();
         $process = proc_open(
             // Literal: a typo with `*` or `?` must not match another file in the index (review, dev#239).
             ['git', '-C', $repository, '-c', 'safe.directory=' . $repository, '--literal-pathspecs', ...$args],

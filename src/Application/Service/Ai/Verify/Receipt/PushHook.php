@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Ai\Verify\Receipt;
 
+use Semitexa\Dev\Application\Service\InheritedGit;
+
 /**
  * The pre-push gate ai:verify:covers --install-hook writes (tk-prepush-refuses-red-verify).
  *
@@ -89,6 +91,7 @@ final class PushHook
 
     private function hooksDir(string $repository): ?string
     {
+        InheritedGit::forget();
         $proc = proc_open(['git', '-C', $repository, '-c', 'safe.directory=' . $repository, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks'], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
         if (!is_resource($proc)) {
             return null;

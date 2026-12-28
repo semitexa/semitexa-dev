@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Ai\State;
 
+use Semitexa\Dev\Application\Service\InheritedGit;
+
 /**
  * Framework packages whose branch carries commits its upstream does not
  * (tk-framework-commit-nobody-ships).
@@ -24,16 +26,15 @@ final class UnshippedCommits
      */
     public static function in(string $projectRoot): array
     {
+        InheritedGit::forget();
         $found = [];
         $dirs = glob(rtrim($projectRoot, '/') . '/packages/*/.git') ?: [];
         sort($dirs);
         foreach ($dirs as $git) {
             $repo = dirname($git);
-            // Inherited GIT_DIR and friends would aim every query at one repository
-            // (a hook exports them); safe.directory for this one only: the app
-            // container runs as another user than the one owning the checkout
-            // (review, dev#227; as DirtyWorkspaceScanner does).
-            $git = 'env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX git -C '
+            // safe.directory for this one only: the app container runs as another user than the one
+            // owning the checkout (review, dev#227; as DirtyWorkspaceScanner does).
+            $git = 'git -C '
                 . escapeshellarg($repo) . ' -c safe.directory=' . escapeshellarg($repo) . ' ';
             $ahead = trim((string) shell_exec($git . 'rev-list --count @{u}..HEAD 2>/dev/null'));
             if ($ahead === '' || !ctype_digit($ahead) || (int) $ahead === 0) {

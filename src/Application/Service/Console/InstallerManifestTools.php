@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Console;
 
+use Semitexa\Dev\Application\Service\InheritedGit;
+
 /**
  * semitexa/installer's scaffold manifest, as scaffold:sync checks it.
  *
@@ -138,6 +140,7 @@ final class InstallerManifestTools
      */
     private function process(array $command, bool $mergeErrors = true): array
     {
+        InheritedGit::forget();
         // Both streams appended to one file keep their order, and a file cannot
         // fill up and stall the tool the way an unread pipe can.
         $file = tempnam(sys_get_temp_dir(), 'installer-tool-');

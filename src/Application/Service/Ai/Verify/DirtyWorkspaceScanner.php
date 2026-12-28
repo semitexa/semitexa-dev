@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Ai\Verify;
 
+use Semitexa\Dev\Application\Service\InheritedGit;
+
 /**
  * Every uncommitted change this workspace can actually see, and every root it
  * could not ask.
@@ -147,6 +149,7 @@ final readonly class DirtyWorkspaceScanner
      */
     private function statusOf(string $repository): array
     {
+        InheritedGit::forget();
         // `-c safe.directory=` for THIS repository only: the command runs inside
         // the app container while the checkout is owned by the host user, and
         // git refuses a "dubious ownership" repository outright. Scoped to the

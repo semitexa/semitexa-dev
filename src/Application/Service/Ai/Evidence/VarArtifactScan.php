@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Application\Service\Ai\Evidence;
 
 use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFile;
+use Semitexa\Dev\Application\Service\InheritedGit;
 
 /**
  * Runtime output git is about to take as source. `var/` is not ignored as a
@@ -70,6 +71,7 @@ final class VarArtifactScan
      */
     public static function committable(string $projectRoot, array $paths): array
     {
+        InheritedGit::forget();
         $root = rtrim($projectRoot, '/');
         $rows = [];
         foreach ($paths as $path) {
