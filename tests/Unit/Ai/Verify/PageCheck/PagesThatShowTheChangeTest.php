@@ -412,6 +412,32 @@ final class PagesThatShowTheChangeTest extends TestCase
         self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$both->status, $both->required]);
         self::assertStringContainsString('no other opened page showed home.html.twig', $both->signal);
 
+        // Another page that passed for the same template says of it as much as any pass does, whether or not a stylesheet changed too.
+        foreach ([[$template, self::NAV], [$template]] as $changed) {
+            $said = $this->checker()->settle([$this->check('/act', $changed), $this->check('/users', $changed)])[0];
+            self::assertSame([VerificationResult::STATUS_SKIPPED, false, []], [$said->status, $said->required, $said->target->triggeredBy]);
+        }
+        self::assertSame('/act answers 302 to /, checked there in light and dark: no finding; another page that passed was opened for home.html.twig', $said->signal);
+
+        // Where it moved to loads the stylesheet: only the template is left to ask another page about.
+        $loads = ['stylesheets' => [$sheet]] + $view;
+        $this->seen('/act', ['light' => $loads, 'dark' => $loads]);
+        self::assertFalse($this->checker()->settle([$this->check('/act', [$template, self::NAV]), $this->check('/users', [$template])])[0]->required);
+        $this->seen('/act', ['light' => $view, 'dark' => $view]);
+
+        // One with a finding, or opened for another template, says nothing of it.
+        $this->seen('/bad', ['light' => ['findings' => ['color-contrast x2']] + $view, 'dark' => $view]);
+        $alone = $this->checker()->settle([$this->check('/act', [$template]), $this->check('/bad', [$template]), $this->check('/users', [self::NAV, 'other.html.twig'])])[0];
+        self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$alone->status, $alone->required]);
+        self::assertStringEndsWith('which does not say that home.html.twig was shown; no other opened page showed home.html.twig', (string) $alone->signal);
+
+        // Nobody saw the page behind a sign-in, so nothing says that it does not load the stylesheet.
+        $form = ['signIn' => 'needed', 'landed' => '/login'] + $view;
+        $this->seen('/act', ['light' => $form, 'dark' => $form]);
+        $unseen = $this->checker()->settle([$this->check('/act', [self::NAV]), $this->check('/users', [self::NAV])])[0];
+        self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$unseen->status, $unseen->required]);
+        self::assertStringContainsString('set CMS_E2E_EMAIL and CMS_E2E_PASSWORD', (string) $unseen->signal);
+
         // A bounce by script is no redirect on purpose, whatever another page showed.
         $this->seen('/act', ['light' => ['firstStatus' => 200] + $view, 'dark' => ['firstStatus' => 200] + $view]);
         self::assertSame(VerificationResult::STATUS_INCOMPLETE, $this->checker()->settle([$this->check('/act', [self::NAV]), $this->check('/users', [self::NAV])])[0]->status);
