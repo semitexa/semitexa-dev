@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Core\Discovery\AttributeDiscovery;
+use Semitexa\Core\ModuleRegistry;
 use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFile;
 use Semitexa\Dev\Application\Service\Ai\Verify\NamedPages;
 use Semitexa\Dev\Application\Service\Ai\Verify\PageCheckResult;
@@ -67,6 +68,17 @@ final class NamedPagesTest extends TestCase
         self::assertSame(['/editor?ref=1'], NamedPages::of($this->root), 'one, with no list around it');
     }
 
+    /** Read as a file that names nothing, a run would pass without the pages it names. */
+    #[Test]
+    public function a_composer_json_that_cannot_be_read_stops_the_check(): void
+    {
+        file_put_contents($this->root . '/composer.json', '{"extra": ');
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('/composer.json cannot be read as JSON, so the pages it names for the check are not known.');
+        NamedPages::of($this->root);
+    }
+
     #[Test]
     #[TestWith(['/', true])]
     #[TestWith(['/editor?ref=pages:home&lang=uk', true])]
@@ -84,6 +96,11 @@ final class NamedPagesTest extends TestCase
     #[TestWith(['/news/{slug}', false])]
     #[TestWith(['/news#top', false])]
     #[TestWith(['7', false])]
+    #[TestWith(['/.well-known/a..b/...?next=/../c', true])]
+    #[TestWith(['/news/../logout', false])]
+    #[TestWith(['/news/%2E%2e/logout', false])]
+    #[TestWith(['/news/./first', false])]
+    #[TestWith(['/news/..?q=1', false])]
     public function only_a_path_of_this_site_is_an_address(string $address, bool $usable): void
     {
         self::assertSame($usable, NamedPages::malformed($address) === null);
@@ -119,7 +136,7 @@ final class NamedPagesTest extends TestCase
         $result = (new PageCheckResult($this->root, 'run-1'))->check($target);
 
         self::assertSame([VerificationResult::STATUS_SKIPPED, false], [$result->status, $result->required]);
-        self::assertSame('/news/{slug} renders article.html.twig, teaser.html.twig and was not opened: its address needs a record. Name one that exists here in composer.json, extra.semitexa.verify.pages', $result->signal);
+        self::assertSame('/news/{slug} was NOT opened: it renders article.html.twig, teaser.html.twig, and its address needs a record. Name one that exists here in composer.json, extra.semitexa.verify.pages', $result->signal);
         self::assertContains('/editor', $this->opened([self::ARTICLE]), 'the module\'s other pages are opened, as before');
         self::assertSame([], $this->unopened([self::EDITOR]), 'nothing is said of a template it does not render');
         self::assertSame([], $this->unopened([self::ARTICLE], VerificationPlan::SCOPE_MINIMAL));
@@ -132,6 +149,7 @@ final class NamedPagesTest extends TestCase
         yield 'not an address' => ['news/first', true, 'it has to be a path of this site'];
         yield 'it acts when opened' => ['/news/first/delete', true, 'no page the check opens'];
         yield 'it gives JSON' => ['/news.json', true, 'no page the check opens'];
+        yield 'an API address' => ['/api/status', true, 'no page the check opens'];
         yield 'only a POST' => ['/news/save/now', true, 'no GET route answers there'];
         yield 'reached by name only' => ['/feed', true, 'no GET route answers there'];
         yield 'a requirement it does not meet' => ['/archive/first', true, 'no GET route answers there'];
@@ -192,22 +210,70 @@ final class NamedPagesTest extends TestCase
         self::assertSame([(new \ReflectionClass(PlainResource::class))->getFileName()], array_column($listed, 'file'));
     }
 
-    /** Eight pages at most: the one the project asked for is not the one to drop. */
+    /** Eight pages at most, and eight named ones besides: neither takes the other's place, and a named one left out is said. */
     #[Test]
-    public function a_named_address_comes_before_the_pages_the_cap_drops(): void
+    public function named_pages_are_counted_by_themselves(): void
     {
+        $more = [...array_map(static fn (int $i): array => self::route("/p{$i}", 'pages/other.html.twig'), range(1, PageCheckTargets::LIMIT)), self::route('/a/very/deep/page/with/a/{what}', 'pages/other.html.twig')];
+        $before = $this->opened([self::STYLES], $more);
         $this->nameInComposerJson(['/a/very/deep/page/with/a/record?id=1']);
-        $more = array_map(static fn (int $i): array => self::route("/p{$i}", 'pages/other.html.twig'), range(1, PageCheckTargets::LIMIT + 2));
-        $opened = $this->opened([self::STYLES], [...$more, self::route('/a/very/deep/page/with/a/{what}', 'pages/other.html.twig')]);
+        self::assertCount(PageCheckTargets::LIMIT, $before);
+        self::assertSame(['/a/very/deep/page/with/a/record?id=1', ...$before], $this->opened([self::STYLES], $more));
 
-        self::assertCount(PageCheckTargets::LIMIT, $opened);
-        self::assertSame('/a/very/deep/page/with/a/record?id=1', $opened[0]);
-        // Nor when another file's pages are listed before it.
-        $shop = array_map(static fn (array $r): array => str_starts_with($r['path'], '/a/') ? array_replace($r, ['module' => 'Shop']) : $r, $this->routes([...$more, self::route('/a/very/deep/page/with/a/{what}', 'pages/other.html.twig')]));
-        $targets = PageCheckTargets::of([new ChangedFile(self::STYLES, ChangedFile::KIND_STYLESHEET), new ChangedFile('src/modules/Shop/src/Application/Static/css/shop.css', ChangedFile::KIND_STYLESHEET)], VerificationPlan::SCOPE_STANDARD, $shop);
-        self::assertSame('/a/very/deep/page/with/a/record?id=1', $targets[0]->commandInput['path']);
-        // And never before the page a template chose.
-        self::assertSame(['/editor', '/a/very/deep/page/with/a/record?id=1'], array_slice($this->opened([self::STYLES, self::EDITOR], [...$more, self::route('/a/very/deep/page/with/a/{what}', 'pages/other.html.twig')]), 0, 2));
+        $this->nameInComposerJson(array_map(static fn (int $i): string => "/news/{$i}", range(1, PageCheckTargets::LIMIT + 2)));
+        $targets = $this->targets([self::ARTICLE]);
+        [$left] = $unopened = array_values(array_filter($targets, static fn (VerificationTarget $t): bool => !PageCheckTargets::isOpened($t)));
+        $result = (new PageCheckResult($this->root, 'run-1'))->check($left);
+        self::assertSame([PageCheckTargets::LIMIT, 2], [count($targets) - count($unopened), count($unopened)]);
+        self::assertSame([VerificationResult::STATUS_SKIPPED, false], [$result->status, $result->required]);
+        self::assertStringEndsWith(' was NOT opened: composer.json, extra.semitexa.verify.pages names it, and one run opens the first 8 of the named pages a change shows on', $result->signal);
+    }
+
+    /** One address, a site of several tenants: each host's answer is its own, and is not lost behind another's. */
+    #[Test]
+    public function what_a_host_answers_is_said_of_that_host(): void
+    {
+        foreach (['ONE', 'TWO', 'THREE'] as $tenant) {
+            putenv("TENANT_{$tenant}_MODULES={$tenant}");
+            putenv("TENANT_{$tenant}_DOMAIN=" . strtolower($tenant) . '.test');
+        }
+        try {
+            $modules = $this->createStub(ModuleRegistry::class);
+            $modules->method('getModuleNameForClass')->willReturnCallback(static fn (string $class): string => $class);
+            $discovery = $this->createStub(AttributeDiscovery::class);
+            $discovery->method('getEnrichedRoutes')->willReturn([
+                ['class' => 'ONE'] + self::route('/news/{slug}', ''),
+                ['class' => 'TWO', 'accessType' => 'protected'] + self::route('/news/{slug}', ''),
+                ['class' => 'THREE', 'produces' => ['application/json']] + self::route('/news/{slug}', ''),
+            ]);
+            $said = static function (bool $signedIn) use ($discovery, $modules): array {
+                $named = array_values(array_filter(PageRoutes::of($discovery, $modules, $signedIn, ['/news/first']), static fn (array $r): bool => $r['path'] === '/news/first'));
+                $targets = PageCheckTargets::of([new ChangedFile('composer.json', ChangedFile::KIND_NON_PHP)], VerificationPlan::SCOPE_STANDARD, $named);
+
+                return [array_column(array_filter($named, static fn (array $r): bool => $r['named'] ?? false), 'module'), array_map(static fn (VerificationTarget $t): array => [$t->id, strstr(is_string($t->commandInput['unopened'] ?? null) ? $t->commandInput['unopened'] : '', ' was NOT opened: ', true), $t->commandInput['blocks'] ?? null], $targets)];
+            };
+
+            self::assertSame([['ONE'], [['page:two.test/news/first', '/news/first on two.test', false], ['page:three.test/news/first', '/news/first on three.test', false]]], $said(false));
+            self::assertSame([['ONE', 'TWO'], [['page:three.test/news/first', '/news/first on three.test', false]]], $said(true));
+        } finally {
+            foreach (['ONE', 'TWO', 'THREE'] as $tenant) {
+                putenv("TENANT_{$tenant}_MODULES");
+                putenv("TENANT_{$tenant}_DOMAIN");
+            }
+        }
+    }
+
+    /** A page that gives rows or nothing is no page a person reads: skipped where the check found it, and put right where the project named it. */
+    #[Test]
+    public function a_named_address_that_gives_no_page_is_no_look_at_one(): void
+    {
+        $this->seen('/news/first', 200, [], html: false);
+        $named = $this->check('/news/first', [self::ARTICLE], named: true);
+        $plain = $this->check('/news/first', [self::ARTICLE], named: false);
+
+        self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$named->status, $named->required]);
+        self::assertSame('/news/first is not an HTML page: nothing a person reads (composer.json, extra.semitexa.verify.pages names it)', $named->signal);
+        self::assertSame([VerificationResult::STATUS_SKIPPED, false], [$plain->status, $plain->required]);
     }
 
     /** Another database holds other records: a 404 there says nothing of the change, and is no look at the page. */
@@ -303,6 +369,7 @@ final class NamedPagesTest extends TestCase
             ['requirements' => ['year' => '\d{4}']] + self::route('/archive/{year}', 'pages/year.html.twig'),
             self::route('/news/{slug}/delete', 'pages/gone.html.twig'),
             ['produces' => ['application/json']] + self::route('/news.json', 'pages/none.html.twig'),
+            self::route('/api/status', 'pages/none.html.twig'),
             ['methods' => ['POST']] + self::route('/news/save/{what}', 'pages/none.html.twig'),
             ['exposure' => 'hug'] + self::route('/feed', 'pages/none.html.twig'),
             ['accessType' => 'protected'] + self::route('/desk', 'pages/desk.html.twig'),
@@ -367,9 +434,9 @@ final class NamedPagesTest extends TestCase
     }
 
     /** @param list<string> $findings */
-    private function seen(string $path, int $status, array $findings): void
+    private function seen(string $path, int $status, array $findings, bool $html = true): void
     {
-        $view = ['status' => $status, 'html' => true, 'findings' => $findings, 'stylesheets' => []];
+        $view = ['status' => $status, 'html' => $html, 'findings' => $findings, 'stylesheets' => []];
         file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName($path), json_encode(['path' => $path, 'origin' => 'http://localhost:9502', 'openedAt' => microtime(true), 'modes' => ['light' => $view, 'dark' => $view]], JSON_THROW_ON_ERROR));
     }
 

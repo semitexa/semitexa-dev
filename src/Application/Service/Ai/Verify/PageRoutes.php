@@ -57,36 +57,47 @@ final class PageRoutes
     }
 
     /**
-     * The page a named address opens: on each host the first route that answers there, as the router takes it.
+     * What a named address opens, host by host: the first route that answers there, as the router takes it, or why it
+     * is not opened. That blocks when the address is a page on no host. Behind a sign-in it blocks nobody: without an
+     * account a protected page is never opened, named or not.
      *
      * @param list<array<string, mixed>> $all
      * @return non-empty-list<array{path: string, module: string, file: string, template: string, slots: list<string>, sources: list<string>, named?: true, problem?: string, blocks?: bool}>
      */
     private static function namedRoutes(string $address, array $all, ?ModuleRegistry $modules, bool $signedIn): array
     {
-        $problem = NamedPages::malformed($address);
+        $malformed = NamedPages::malformed($address);
         $path = NamedPages::pathOf($address);
         $answering = [];
-        foreach ($problem === null ? NamedPages::answering($path, $all) : [] as $route) {
+        foreach ($malformed === null ? NamedPages::answering($path, $all) : [] as $route) {
             $answering[PageHosts::forModule(self::moduleOf($route, $modules)) ?? ''] ??= ['path' => $path] + $route;
         }
-        $pages = [];
-        foreach ($answering as $route) {
-            if (self::isPage($route, $signedIn)) {
-                $pages[] = self::described($route, $address, $modules) + ['named' => true];
-            }
+        if ($answering === []) {
+            return [self::notOpened($address, '', $malformed ?? 'no GET route answers there', true)];
         }
-        if ($pages !== []) {
-            return $pages;
-        }
-        // Without an account a protected page is never opened, named or not: that is said, and blocks nobody.
-        $needsAccount = array_filter($answering, static fn (array $route): bool => self::isPage($route, signedIn: true)) !== [];
+        $somewhere = array_filter($answering, static fn (array $route): bool => self::isOpened($route, true)) !== [];
 
-        return [['path' => $address, 'module' => '', 'file' => '', 'template' => '', 'slots' => [], 'sources' => [], 'blocks' => !$needsAccount, 'problem' => $problem ?? match (true) {
-            $needsAccount => 'it is behind a sign-in: set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site, and the check signs in',
-            $answering === [] => 'no GET route answers there',
-            default => 'what answers there is no page the check opens (it streams, gives no HTML, acts when opened, or is for a machine)',
-        }]];
+        return array_map(static fn (array $route): array => match (true) {
+            self::isOpened($route, $signedIn) => self::described($route, $address, $modules) + ['named' => true],
+            self::isOpened($route, true) => self::notOpened($address, self::moduleOf($route, $modules), 'it is behind a sign-in: set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site, and the check signs in', false),
+            default => self::notOpened($address, self::moduleOf($route, $modules), 'what answers there is no page the check opens (it streams, gives no HTML, acts when opened, or is for a machine)', !$somewhere),
+        }, array_values($answering));
+    }
+
+    /**
+     * Whether the check opens it: by what the route says, and by its path, as the plan asks. An API may say nothing of what it gives.
+     *
+     * @param array<string, mixed> $route at the address's own path
+     */
+    private static function isOpened(array $route, bool $account): bool
+    {
+        return self::isPage($route, $account) && is_string($route['path'] ?? null) && PageCheckTargets::isPage($route['path']);
+    }
+
+    /** @return array{path: string, module: string, file: string, template: string, slots: list<string>, sources: list<string>, problem: string, blocks: bool} */
+    private static function notOpened(string $address, string $module, string $problem, bool $blocks): array
+    {
+        return ['path' => $address, 'module' => $module, 'file' => '', 'template' => '', 'slots' => [], 'sources' => [], 'problem' => $problem, 'blocks' => $blocks];
     }
 
     /** @param array<string, mixed> $route */

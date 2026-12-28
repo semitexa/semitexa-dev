@@ -20,11 +20,20 @@ final class NamedPages
 {
     public const SETTING = 'composer.json, extra.semitexa.verify.pages';
 
-    /** @return list<string> as written; what is no text is given as its JSON, which {@see malformed()} refuses */
+    /**
+     * @return list<string> as written; what is no text is given as its JSON, which {@see malformed()} refuses
+     * @throws \RuntimeException when the file is there and says nothing that can be read: a run without its pages would pass
+     */
     public static function of(string $projectRoot): array
     {
-        $raw = @file_get_contents($projectRoot . '/composer.json');
-        $read = is_string($raw) ? json_decode($raw, true) : null;
+        $file = $projectRoot . '/composer.json';
+        if (!file_exists($file)) {
+            return [];
+        }
+        $read = json_decode((string) @file_get_contents($file), true);
+        if (!is_array($read)) {
+            throw new \RuntimeException("{$file} cannot be read as JSON, so the pages it names for the check are not known. Put it right and run ai:verify again.");
+        }
         foreach (['extra', 'semitexa', 'verify', 'pages'] as $key) {
             $read = is_array($read) ? $read[$key] ?? null : null;
         }
@@ -41,6 +50,11 @@ final class NamedPages
     /** Why it is no address of this site a browser can be sent to, null when it is one. */
     public static function malformed(string $address): ?string
     {
+        // A browser takes "." and ".." out of a path before it asks: another route would answer than the one looked at here.
+        if (preg_match('~/(?:\.|%2e){1,2}(?:/|\z)~i', self::pathOf($address)) === 1) {
+            return 'a browser shortens a path with "." or ".." in it: write the one it comes to';
+        }
+
         // One line of --list-pages each, with a tab before its host: no white space. A fragment never reaches the server.
         return preg_match('~\A/(?![/\\\\])[^\s\x00-\x1F\x7F{}#\\\\]*\z~u', $address) === 1
             ? null

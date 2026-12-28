@@ -21,7 +21,7 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify;
  * package's pages; only one whose package has no page of its own (the theme, a
  * layout) and a project file outside a module pick the project's pages. A file only a dev surface shows
  * (the graph viewer's stylesheet) picks no page: {@see DevSurfaceAssets}. Capped: a browser is the dearest check there is, so not at
- * minimal scope either.
+ * minimal scope either. The pages the project names are counted by themselves: they take no other page's place.
  *
  * What the check does not open is said in its report ({@see unopened()}): a page with a parameter that renders a
  * changed template and has no named address, and a named address no page answers at.
@@ -51,7 +51,7 @@ final class PageCheckTargets
         $pageOf = [];
         /** @var array<string, true> $first the pages the templates chose, not a fallback */
         $first = [];
-        /** @var array<string, true> $named the pages at an address the project named: before the others, or the cap drops what it asked for */
+        /** @var array<string, true> $named the pages at an address the project named */
         $named = [];
         /** @var list<string> $shown the changed files a page may show */
         $shown = [];
@@ -80,9 +80,9 @@ final class PageCheckTargets
 
         $targets = [];
         // The pages the templates chose before any file's fallback pages: eight of those must not push the exact page out.
-        $chosen = array_intersect_key($pages, $first);
-        $ordered = array_intersect_key($chosen, $named) + $chosen + array_intersect_key($pages, $named) + $pages;
-        foreach (array_slice($ordered, 0, self::LIMIT, true) as $key => $files) {
+        $ordered = array_intersect_key($pages, $first) + $pages;
+        $asked = array_intersect_key($ordered, $named);
+        foreach (array_slice($asked, 0, self::LIMIT, true) + array_slice(array_diff_key($ordered, $named), 0, self::LIMIT, true) as $key => $files) {
             ['path' => $path, 'host' => $host, 'declared_in' => $declared] = $pageOf[$key];
             $targets[] = new VerificationTarget(
                 type: VerificationTarget::TYPE_PAGE,
@@ -92,6 +92,9 @@ final class PageCheckTargets
                 // Opened on the host of the tenant that serves its module (idea-verify-page-check-needs-tenant-origin).
                 commandInput: ['path' => $path, 'declared_in' => $declared] + ($host !== '' ? ['host' => $host] : []) + (isset($named[$key]) ? ['named' => true] : []),
             );
+        }
+        foreach (array_slice($asked, self::LIMIT, null, true) as $key => $files) {
+            $targets[] = self::unopenedTarget($pageOf[$key]['path'], $pageOf[$key]['host'], NamedPages::SETTING . ' names it, and one run opens the first ' . self::LIMIT . ' of the named pages a change shows on', $files, false);
         }
         $settingChanged = in_array('composer.json', array_map(static fn (ChangedFile $file): string => $file->path, $changedFiles), true);
 
@@ -119,7 +122,7 @@ final class PageCheckTargets
         $targets = [];
         foreach ($shown !== [] || $settingChanged ? $routes : [] as $route) {
             if (isset($route['problem'])) {
-                $targets[] = self::unopenedTarget($route['path'], "{$route['path']} was NOT opened: " . NamedPages::SETTING . " names it, and {$route['problem']}", $shown !== [] ? $shown : ['composer.json'], $route['blocks'] ?? true);
+                $targets[] = self::unopenedTarget($route['path'], PageHosts::forModule($route['module']) ?? '', NamedPages::SETTING . " names it, and {$route['problem']}", $shown !== [] ? $shown : ['composer.json'], $route['blocks'] ?? true);
             }
         }
         $needing = [];
@@ -133,21 +136,21 @@ final class PageCheckTargets
             }
         }
         foreach (array_slice($needing, 0, self::LIMIT, true) as $path => $files) {
-            $targets[] = self::unopenedTarget($path, "{$path} renders " . implode(', ', array_map('basename', $files)) . ' and was not opened: its address needs a record. Name one that exists here in ' . NamedPages::SETTING, $files, false);
+            $targets[] = self::unopenedTarget($path, '', 'it renders ' . implode(', ', array_map('basename', $files)) . ', and its address needs a record. Name one that exists here in ' . NamedPages::SETTING, $files, false);
         }
 
         return $targets;
     }
 
     /** @param list<string> $files */
-    private static function unopenedTarget(string $path, string $why, array $files, bool $blocks): VerificationTarget
+    private static function unopenedTarget(string $path, string $host, string $why, array $files, bool $blocks): VerificationTarget
     {
         return new VerificationTarget(
             type: VerificationTarget::TYPE_PAGE,
-            id: "page:{$path}",
+            id: "page:{$host}{$path}",
             reason: 'a page that would show the change, or that the project names, and that cannot be opened',
             triggeredBy: $files,
-            commandInput: ['path' => $path, 'unopened' => $why, 'blocks' => $blocks],
+            commandInput: ['path' => $path, 'unopened' => $path . ($host === '' ? '' : " on {$host}") . " was NOT opened: {$why}", 'blocks' => $blocks],
         );
     }
 
@@ -176,20 +179,20 @@ final class PageCheckTargets
         if ($mine === [] && $module === null) {
             $mine = array_values(array_filter($usable, static fn (array $r): bool => !str_starts_with($r['module'], 'semitexa-')));
         }
-        // One route per path and module; a named address first, then the shortest paths: a section's front page shows more of its layout than a leaf.
+        // One route per path and module; the shortest paths first: a section's front page shows more of its layout than a leaf.
         $unique = [];
         foreach ($mine as $r) {
             $key = $r['module'] . "\t" . $r['path'];
             $unique[$key] = ($r['named'] ?? false) ? $r : $unique[$key] ?? $r; // '/about', named too, is the named one
         }
         $mine = array_values($unique);
-        usort($mine, static fn (array $a, array $b): int => [!($a['named'] ?? false), substr_count($a['path'], '/'), strlen($a['path']), $a['path'], $a['module']] <=> [!($b['named'] ?? false), substr_count($b['path'], '/'), strlen($b['path']), $b['path'], $b['module']]);
+        usort($mine, static fn (array $a, array $b): int => [substr_count($a['path'], '/'), strlen($a['path']), $a['path'], $a['module']] <=> [substr_count($b['path'], '/'), strlen($b['path']), $b['path'], $b['module']]);
 
         return [$mine, $chosen !== []];
     }
 
     /** A page a browser can open as it is: no parameter, not a dev surface, not an API. */
-    private static function isPage(string $path): bool
+    public static function isPage(string $path): bool
     {
         return $path !== '' && !str_contains($path, '{') && preg_match('#^/(?:__|api(?:/|$))#', $path) !== 1;
     }
