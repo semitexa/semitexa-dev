@@ -91,7 +91,8 @@ final class AHookOfAnotherRepositoryTest extends TestCase
             if (!$file instanceof \SplFileInfo || $file->getExtension() !== 'php') {
                 continue;
             }
-            $code = (string) file_get_contents($file->getPathname());
+            $code = file_get_contents($file->getPathname());
+            self::assertIsString($code, 'cannot be read: ' . $file->getPathname());
             // A command as a list, or a line of a shell: "git -C …", "git log -1 …". Not a sentence that names one.
             if (preg_match('~\[\'git\',|\'git (?:-|[a-z-]+ (?:-|@))~', $code) === 1) {
                 $starting[$file->getBasename('.php')] = str_contains($code, 'InheritedGit::forget();') || str_contains($code, '$this->processRunner->run(');
