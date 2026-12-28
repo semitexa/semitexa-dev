@@ -15,13 +15,16 @@ use Semitexa\Ssr\Application\Service\Layout\LayoutSlotRegistry;
  * The routes a browser can open as they are, for {@see PageCheckTargets}:
  * GET, public (protected too when the check has an account), no parameter in the path, producing HTML when they say what they
  * produce, and not one whose last segment names an action: a GET that logs out,
- * starts a sign-in or submits does it on every check, twice (review dev#216). Each named by the module it belongs
+ * starts a sign-in or submits does it on every check, twice (review dev#216). A sign-in path whose resource has a
+ * template shows a form and does nothing: it is a page, and the only one a changed sign-in template shows on
+ * (tk-verify-never-opens-a-changed-sign-in-page). Each named by the module it belongs
  * to, as routes:list names it ("semitexa-demo" for a package, the module's own
  * name for one under src/modules).
  */
 final class PageRoutes
 {
-    private const ACTIONS = '#/(?:log-?out|sign-?out|log-?in|sign-?in|start|callback|submit|delete|remove|unsubscribe|confirm|verify|reset|export|download)$#i';
+    private const ACTIONS = '#/(?:log-?out|sign-?out|start|callback|submit|delete|remove|unsubscribe|confirm|verify|reset|export|download)$#i';
+    private const SIGN_IN = '#/(?:log-?in|sign-?in)$#i';
 
     /** @return list<array{path: string, module: string, file: string, template: string, slots: list<string>, sources: list<string>}> */
     public static function of(?AttributeDiscovery $discovery, ?ModuleRegistry $modules, bool $signedIn = false): array
@@ -145,6 +148,9 @@ final class PageRoutes
         $path = is_string($route['path'] ?? null) ? $route['path'] : '';
         if (!in_array('GET', (array) $methods, true) || !in_array($access, $signedIn ? ['public', 'protected'] : ['public'], true) || $path === '' || str_contains($path, '{') || preg_match(self::ACTIONS, rtrim($path, '/')) === 1) {
             return false;
+        }
+        if (preg_match(self::SIGN_IN, rtrim($path, '/')) === 1 && self::templateOf($route['responseClass'] ?? $route['responseWith'] ?? null) === '') {
+            return false; // it sends the visitor on to where the sign-in is
         }
         // A route that streams (an SSE feed, a raw stream) answers a live connection, not a document; it says so in its transport.
         $transport = $route['transport'] ?? null;

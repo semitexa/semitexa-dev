@@ -16,6 +16,8 @@ use Semitexa\Dev\Application\Service\Ai\Verify\PageRoutes;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationPlan;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationResult;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationTarget;
+use Semitexa\Dev\Tests\Unit\Ai\Verify\PageCheck\Fixture\PlainResource;
+use Semitexa\Dev\Tests\Unit\Ai\Verify\PageCheck\Fixture\QueuePageResource;
 
 /**
  * A changed template or stylesheet names the pages it shows on, and each page
@@ -91,6 +93,22 @@ final class PageCheckVerificationTest extends TestCase
             self::assertFalse(PageRoutes::isPage($page + ['transport' => $transport]), 'a route that streams is no page: ' . (is_string($transport) ? $transport : $transport->value));
             self::assertFalse(PageRoutes::isPage($page + ['transport' => $transport, 'produces' => ['text/html']]), 'even when it says it produces html');
         }
+    }
+
+    /** tk-verify-never-opens-a-changed-sign-in-page: taken for an action by its name, the form was never looked at. */
+    #[Test]
+    #[TestWith(['/os/login'])]
+    #[TestWith(['/log-in'])]
+    #[TestWith(['/account/signin/'])]
+    public function a_sign_in_path_is_a_page_when_it_renders_a_template(string $path): void
+    {
+        $route = ['path' => $path, 'methods' => ['GET'], 'accessType' => 'public'];
+
+        self::assertTrue(PageRoutes::isPage($route + ['responseClass' => QueuePageResource::class]), 'a form');
+        self::assertTrue(PageRoutes::isPage($route + ['responseWith' => QueuePageResource::class]), 'a form, as plain discovery names it');
+        self::assertFalse(PageRoutes::isPage($route + ['responseClass' => PlainResource::class]), 'it sends the visitor on to another site');
+        self::assertFalse(PageRoutes::isPage($route), 'nothing says that it shows anything');
+        self::assertFalse(PageRoutes::isPage(['path' => '/logout', 'responseClass' => QueuePageResource::class] + $route), 'signing out acts, whatever it renders');
     }
 
     /**
