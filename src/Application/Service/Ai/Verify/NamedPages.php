@@ -27,7 +27,7 @@ final class NamedPages
     public static function of(string $projectRoot): array
     {
         $file = $projectRoot . '/composer.json';
-        if (!file_exists($file)) {
+        if (!file_exists($file) && !is_link($file)) { // a link to what cannot be reached is there and says nothing
             return [];
         }
         $read = json_decode((string) @file_get_contents($file), true);

@@ -70,9 +70,11 @@ final class NamedPagesTest extends TestCase
 
     /** Read as a file that names nothing, a run would pass without the pages it names. */
     #[Test]
-    public function a_composer_json_that_cannot_be_read_stops_the_check(): void
+    #[TestWith([false])]
+    #[TestWith([true])] // to a file that is gone, or in a directory that may not be entered
+    public function a_composer_json_that_cannot_be_read_stops_the_check(bool $linked): void
     {
-        file_put_contents($this->root . '/composer.json', '{"extra": ');
+        $linked ? symlink('kept/elsewhere/composer.json', $this->root . '/composer.json') : file_put_contents($this->root . '/composer.json', '{"extra": ');
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('/composer.json cannot be read as JSON, so the pages it names for the check are not known.');
