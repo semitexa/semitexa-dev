@@ -51,7 +51,7 @@ final class PageCheckTargets
         $pageOf = [];
         /** @var array<string, true> $first the pages the templates chose, not a fallback */
         $first = [];
-        /** @var array<string, true> $named the pages at an address the project named */
+        /** @var array<string, bool> $named the pages at an address the project named => whether the check knows that page without it too */
         $named = [];
         /** @var list<string> $shown the changed files a page may show */
         $shown = [];
@@ -74,15 +74,18 @@ final class PageCheckTargets
                 $pages[$key][] = $file->path;
                 $pageOf[$key] ??= ['path' => $route['path'], 'host' => $host, 'declared_in' => $route['file'] ?? ''];
                 $first += $chosen ? [$key => true] : [];
-                $named += ($route['named'] ?? false) ? [$key => true] : [];
+                $named += ($route['named'] ?? false) ? [$key => $route['known'] ?? false] : [];
             }
         }
 
         $targets = [];
         // The pages the templates chose before any file's fallback pages: eight of those must not push the exact page out.
         $ordered = array_intersect_key($pages, $first) + $pages;
-        $asked = array_intersect_key($ordered, $named);
-        foreach (array_slice($asked, 0, self::LIMIT, true) + array_slice(array_diff_key($ordered, $named), 0, self::LIMIT, true) as $key => $files) {
+        $asked = array_slice(array_intersect_key($ordered, $named), 0, self::LIMIT, true);
+        // One left out of the named ones is still a page like any other, when it would be one with no name.
+        $left = array_diff_key($ordered, $asked, array_filter($named, static fn (bool $known): bool => !$known));
+        $opened = $asked + array_slice($left, 0, self::LIMIT, true);
+        foreach ($opened as $key => $files) {
             ['path' => $path, 'host' => $host, 'declared_in' => $declared] = $pageOf[$key];
             $targets[] = new VerificationTarget(
                 type: VerificationTarget::TYPE_PAGE,
@@ -90,10 +93,10 @@ final class PageCheckTargets
                 reason: 'a changed template or stylesheet shows here — opened in light and dark in the e2e-runner, against the running app',
                 triggeredBy: array_values(array_unique($files)),
                 // Opened on the host of the tenant that serves its module (idea-verify-page-check-needs-tenant-origin).
-                commandInput: ['path' => $path, 'declared_in' => $declared] + ($host !== '' ? ['host' => $host] : []) + (isset($named[$key]) ? ['named' => true] : []),
+                commandInput: ['path' => $path, 'declared_in' => $declared] + ($host !== '' ? ['host' => $host] : []) + (isset($asked[$key]) ? ['named' => true] : []),
             );
         }
-        foreach (array_slice($asked, self::LIMIT, null, true) as $key => $files) {
+        foreach (array_diff_key(array_intersect_key($ordered, $named), $opened) as $key => $files) {
             $targets[] = self::unopenedTarget($pageOf[$key]['path'], $pageOf[$key]['host'], NamedPages::SETTING . ' names it, and one run opens the first ' . self::LIMIT . ' of the named pages a change shows on', $files, false);
         }
         $settingChanged = in_array('composer.json', array_map(static fn (ChangedFile $file): string => $file->path, $changedFiles), true);
@@ -157,8 +160,8 @@ final class PageCheckTargets
     /**
      * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, problem?: string, blocks?: bool}> $routes
      *
-     * @return array{list<array{path: string, module: string, file?: string, named?: bool}>, bool} the routes to open, and whether the templates
-     *         chose them (a choice of what to open, never proof of what rendered)
+     * @return array{list<array{path: string, module: string, file?: string, named?: bool, known?: bool}>, bool} the routes to open, and whether the
+     *         templates chose them (a choice of what to open, never proof of what rendered)
      */
     private static function pagesOf(string $file, array $routes, ?PageUsers $users): array
     {
@@ -183,7 +186,8 @@ final class PageCheckTargets
         $unique = [];
         foreach ($mine as $r) {
             $key = $r['module'] . "\t" . $r['path'];
-            $unique[$key] = ($r['named'] ?? false) ? $r : $unique[$key] ?? $r; // '/about', named too, is the named one
+            // '/about', named too, is the named one, and known without its name: the routes are listed before the names.
+            $unique[$key] = ($r['named'] ?? false) ? ['known' => isset($unique[$key])] + $r : $unique[$key] ?? $r;
         }
         $mine = array_values($unique);
         usort($mine, static fn (array $a, array $b): int => [substr_count($a['path'], '/'), strlen($a['path']), $a['path'], $a['module']] <=> [substr_count($b['path'], '/'), strlen($b['path']), $b['path'], $b['module']]);

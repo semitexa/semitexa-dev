@@ -58,7 +58,7 @@ final class PageUsers
     private readonly \Closure $read;
 
     /**
-     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>}> $routes
+     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, problem?: string}> $routes one with a problem is not opened
      * @param (\Closure(string): (string|false))|null $read how a file is read; tests give one that fails
      */
     public function __construct(
@@ -116,7 +116,7 @@ final class PageUsers
      */
     public function builtOnRoutes(string $file): array
     {
-        if (preg_match('#^((?:packages/semitexa-|vendor/semitexa/)([^/]+))/#', $file, $m) !== 1 || in_array('semitexa-' . $m[2], array_column(array_filter($this->routes, static fn (array $r): bool => !str_contains($r['path'], '{')), 'module'), true)) {
+        if (preg_match('#^((?:packages/semitexa-|vendor/semitexa/)([^/]+))/#', $file, $m) !== 1 || in_array('semitexa-' . $m[2], array_column(array_filter($this->routes, static fn (array $r): bool => !isset($r['problem']) && !str_contains($r['path'], '{')), 'module'), true)) {
             return [];
         }
         [$aliases, $assetModules] = $this->namesOf($this->projectRoot . '/' . $m[1]);

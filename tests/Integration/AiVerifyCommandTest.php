@@ -6,10 +6,12 @@ namespace Semitexa\Dev\Tests\Integration;
 
 use PHPUnit\Framework\TestCase;
 use Semitexa\Core\Container\PropertyInjector;
+use Semitexa\Core\Discovery\AttributeDiscovery;
 use Semitexa\Core\Support\ProjectRoot;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceAutoAppender;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceEventKind;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceStore;
+use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\VerifyReceipts;
 use Semitexa\Dev\Application\Console\Command\AiVerifyCommand;
 use Semitexa\Dev\Tests\Support\ArrayContainer;
 use Semitexa\Dev\Tests\Unit\Presence\OutsideTheCallersSession;
@@ -83,6 +85,26 @@ class AiVerifyCommandTest extends TestCase
         $this->assertSame('verdict', $verdict['kind']);
         $this->assertSame('incomplete', $verdict['verdict']);
         $this->assertFalse($verdict['completed']);
+    }
+
+    /**
+     * The plan reads composer.json for the pages it names. Changed after that, it is not the one this run answers for
+     * (review, dev#426).
+     */
+    public function test_a_file_changed_while_the_plan_is_made_is_told(): void
+    {
+        $routes = $this->createStub(AttributeDiscovery::class);
+        $routes->method('getEnrichedRoutes')->willReturnCallback(function (): array {
+            file_put_contents($this->tmpRoot . '/composer.json', '{"name":"temp/project","extra":{"semitexa":{"verify":{"pages":["/news/first"]}}}}');
+
+            return [];
+        });
+        $tester = $this->newTester(routes: $routes);
+        $tester->execute(['--files' => 'composer.json', '--scope' => 'minimal', '--json' => true]);
+        [$receipt] = glob($this->tmpRoot . '/' . VerifyReceipts::DIR . '/*.json') ?: self::fail($tester->getDisplay());
+        $receipt = json_decode((string) file_get_contents($receipt), true);
+
+        $this->assertSame(['composer.json'], is_array($receipt) ? $receipt['changed_during_run'] ?? null : null);
     }
 
     public function test_lint_failures_propagate_to_verdict_and_exit_code(): void
@@ -471,7 +493,7 @@ class AiVerifyCommandTest extends TestCase
     /**
      * @param list<string> $failingLints
      */
-    private function newTester(array $failingLints = []): CommandTester
+    private function newTester(array $failingLints = [], ?AttributeDiscovery $routes = null): CommandTester
     {
         $traceStore = new TraceStore();
         $traceAppender = new TraceAutoAppender();
@@ -482,7 +504,7 @@ class AiVerifyCommandTest extends TestCase
         $verifyCommand = new AiVerifyCommand();
         PropertyInjector::inject($verifyCommand, new ArrayContainer([
             TraceAutoAppender::class => $traceAppender,
-        ]));
+        ] + ($routes !== null ? [AttributeDiscovery::class => $routes] : [])));
 
         $app = new Application();
         $app->add($verifyCommand);

@@ -144,7 +144,7 @@ final readonly class PageCheckResult
             // one: its skip is not required, so it must be this route's own (review, dev#262).
             $isFragment = ($view['fragment'] ?? false) === true;
             $landed = is_string($view['landed'] ?? null) ? $view['landed'] : $path;
-            if (rtrim(rawurldecode($landed), '/') !== rtrim(rawurldecode($path), '/')) {
+            if (self::asRead($landed) !== self::asRead($path)) {
                 $missing[] = "redirected to {$landed} in {$mode}" . match ($signIn) {
                     'needed' => ' (a sign-in form: set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site, and the check signs in)',
                     'refused' => ' (it did not let the account of CMS_E2E_EMAIL in)',
@@ -651,7 +651,7 @@ final readonly class PageCheckResult
                 || in_array($view['signIn'] ?? null, ['refused', 'unsafe'], true)) {
                 return null;
             }
-            if (rtrim(rawurldecode($view['landed']), '/') === rtrim(rawurldecode($path), '/')) {
+            if (self::asRead($view['landed']) === self::asRead($path)) {
                 return null;
             }
             if ($landing !== null && $view['landed'] !== $landing) {
@@ -666,6 +666,23 @@ final readonly class PageCheckResult
 
         return "{$path} answers {$code} to {$landing}, checked there in light and dark: no finding"
             . (self::behindSignIn($modes) ? '; to have the page itself opened, set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site' : '');
+    }
+
+    /**
+     * An address as the application reads it, however the browser wrote it: the parts of its path, then each name and
+     * value of its query. Taken apart first and decoded after, so that an "&" in a value is no second parameter; and a
+     * query with nothing in it is none.
+     *
+     * @return array{list<string>, list<list<string>>}
+     */
+    private static function asRead(string $address): array
+    {
+        [$path, $query] = explode('?', $address, 2) + [1 => ''];
+
+        return [
+            array_map(rawurldecode(...), explode('/', rtrim($path, '/'))),
+            array_map(static fn (string $pair): array => array_map(urldecode(...), explode('=', $pair, 2)), $query === '' ? [] : explode('&', $query)),
+        ];
     }
 
     private static function notRun(VerificationTarget $target, string $why): VerificationResult

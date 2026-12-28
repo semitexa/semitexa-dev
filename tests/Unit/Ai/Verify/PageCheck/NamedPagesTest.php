@@ -229,6 +229,49 @@ final class NamedPagesTest extends TestCase
         self::assertStringEndsWith(' was NOT opened: composer.json, extra.semitexa.verify.pages names it, and one run opens the first 8 of the named pages a change shows on', $result->signal);
     }
 
+    /** Naming a page that needs no record must not cost it the look it had without a name (review, dev#426). */
+    #[Test]
+    public function a_named_page_over_the_limit_is_opened_as_any_other_when_it_is_one(): void
+    {
+        $more = [self::route('/zz', 'pages/other.html.twig'), self::route('/q/{which}', 'pages/other.html.twig')];
+        $short = array_map(static fn (int $i): array => self::route("/{$i}", 'pages/other.html.twig'), range(1, PageCheckTargets::LIMIT));
+        $this->nameInComposerJson([...array_map(static fn (int $i): string => "/{$i}", range(1, PageCheckTargets::LIMIT)), '/zz', '/q/1']);
+        $targets = $this->targets([self::STYLES], more: [...$short, ...$more]);
+        $opened = array_values(array_filter($targets, PageCheckTargets::isOpened(...)));
+
+        self::assertSame(['/1', '/2', '/3', '/4', '/5', '/6', '/7', '/8', '/zz', '/editor', '/news/archive'], array_map(self::pathOf(...), $opened));
+        self::assertSame([...array_fill(0, PageCheckTargets::LIMIT, true), false, false, false], array_map(static fn (VerificationTarget $t): bool => ($t->commandInput['named'] ?? false) === true, $opened));
+        self::assertSame(['/q/1'], array_map(self::pathOf(...), array_values(array_filter($targets, static fn (VerificationTarget $t): bool => !PageCheckTargets::isOpened($t)))), 'one that is a page only by its record is said to be left out');
+    }
+
+    /** @return iterable<string, array{string, string, bool}> */
+    public static function landings(): iterable
+    {
+        yield 'as asked' => ['/editor?ref=1', '/editor?ref=1', true];
+        yield 'an empty query is none' => ['/editor?', '/editor', true];
+        yield 'letters the browser writes in bytes' => ['/новини?q=перша', '/%D0%BD%D0%BE%D0%B2%D0%B8%D0%BD%D0%B8?q=%D0%BF%D0%B5%D1%80%D1%88%D0%B0', true];
+        yield 'a slash at the end' => ['/editor?ref=1', '/editor/?ref=1', true];
+        yield 'another record' => ['/editor?ref=1', '/editor?ref=2', false];
+        yield 'no record' => ['/editor?ref=1', '/editor', false];
+        yield 'a value cut in two' => ['/editor?ref=a%26b=c', '/editor?ref=a&b=c', false];
+        yield 'a plus read as a space' => ['/editor?ref=a%2Bb', '/editor?ref=a+b', false];
+        yield 'a part of the path cut in two' => ['/news/a%2Fb', '/news/a/b', false];
+    }
+
+    /** A redirect that changes what the application is asked for shows another record (review, dev#426). */
+    #[Test]
+    #[\PHPUnit\Framework\Attributes\DataProvider('landings')]
+    public function the_page_seen_is_the_one_asked_for_by_what_the_application_reads(string $asked, string $landed, bool $same): void
+    {
+        $this->seen($asked, 200, [], landed: $landed);
+        self::assertSame($same ? VerificationResult::STATUS_PASS : VerificationResult::STATUS_INCOMPLETE, $this->check($asked, [self::ARTICLE], named: true)->status);
+
+        $this->seen($asked, 200, [], landed: $landed, firstStatus: 302);
+        $moved = $this->check($asked, [self::ARTICLE], named: true);
+        self::assertSame($same ? VerificationResult::STATUS_PASS : VerificationResult::STATUS_INCOMPLETE, $moved->status);
+        self::assertSame($same, !str_contains($moved->signal, "answers 302 to {$landed}"));
+    }
+
     /** One address, a site of several tenants: each host's answer is its own, and is not lost behind another's. */
     #[Test]
     public function what_a_host_answers_is_said_of_that_host(): void
@@ -324,6 +367,7 @@ final class NamedPagesTest extends TestCase
         ];
 
         self::assertSame(['/editor'], (new PageUsers($this->root, $routes))->builtOn($kit . 'Static/css/kit.css'));
+        self::assertSame(['/editor'], (new PageUsers($this->root, [...$routes, ['path' => '/kit/first', 'module' => 'semitexa-kit', 'template' => '', 'problem' => 'it is behind a sign-in']]))->builtOn($kit . 'Static/css/kit.css'), 'nor is a named one that is not opened');
         self::assertSame([], (new PageUsers($this->root, [...$routes, ['path' => '/kit/first', 'module' => 'semitexa-kit', 'template' => '']]))->builtOn($kit . 'Static/css/kit.css'), 'it has a page of its own to open');
     }
 
@@ -434,9 +478,9 @@ final class NamedPagesTest extends TestCase
     }
 
     /** @param list<string> $findings */
-    private function seen(string $path, int $status, array $findings, bool $html = true): void
+    private function seen(string $path, int $status, array $findings, bool $html = true, ?string $landed = null, ?int $firstStatus = null): void
     {
-        $view = ['status' => $status, 'html' => $html, 'findings' => $findings, 'stylesheets' => []];
+        $view = ['status' => $status, 'html' => $html, 'findings' => $findings, 'stylesheets' => []] + ($landed !== null ? ['landed' => $landed] : []) + ($firstStatus !== null ? ['firstStatus' => $firstStatus] : []);
         file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName($path), json_encode(['path' => $path, 'origin' => 'http://localhost:9502', 'openedAt' => microtime(true), 'modes' => ['light' => $view, 'dark' => $view]], JSON_THROW_ON_ERROR));
     }
 
