@@ -14,6 +14,7 @@ use Semitexa\Core\Support\ProjectRoot;
 use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Attribute\InjectAsReadonly;
 use Semitexa\Core\Console\BaseCommand;
+use Semitexa\Dev\Application\Service\InheritedGit;
 use Semitexa\Dev\Application\Service\Quality\QualityAdvisor;
 use Semitexa\Dev\Application\Service\Ai\Charter\CharterStore;
 use Semitexa\Dev\Application\Service\Ai\Charter\OwnerQuestions;
@@ -167,6 +168,7 @@ final class AiOrientCommand extends BaseCommand
      */
     private function collectGit(): array
     {
+        InheritedGit::forget();
         $cwd = getcwd() ?: '';
         $cdPrefix = 'cd ' . escapeshellarg($cwd) . ' && ';
 

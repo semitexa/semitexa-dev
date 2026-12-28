@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Ai\Verify;
 
+use Semitexa\Dev\Application\Service\InheritedGit;
+
 /**
  * Default {@see ProcessRunner} backed by `proc_open`. Captures stdout + stderr
  * into a single buffer (we only ever surface the last signal line, so the merge
@@ -57,6 +59,7 @@ PHP;
             1 => ['pipe', 'w'],
             2 => ['redirect', 1],
         ];
+        InheritedGit::forget(); // for the suites and tools too: their git calls name a repository of their own
         // Silenced deliberately: a missing binary is an expected outcome here
         // (callers probe for optional tools like `gh`), and it is already
         // reported structurally below. The raw PHP warning added nothing and

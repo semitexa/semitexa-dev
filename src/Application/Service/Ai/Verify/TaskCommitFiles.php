@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Ai\Verify;
 
+use Semitexa\Dev\Application\Service\InheritedGit;
+
 /**
  * The files a task's own commits touched, for proving a task after it was committed
  * (tk-committed-task-cannot-be-proven).
@@ -68,6 +70,7 @@ final readonly class TaskCommitFiles
      */
     private static function git(string $repository, array $args): array
     {
+        InheritedGit::forget();
         $errFile = (string) tempnam(sys_get_temp_dir(), 'semitexa-git-');
         $process = proc_open(
             ['git', '-C', $repository, '-c', 'safe.directory=' . $repository, ...$args],

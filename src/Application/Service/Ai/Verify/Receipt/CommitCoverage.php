@@ -8,6 +8,7 @@ use Semitexa\Dev\Application\Service\Ai\Verify\BacklogPaths;
 use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFile;
 use Semitexa\Dev\Application\Service\Ai\Verify\DirtyWorkspaceScanner;
 use Semitexa\Dev\Application\Service\Ai\Verify\UnselectedChanges;
+use Semitexa\Dev\Application\Service\InheritedGit;
 
 /**
  * Is a commit the change a receipt vouches for?
@@ -190,6 +191,7 @@ final readonly class CommitCoverage
      */
     private function git(string $repository, array $args): ?string
     {
+        InheritedGit::forget();
         // Read-only, scoped to this one repository (see DirtyWorkspaceScanner::statusOf).
         $proc = proc_open(['git', '-C', $repository, '-c', 'safe.directory=' . $repository, ...$args], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
         if (!is_resource($proc)) {

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Ai\Verify;
 
+use Semitexa\Dev\Application\Service\InheritedGit;
+
 /**
  * The stability contract's BC gate, at the edit instead of at the cut.
  *
@@ -93,6 +95,7 @@ final class BcGateTargets
      */
     private static function git(string $dir, array $arguments): array
     {
+        InheritedGit::forget();
         $process = @proc_open(['git', '-C', $dir, ...$arguments], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (!is_resource($process)) {
             return [-1, ''];
