@@ -134,12 +134,14 @@ final class PageCheckTargets
             $declaredIn = array_column(array_filter($rendering, static fn (array $r): bool => !str_contains($r['path'], '{')), 'file');
             foreach ($rendering as $route) {
                 if (str_contains($route['path'], '{') && self::isPage(strtr($route['path'], '{}', '  ')) && !in_array($route['file'] ?? '', $declaredIn, true)) {
-                    $needing[$route['path']][] = $file;
+                    // Two tenants may have a page each at one address.
+                    $needing[(PageHosts::forModule($route['module']) ?? '') . "\t" . $route['path']][] = $file;
                 }
             }
         }
-        foreach (array_slice($needing, 0, self::LIMIT, true) as $path => $files) {
-            $targets[] = self::unopenedTarget($path, '', 'it renders ' . implode(', ', array_map('basename', $files)) . ', and its address needs a record. Name one that exists here in ' . NamedPages::SETTING, $files, false);
+        foreach (array_slice($needing, 0, self::LIMIT, true) as $page => $files) {
+            [$host, $path] = explode("\t", $page, 2);
+            $targets[] = self::unopenedTarget($path, $host, 'it renders ' . implode(', ', array_map('basename', $files)) . ', and its address needs a record. Name one that exists here in ' . NamedPages::SETTING, $files, false);
         }
 
         return $targets;

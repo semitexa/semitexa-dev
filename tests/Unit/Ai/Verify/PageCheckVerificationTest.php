@@ -482,6 +482,11 @@ final class PageCheckVerificationTest extends TestCase
         $accepted = $this->check('/signup', 'run-1', [], $declared);
         self::assertSame(VerificationResult::STATUS_PASS, $accepted->status);
         self::assertStringContainsString('answers 404 by design (404 until the site opens registration)', (string) $accepted->signal);
+        // At another address by the application's own reading, "a=1" for the value of "a", it is another page's answer (review, dev#426).
+        $this->seen('/signup?a%3D1', ['light' => [404, [$own]], 'dark' => [404, [$own]]], landed: '/signup?a=1');
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup?a%3D1', 'run-1', [], $declared)->status);
+        $this->seen('/signup?a%3D1', ['light' => [404, [$own]], 'dark' => [404, [$own]]], landed: '/signup/?a%3D1');
+        self::assertSame(VerificationResult::STATUS_PASS, $this->check('/signup?a%3D1', 'run-1', [], $declared)->status);
         // The same answer without the line is the failure it may be.
         self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/signup', 'run-1', [], $undeclared)->status);
         // A line with no reason of its own is no declaration: not the next line, not padding (review, dev#388).
@@ -883,11 +888,11 @@ final class PageCheckVerificationTest extends TestCase
      * @param array<string, array{int, list<string>}> $modes
      * @param list<string>|null $stylesheets what the page loaded
      */
-    private function seen(string $path, array $modes, ?array $stylesheets = null, string $origin = 'http://localhost:9502', ?float $openedAt = null): void
+    private function seen(string $path, array $modes, ?array $stylesheets = null, string $origin = 'http://localhost:9502', ?float $openedAt = null, ?string $landed = null): void
     {
         $out = [];
         foreach ($modes as $mode => [$status, $findings]) {
-            $out[$mode] = ['status' => $status, 'html' => true, 'findings' => $findings, 'stylesheets' => $stylesheets ?? []] + ($status === 0 ? ['error' => 'net::ERR_CONNECTION_REFUSED'] : []);
+            $out[$mode] = ['status' => $status, 'html' => true, 'findings' => $findings, 'stylesheets' => $stylesheets ?? []] + ($status === 0 ? ['error' => 'net::ERR_CONNECTION_REFUSED'] : []) + ($landed !== null ? ['landed' => $landed] : []);
         }
         file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName($path), json_encode(['path' => $path, 'origin' => $origin, 'openedAt' => $openedAt ?? microtime(true), 'modes' => $out]));
     }

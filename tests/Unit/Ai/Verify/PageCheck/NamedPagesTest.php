@@ -256,6 +256,10 @@ final class NamedPagesTest extends TestCase
         yield 'a value cut in two' => ['/editor?ref=a%26b=c', '/editor?ref=a&b=c', false];
         yield 'a plus read as a space' => ['/editor?ref=a%2Bb', '/editor?ref=a+b', false];
         yield 'a part of the path cut in two' => ['/news/a%2Fb', '/news/a/b', false];
+        yield 'names in another order' => ['/editor?a=1&b[y]=2&b[x]=3', '/editor?b[x]=3&b[y]=2&a=1', true];
+        yield 'two spellings of one name, the other one last' => ['/editor?a.b=1&a_b=2', '/editor?a_b=2&a.b=1', false];
+        yield 'values of a list in another order' => ['/editor?a[]=1&a[]=2', '/editor?a[]=2&a[]=1', false];
+        yield 'a value that only looks equal' => ['/editor?ref=1', '/editor?ref=01', false];
     }
 
     /** A redirect that changes what the application is asked for shows another record (review, dev#426). */
@@ -269,7 +273,61 @@ final class NamedPagesTest extends TestCase
         $this->seen($asked, 200, [], landed: $landed, firstStatus: 302);
         $moved = $this->check($asked, [self::ARTICLE], named: true);
         self::assertSame($same ? VerificationResult::STATUS_PASS : VerificationResult::STATUS_INCOMPLETE, $moved->status);
-        self::assertSame($same, !str_contains($moved->signal, "answers 302 to {$landed}"));
+        self::assertStringStartsWith($same ? "{$asked} opened in light and dark" : "{$asked} answers 302 to {$landed}, checked there", $moved->signal);
+    }
+
+    /** What the other page shows is not the record that was named, though it loads the changed stylesheet (review, dev#426). */
+    #[Test]
+    public function a_named_address_that_moves_to_another_record_is_not_looked_at(): void
+    {
+        $styles = ['/assets/News/css/editor.css'];
+        $this->seen('/editor?ref=1', 200, [], landed: '/editor?ref=2', firstStatus: 302, stylesheets: $styles);
+        $this->seen('/editor', 200, [], stylesheets: $styles);
+        $named = $this->check('/editor?ref=1', [self::STYLES], named: true);
+        $shown = $this->check('/editor', [self::STYLES], named: false);
+
+        self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$named->status, $named->required]);
+        self::assertSame('/editor?ref=1 answers 302 to /editor?ref=2, checked there in light and dark: no finding, and that is another address than composer.json, extra.semitexa.verify.pages names', $named->signal);
+        self::assertSame(VerificationResult::STATUS_PASS, $shown->status);
+        self::assertSame($named, (new PageCheckResult($this->root, 'run-1'))->settle([$named, $shown])[0], 'nor does another page that shows the change make up for it');
+        $this->seen('/editor?ref=1', 200, [], landed: '/editor?ref=2', firstStatus: 302);
+        $unstyled = $this->check('/editor?ref=1', [self::STYLES], named: true);
+        self::assertSame([$unstyled, true], [(new PageCheckResult($this->root, 'run-1'))->settle([$unstyled, $shown])[0], $unstyled->required], 'whatever the page it moved to loads');
+
+        $this->seen('/editor?ref=1', 200, [], landed: '/editor?ref=2', firstStatus: 302, stylesheets: $styles);
+        $plain = $this->check('/editor?ref=1', [self::STYLES], named: false);
+        self::assertSame([VerificationResult::STATUS_SKIPPED, false], [$plain->status, $plain->required], 'a page nobody named may move, as before');
+        $this->seen('/editor?ref=1', 200, [], landed: '/login', firstStatus: 302, stylesheets: $styles, signIn: 'needed');
+        $behind = $this->check('/editor?ref=1', [self::STYLES], named: true);
+        self::assertSame([VerificationResult::STATUS_SKIPPED, false], [$behind->status, $behind->required], 'behind a sign-in with no account to give, as before');
+    }
+
+    /** Two tenants, a page each at one address that needs a record: neither is lost behind the other (review, dev#426). */
+    #[Test]
+    public function a_page_that_needs_a_record_is_said_for_each_tenant(): void
+    {
+        foreach (['ONE', 'TWO'] as $tenant) {
+            putenv("TENANT_{$tenant}_MODULES={$tenant}");
+            putenv("TENANT_{$tenant}_DOMAIN=" . strtolower($tenant) . '.test');
+        }
+        try {
+            $routes = $files = [];
+            foreach (['ONE', 'TWO'] as $module) {
+                $files[] = $file = "src/modules/{$module}/src/Application/View/templates/pages/{$module}.html.twig";
+                mkdir(\dirname("{$this->root}/{$file}"), 0777, true);
+                file_put_contents("{$this->root}/{$file}", '<html></html>');
+                $routes[] = ['path' => '/shared/{slug}', 'module' => $module, 'template' => "@project-layouts-{$module}/pages/{$module}.html.twig"];
+            }
+            $changed = array_map(static fn (string $file): ChangedFile => new ChangedFile($file, ChangedFile::KIND_TEMPLATE), $files);
+            $targets = PageCheckTargets::of($changed, VerificationPlan::SCOPE_STANDARD, $routes, new PageUsers($this->root, $routes));
+
+            self::assertSame([['page:one.test/shared/{slug}', [$files[0]], false], ['page:two.test/shared/{slug}', [$files[1]], false]], array_map(static fn (VerificationTarget $t): array => [$t->id, $t->triggeredBy, $t->commandInput['blocks'] ?? null], $targets));
+        } finally {
+            foreach (['ONE', 'TWO'] as $tenant) {
+                putenv("TENANT_{$tenant}_MODULES");
+                putenv("TENANT_{$tenant}_DOMAIN");
+            }
+        }
     }
 
     /** One address, a site of several tenants: each host's answer is its own, and is not lost behind another's. */
@@ -477,10 +535,13 @@ final class NamedPagesTest extends TestCase
         return is_string($path) ? $path : self::fail('a page target names its path');
     }
 
-    /** @param list<string> $findings */
-    private function seen(string $path, int $status, array $findings, bool $html = true, ?string $landed = null, ?int $firstStatus = null): void
+    /**
+     * @param list<string> $findings
+     * @param list<string> $stylesheets
+     */
+    private function seen(string $path, int $status, array $findings, bool $html = true, ?string $landed = null, ?int $firstStatus = null, array $stylesheets = [], ?string $signIn = null): void
     {
-        $view = ['status' => $status, 'html' => $html, 'findings' => $findings, 'stylesheets' => []] + ($landed !== null ? ['landed' => $landed] : []) + ($firstStatus !== null ? ['firstStatus' => $firstStatus] : []);
+        $view = ['status' => $status, 'html' => $html, 'findings' => $findings, 'stylesheets' => $stylesheets] + ($signIn !== null ? ['signIn' => $signIn] : []) + ($landed !== null ? ['landed' => $landed] : []) + ($firstStatus !== null ? ['firstStatus' => $firstStatus] : []);
         file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName($path), json_encode(['path' => $path, 'origin' => 'http://localhost:9502', 'openedAt' => microtime(true), 'modes' => ['light' => $view, 'dark' => $view]], JSON_THROW_ON_ERROR));
     }
 

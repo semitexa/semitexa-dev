@@ -92,8 +92,13 @@ final readonly class PageCheckResult
 
         $deliberate = $this->deliberateRedirect($path, $seen['modes'], $target->triggeredBy);
         if ($deliberate !== null) {
+            $signIn = self::behindSignIn($seen['modes']);
+            if (($target->commandInput['named'] ?? false) === true && !$signIn) {
+                // The record that was named was not looked at, whatever the page it moved to shows.
+                return self::notRun($target, "{$deliberate}, and that is another address than " . NamedPages::SETTING . ' names');
+            }
             $templates = self::templatesIn($target->triggeredBy);
-            if ($templates !== [] && !self::behindSignIn($seen['modes'])) {
+            if ($templates !== [] && !$signIn) {
                 // Required until settle() finds a page that passed for the same template.
                 return self::notRun($target, "{$deliberate}, which does not say that " . implode(', ', array_map('basename', $templates)) . ' was shown');
             }
@@ -144,7 +149,7 @@ final readonly class PageCheckResult
             // one: its skip is not required, so it must be this route's own (review, dev#262).
             $isFragment = ($view['fragment'] ?? false) === true;
             $landed = is_string($view['landed'] ?? null) ? $view['landed'] : $path;
-            if (self::asRead($landed) !== self::asRead($path)) {
+            if (!PageAddress::same($path, $landed)) {
                 $missing[] = "redirected to {$landed} in {$mode}" . match ($signIn) {
                     'needed' => ' (a sign-in form: set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site, and the check signs in)',
                     'refused' => ' (it did not let the account of CMS_E2E_EMAIL in)',
@@ -299,8 +304,10 @@ final readonly class PageCheckResult
             $offSite = self::sentOffSite($modes);
             $byDesign = $offSite === null ? (new DeliberateNotFound($this->projectRoot))->reason($result->target, $seen) : null;
             // A redirect on purpose to a clean page of this site shows that page, not this one: the same case. A page
-            // behind a sign-in did not move: nobody saw it, so nothing says what it loads.
-            $moved = $offSite === null && $byDesign === null && !self::behindSignIn($modes) ? $this->deliberateRedirect($path, $modes, []) : null;
+            // behind a sign-in did not move: nobody saw it, so nothing says what it loads. And one that was named is
+            // asked for by its address, which no other page can show.
+            $moved = $offSite === null && $byDesign === null && ($result->target->commandInput['named'] ?? false) !== true && !self::behindSignIn($modes)
+                ? $this->deliberateRedirect($path, $modes, []) : null;
             if ($offSite === null && $byDesign === null && $moved === null && $this->check(self::creditingNothing($result->target))->status !== VerificationResult::STATUS_PASS) {
                 continue;
             }
@@ -651,7 +658,7 @@ final readonly class PageCheckResult
                 || in_array($view['signIn'] ?? null, ['refused', 'unsafe'], true)) {
                 return null;
             }
-            if (self::asRead($view['landed']) === self::asRead($path)) {
+            if (PageAddress::same($path, $view['landed'])) {
                 return null;
             }
             if ($landing !== null && $view['landed'] !== $landing) {
@@ -666,23 +673,6 @@ final readonly class PageCheckResult
 
         return "{$path} answers {$code} to {$landing}, checked there in light and dark: no finding"
             . (self::behindSignIn($modes) ? '; to have the page itself opened, set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site' : '');
-    }
-
-    /**
-     * An address as the application reads it, however the browser wrote it: the parts of its path, then each name and
-     * value of its query. Taken apart first and decoded after, so that an "&" in a value is no second parameter; and a
-     * query with nothing in it is none.
-     *
-     * @return array{list<string>, list<list<string>>}
-     */
-    private static function asRead(string $address): array
-    {
-        [$path, $query] = explode('?', $address, 2) + [1 => ''];
-
-        return [
-            array_map(rawurldecode(...), explode('/', rtrim($path, '/'))),
-            array_map(static fn (string $pair): array => array_map(urldecode(...), explode('=', $pair, 2)), $query === '' ? [] : explode('&', $query)),
-        ];
     }
 
     private static function notRun(VerificationTarget $target, string $why): VerificationResult

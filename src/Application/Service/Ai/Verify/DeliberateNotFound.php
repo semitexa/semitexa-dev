@@ -60,7 +60,7 @@ final readonly class DeliberateNotFound
         }
         $landed = is_string($view['landed'] ?? null) ? $view['landed'] : $path;
 
-        return rtrim(rawurldecode($landed), '/') === rtrim(rawurldecode($path), '/')
+        return PageAddress::same($path, $landed)
             && in_array(array_values($view['findings']), [[], [self::OWN_CONSOLE_LINE]], true);
     }
 
