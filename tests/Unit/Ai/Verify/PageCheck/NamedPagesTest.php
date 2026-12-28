@@ -1,0 +1,381 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Semitexa\Dev\Tests\Unit\Ai\Verify\PageCheck;
+
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\TestCase;
+use Semitexa\Core\Discovery\AttributeDiscovery;
+use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFile;
+use Semitexa\Dev\Application\Service\Ai\Verify\NamedPages;
+use Semitexa\Dev\Application\Service\Ai\Verify\PageCheckResult;
+use Semitexa\Dev\Application\Service\Ai\Verify\PageCheckTargets;
+use Semitexa\Dev\Application\Service\Ai\Verify\PageRoutes;
+use Semitexa\Dev\Application\Service\Ai\Verify\PageUsers;
+use Semitexa\Dev\Application\Service\Ai\Verify\VerificationPlan;
+use Semitexa\Dev\Application\Service\Ai\Verify\VerificationResult;
+use Semitexa\Dev\Application\Service\Ai\Verify\VerificationTarget;
+use Semitexa\Dev\Tests\Unit\Ai\Verify\PageCheck\Fixture\PlainResource;
+use Semitexa\Dev\Tests\Unit\Ai\Verify\PageCheck\Fixture\QueuePageResource;
+
+/**
+ * REGRESSION (tk-verify-opens-a-page-with-its-record): the content editor opens only with ?ref=…, so ai:verify opened
+ * the list beside it and never the editor. Its white-on-white toolbar passed twice.
+ */
+final class NamedPagesTest extends TestCase
+{
+    use AmbientTenants;
+
+    private const string EDITOR = 'src/modules/News/src/Application/View/templates/pages/editor.html.twig';
+    private const string ARTICLE = 'src/modules/News/src/Application/View/templates/pages/article.html.twig';
+    private const string TEASER = 'src/modules/News/src/Application/View/templates/partials/teaser.html.twig';
+    private const string STYLES = 'src/modules/News/src/Application/Static/css/editor.css';
+
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->setAmbientTenantsAside();
+        $this->root = sys_get_temp_dir() . '/named-pages-' . bin2hex(random_bytes(4));
+        mkdir($this->root . '/var/run/verify-e2e/run-1/pages', 0777, true);
+        foreach ([self::EDITOR => '<html></html>', self::ARTICLE => "{% include '@project-layouts-News/partials/teaser.html.twig' %}", self::TEASER => '<b></b>'] as $file => $content) {
+            is_dir(\dirname("{$this->root}/{$file}")) || mkdir(\dirname("{$this->root}/{$file}"), 0777, true);
+            file_put_contents("{$this->root}/{$file}", $content);
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        try {
+            exec('rm -rf ' . escapeshellarg($this->root));
+        } finally {
+            $this->putAmbientTenantsBack();
+        }
+    }
+
+    #[Test]
+    public function the_project_names_them_in_its_composer_json(): void
+    {
+        self::assertSame([], NamedPages::of($this->root), 'no composer.json');
+        file_put_contents($this->root . '/composer.json', '{"extra": {"semitexa": {"registry": {}}}}');
+        self::assertSame([], NamedPages::of($this->root), 'none named');
+        $this->nameInComposerJson(['/editor?ref=1', '/news/first', '/editor?ref=1', 7, null]);
+        self::assertSame(['/editor?ref=1', '/news/first', '7', 'null'], NamedPages::of($this->root), 'each once; what is no text is kept, to be refused');
+        $this->nameInComposerJson('/editor?ref=1');
+        self::assertSame(['/editor?ref=1'], NamedPages::of($this->root), 'one, with no list around it');
+    }
+
+    #[Test]
+    #[TestWith(['/', true])]
+    #[TestWith(['/editor?ref=pages:home&lang=uk', true])]
+    #[TestWith(['/новини/перша', true])]
+    #[TestWith(['/news/%D0%B0?q=a+b', true])]
+    #[TestWith(['', false])]
+    #[TestWith(['editor', false])]
+    #[TestWith(['https://example.com/', false])]
+    #[TestWith(['//example.com/', false])]
+    #[TestWith(['/\\example.com/', false])]
+    #[TestWith(["/a\n/b", false])]
+    #[TestWith(["/a\n", false])]
+    #[TestWith(["/a\thost", false])]
+    #[TestWith(['/a b', false])]
+    #[TestWith(['/news/{slug}', false])]
+    #[TestWith(['/news#top', false])]
+    #[TestWith(['7', false])]
+    public function only_a_path_of_this_site_is_an_address(string $address, bool $usable): void
+    {
+        self::assertSame($usable, NamedPages::malformed($address) === null);
+    }
+
+    /** The editor opened with a record, beside the list, for a template both render. */
+    #[Test]
+    public function a_page_is_opened_at_the_address_named_for_it(): void
+    {
+        $this->nameInComposerJson(['/editor?ref=1']);
+
+        self::assertSame(['/editor?ref=1', '/editor'], $this->opened([self::EDITOR]));
+        self::assertSame([true, false], array_map(static fn (VerificationTarget $t): bool => ($t->commandInput['named'] ?? false) === true, $this->targets([self::EDITOR])), 'its 404 is read as a missing record');
+        self::assertSame([], $this->unopened([self::EDITOR]));
+    }
+
+    #[Test]
+    public function a_page_with_a_parameter_is_opened_at_the_address_named_for_it(): void
+    {
+        $this->nameInComposerJson(['/news/first']);
+
+        self::assertSame(['/news/first'], $this->opened([self::ARTICLE]), 'chosen by its template, so no fallback page beside it');
+        self::assertSame(['/news/first'], $this->opened([self::TEASER]), 'and by what its template includes');
+        self::assertSame(['/editor'], $this->opened([self::EDITOR]), 'and not for a template it does not render');
+        self::assertSame([], $this->unopened([self::ARTICLE]));
+    }
+
+    /** Said, since a pass of the module's other pages read as if this one had been looked at; and it blocks nobody. */
+    #[Test]
+    public function a_page_that_needs_a_record_and_has_none_named_is_said_not_to_be_opened(): void
+    {
+        [$target] = $this->unopened([self::ARTICLE, self::TEASER]);
+        $result = (new PageCheckResult($this->root, 'run-1'))->check($target);
+
+        self::assertSame([VerificationResult::STATUS_SKIPPED, false], [$result->status, $result->required]);
+        self::assertSame('/news/{slug} renders article.html.twig, teaser.html.twig and was not opened: its address needs a record. Name one that exists here in composer.json, extra.semitexa.verify.pages', $result->signal);
+        self::assertContains('/editor', $this->opened([self::ARTICLE]), 'the module\'s other pages are opened, as before');
+        self::assertSame([], $this->unopened([self::EDITOR]), 'nothing is said of a template it does not render');
+        self::assertSame([], $this->unopened([self::ARTICLE], VerificationPlan::SCOPE_MINIMAL));
+    }
+
+    /** @return iterable<string, array{string, bool, string}> */
+    public static function addressesNoPageAnswersAt(): iterable
+    {
+        yield 'no such route' => ['/nothing/here/at-all', true, 'no GET route answers there'];
+        yield 'not an address' => ['news/first', true, 'it has to be a path of this site'];
+        yield 'it acts when opened' => ['/news/first/delete', true, 'no page the check opens'];
+        yield 'it gives JSON' => ['/news.json', true, 'no page the check opens'];
+        yield 'only a POST' => ['/news/save/now', true, 'no GET route answers there'];
+        yield 'reached by name only' => ['/feed', true, 'no GET route answers there'];
+        yield 'a requirement it does not meet' => ['/archive/first', true, 'no GET route answers there'];
+        yield 'behind a sign-in, with no account' => ['/desk?tab=2', false, 'set CMS_E2E_EMAIL and CMS_E2E_PASSWORD'];
+    }
+
+    /** Whoever named it believes that page is checked: a typing mistake must not pass for a look at it. */
+    #[Test]
+    #[\PHPUnit\Framework\Attributes\DataProvider('addressesNoPageAnswersAt')]
+    public function a_named_address_no_page_answers_at_is_told_and_not_opened(string $address, bool $blocks, string $why): void
+    {
+        $this->nameInComposerJson([$address]);
+        [$target] = $this->unopened([self::EDITOR]);
+        $result = (new PageCheckResult($this->root, 'run-1'))->check($target);
+
+        self::assertSame($blocks ? [VerificationResult::STATUS_INCOMPLETE, true] : [VerificationResult::STATUS_SKIPPED, false], [$result->status, $result->required]);
+        self::assertStringStartsWith("{$address} was NOT opened: composer.json, extra.semitexa.verify.pages names it, and ", $result->signal);
+        self::assertStringContainsString($why, $result->signal);
+        self::assertSame(['/editor'], $this->opened([self::EDITOR]), 'the browser is not sent there');
+        self::assertSame(['/editor', '/news/archive'], $this->opened(['src/theme.css']), 'nor for a file that opens every page of the project');
+        self::assertSame([], $this->unopened(['src/modules/News/src/News.php']), 'a change no page shows opens none, and asks for none');
+    }
+
+    #[Test]
+    public function a_changed_composer_json_is_told_at_once_what_is_wrong_with_it(): void
+    {
+        $this->nameInComposerJson(['/nothing/here/at-all', '/news/first']);
+
+        self::assertSame([['/nothing/here/at-all', ['composer.json']]], array_map(static fn (VerificationTarget $t): array => [self::pathOf($t), $t->triggeredBy], $this->unopened(['composer.json'])));
+    }
+
+    #[Test]
+    public function with_an_account_a_protected_page_is_opened_at_its_address(): void
+    {
+        $this->nameInComposerJson(['/desk?tab=2']);
+        $all = array_column($this->routes(signedIn: true), 'path');
+
+        self::assertContains('/desk?tab=2', $all);
+        self::assertSame([], array_filter($this->routes(signedIn: true), static fn (array $r): bool => isset($r['problem'])));
+    }
+
+    /** As the router takes it: a route for this very path before one whose parameter would match it. */
+    #[Test]
+    public function the_route_that_answers_is_the_routers_choice(): void
+    {
+        $this->nameInComposerJson(['/news/archive?year=2026', '/archive/2026']);
+        $named = array_values(array_filter($this->routes(), static fn (array $r): bool => $r['named'] ?? false));
+
+        self::assertSame([['/news/archive?year=2026', self::module('pages/archive.html.twig')], ['/archive/2026', self::module('pages/year.html.twig')]], array_map(static fn (array $r): array => [$r['path'], $r['template']], $named));
+
+        // Of several that match, the first: listed with the file that declares it.
+        $discovery = $this->createStub(AttributeDiscovery::class);
+        $discovery->method('getEnrichedRoutes')->willReturn([
+            ['class' => PlainResource::class] + self::route('/news/{slug}', ''),
+            ['class' => QueuePageResource::class] + self::route('/news/{id}', ''),
+        ]);
+        $listed = array_values(array_filter(PageRoutes::of($discovery, null, named: ['/news/first']), static fn (array $r): bool => $r['path'] === '/news/first'));
+        self::assertSame([(new \ReflectionClass(PlainResource::class))->getFileName()], array_column($listed, 'file'));
+    }
+
+    /** Eight pages at most: the one the project asked for is not the one to drop. */
+    #[Test]
+    public function a_named_address_comes_before_the_pages_the_cap_drops(): void
+    {
+        $this->nameInComposerJson(['/a/very/deep/page/with/a/record?id=1']);
+        $more = array_map(static fn (int $i): array => self::route("/p{$i}", 'pages/other.html.twig'), range(1, PageCheckTargets::LIMIT + 2));
+        $opened = $this->opened([self::STYLES], [...$more, self::route('/a/very/deep/page/with/a/{what}', 'pages/other.html.twig')]);
+
+        self::assertCount(PageCheckTargets::LIMIT, $opened);
+        self::assertSame('/a/very/deep/page/with/a/record?id=1', $opened[0]);
+        // Nor when another file's pages are listed before it.
+        $shop = array_map(static fn (array $r): array => str_starts_with($r['path'], '/a/') ? array_replace($r, ['module' => 'Shop']) : $r, $this->routes([...$more, self::route('/a/very/deep/page/with/a/{what}', 'pages/other.html.twig')]));
+        $targets = PageCheckTargets::of([new ChangedFile(self::STYLES, ChangedFile::KIND_STYLESHEET), new ChangedFile('src/modules/Shop/src/Application/Static/css/shop.css', ChangedFile::KIND_STYLESHEET)], VerificationPlan::SCOPE_STANDARD, $shop);
+        self::assertSame('/a/very/deep/page/with/a/record?id=1', $targets[0]->commandInput['path']);
+        // And never before the page a template chose.
+        self::assertSame(['/editor', '/a/very/deep/page/with/a/record?id=1'], array_slice($this->opened([self::STYLES, self::EDITOR], [...$more, self::route('/a/very/deep/page/with/a/{what}', 'pages/other.html.twig')]), 0, 2));
+    }
+
+    /** Another database holds other records: a 404 there says nothing of the change, and is no look at the page. */
+    #[Test]
+    public function a_named_record_that_is_not_here_is_no_failure_of_the_change_and_no_pass(): void
+    {
+        $this->seen('/news/first', 404, ['console: Failed to load resource']);
+        $named = $this->check('/news/first', [self::ARTICLE], named: true);
+        $plain = $this->check('/news/first', [self::ARTICLE], named: false);
+
+        self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$named->status, $named->required]);
+        self::assertStringContainsString('the record it names is not in this database, or the change took the page away', $named->signal);
+        self::assertSame(VerificationResult::STATUS_FAIL, $plain->status, 'a page with no record in its address that answers 404 is broken, as before');
+
+        $this->seen('/news/first', 500, []);
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/news/first', [self::ARTICLE], named: true)->status);
+        $this->seen('/news/first', 200, ['color-contrast x3']);
+        self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/news/first', [self::ARTICLE], named: true)->status, 'the white toolbar on a white page');
+        $this->seen('/news/first', 200, []);
+        self::assertSame(VerificationResult::STATUS_PASS, $this->check('/news/first', [self::ARTICLE], named: true)->status);
+    }
+
+    /** How to name one is told where no page showed the stylesheet, and not to a project that has named one for it. */
+    #[Test]
+    public function how_to_name_a_page_is_told_where_it_would_help(): void
+    {
+        $this->seen('/editor', 200, []);
+        $this->seen('/editor?ref=1', 200, ['color-contrast x3']);
+        $list = $this->check('/editor', [self::STYLES], named: false);
+        $settle = fn (VerificationResult ...$results): string => (new PageCheckResult($this->root, 'run-1'))->settle(array_values($results))[0]->signal;
+
+        self::assertStringEndsWith('no other opened page showed editor.css. A page that needs a record in its address is opened once composer.json, extra.semitexa.verify.pages names one', $settle($list));
+        self::assertStringEndsWith('no other opened page showed editor.css', $settle($list, $this->check('/editor?ref=1', [self::STYLES], named: true)));
+    }
+
+    /** A page with a parameter cannot be opened, so it is no reason to stop looking for pages that can. */
+    #[Test]
+    public function a_package_with_only_pages_that_need_a_record_still_opens_the_pages_built_on_it(): void
+    {
+        $kit = 'packages/semitexa-kit/src/Application/';
+        foreach (['packages/semitexa-kit/composer.json' => '{"extra": {"semitexa-module": {"name": "Kit", "template_alias": "project-layouts-Kit"}}}', self::EDITOR => "{% extends '@project-layouts-Kit/layouts/base.html.twig' %}"] as $file => $content) {
+            is_dir(\dirname("{$this->root}/{$file}")) || mkdir(\dirname("{$this->root}/{$file}"), 0777, true);
+            file_put_contents("{$this->root}/{$file}", $content);
+        }
+        $routes = [
+            ['path' => '/kit/{id}', 'module' => 'semitexa-kit', 'template' => ''],
+            ['path' => '/editor', 'module' => 'News', 'template' => self::module('pages/editor.html.twig')],
+        ];
+
+        self::assertSame(['/editor'], (new PageUsers($this->root, $routes))->builtOn($kit . 'Static/css/kit.css'));
+        self::assertSame([], (new PageUsers($this->root, [...$routes, ['path' => '/kit/first', 'module' => 'semitexa-kit', 'template' => '']]))->builtOn($kit . 'Static/css/kit.css'), 'it has a page of its own to open');
+    }
+
+    #[Test]
+    public function the_plan_opens_pages_only_when_the_browser_is_sent_to_one(): void
+    {
+        $plan = static fn (VerificationTarget ...$targets): VerificationPlan => new VerificationPlan(VerificationPlan::SCOPE_STANDARD, VerificationPlan::SCOPE_STANDARD, [], array_values($targets));
+        $this->nameInComposerJson(['/nothing/here/at-all']);
+
+        self::assertFalse($plan(...$this->unopened([self::EDITOR]))->opensPages());
+        self::assertTrue($plan(...$this->targets([self::EDITOR]))->opensPages());
+    }
+
+    /** @param list<mixed>|string $pages */
+    private function nameInComposerJson(array|string $pages): void
+    {
+        file_put_contents($this->root . '/composer.json', json_encode(['extra' => ['semitexa' => ['verify' => ['pages' => $pages]]]], JSON_THROW_ON_ERROR));
+    }
+
+    private static function module(string $template): string
+    {
+        return '@project-layouts-News/' . $template;
+    }
+
+    /** @return array<string, mixed> a route as discovery gives it, its resource naming the template */
+    private static function route(string $path, string $template): array
+    {
+        return ['path' => $path, 'methods' => ['GET'], 'accessType' => 'public', 'template' => self::module($template)];
+    }
+
+    /**
+     * What PageRoutes lists for the module. The template is put in afterwards: here no resource class names it.
+     *
+     * @param list<array<string, mixed>> $more
+     * @return list<array{path: string, module: string, file: string, template: string, slots: list<string>, sources: list<string>, named?: true, problem?: string, blocks?: bool}>
+     */
+    private function routes(array $more = [], bool $signedIn = false): array
+    {
+        $all = [
+            self::route('/editor', 'pages/editor.html.twig'),
+            self::route('/news/{slug}', 'pages/article.html.twig'),
+            self::route('/news/archive', 'pages/archive.html.twig'),
+            ['requirements' => ['year' => '\d{4}']] + self::route('/archive/{year}', 'pages/year.html.twig'),
+            self::route('/news/{slug}/delete', 'pages/gone.html.twig'),
+            ['produces' => ['application/json']] + self::route('/news.json', 'pages/none.html.twig'),
+            ['methods' => ['POST']] + self::route('/news/save/{what}', 'pages/none.html.twig'),
+            ['exposure' => 'hug'] + self::route('/feed', 'pages/none.html.twig'),
+            ['accessType' => 'protected'] + self::route('/desk', 'pages/desk.html.twig'),
+            ...$more,
+        ];
+        $discovery = $this->createStub(AttributeDiscovery::class);
+        $discovery->method('getEnrichedRoutes')->willReturn($all);
+        $listed = PageRoutes::of($discovery, null, $signedIn, NamedPages::of($this->root));
+
+        return array_map(static function (array $listed) use ($all): array {
+            $route = isset($listed['problem']) ? [] : (NamedPages::answering(NamedPages::pathOf($listed['path']), $all)[0] ?? array_values(array_filter($all, static fn (array $r): bool => $r['path'] === $listed['path']))[0]);
+
+            $listed['module'] = isset($listed['problem']) ? '' : 'News';
+            $listed['template'] = is_string($route['template'] ?? null) ? $route['template'] : '';
+            $listed['file'] = is_string($route['path'] ?? null) ? $route['path'] : '';
+
+            return $listed;
+        }, $listed);
+    }
+
+    /**
+     * @param list<string> $files
+     * @param list<array<string, mixed>> $more
+     * @return list<VerificationTarget>
+     */
+    private function targets(array $files, string $scope = VerificationPlan::SCOPE_STANDARD, array $more = []): array
+    {
+        $routes = $this->routes($more);
+        $kind = static fn (string $file): string => match (pathinfo($file, PATHINFO_EXTENSION)) {
+            'twig' => ChangedFile::KIND_TEMPLATE,
+            'css' => ChangedFile::KIND_STYLESHEET,
+            default => ChangedFile::KIND_NON_PHP,
+        };
+
+        return PageCheckTargets::of(array_map(static fn (string $file): ChangedFile => new ChangedFile($file, $kind($file)), $files), $scope, $routes, new PageUsers($this->root, $routes));
+    }
+
+    /**
+     * @param list<string> $files
+     * @param list<array<string, mixed>> $more
+     * @return list<string>
+     */
+    private function opened(array $files, array $more = []): array
+    {
+        return array_map(self::pathOf(...), array_values(array_filter($this->targets($files, more: $more), PageCheckTargets::isOpened(...))));
+    }
+
+    /**
+     * @param list<string> $files
+     * @return list<VerificationTarget>
+     */
+    private function unopened(array $files, string $scope = VerificationPlan::SCOPE_STANDARD): array
+    {
+        return array_values(array_filter($this->targets($files, $scope), static fn (VerificationTarget $t): bool => !PageCheckTargets::isOpened($t)));
+    }
+
+    private static function pathOf(VerificationTarget $target): string
+    {
+        $path = $target->commandInput['path'] ?? null;
+
+        return is_string($path) ? $path : self::fail('a page target names its path');
+    }
+
+    /** @param list<string> $findings */
+    private function seen(string $path, int $status, array $findings): void
+    {
+        $view = ['status' => $status, 'html' => true, 'findings' => $findings, 'stylesheets' => []];
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName($path), json_encode(['path' => $path, 'origin' => 'http://localhost:9502', 'openedAt' => microtime(true), 'modes' => ['light' => $view, 'dark' => $view]], JSON_THROW_ON_ERROR));
+    }
+
+    /** @param list<string> $triggers */
+    private function check(string $path, array $triggers, bool $named): VerificationResult
+    {
+        return (new PageCheckResult($this->root, 'run-1'))->check(new VerificationTarget(VerificationTarget::TYPE_PAGE, "page:{$path}", 'test', $triggers, commandInput: ['path' => $path, 'declared_in' => ''] + ($named ? ['named' => true] : [])));
+    }
+}

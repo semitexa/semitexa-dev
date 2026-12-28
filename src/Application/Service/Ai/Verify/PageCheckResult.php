@@ -60,6 +60,12 @@ final readonly class PageCheckResult
     public function check(VerificationTarget $target): VerificationResult
     {
         $path = self::pathOf($target);
+        $unopened = $target->commandInput['unopened'] ?? null;
+        if (is_string($unopened)) {
+            return ($target->commandInput['blocks'] ?? true) === true
+                ? self::notRun($target, $unopened)
+                : new VerificationResult($target, VerificationResult::STATUS_SKIPPED, 0, $unopened, required: false);
+        }
         if ($this->runId === null || preg_match('/\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\z/', $this->runId) !== 1) {
             return self::notRun($target, "{$path} was NOT opened: pages are opened on the host, and this verification was not started by bin/semitexa ai:verify");
         }
@@ -197,6 +203,11 @@ final readonly class PageCheckResult
             return new VerificationResult(self::creditingNothing($target), VerificationResult::STATUS_PASS, 0, sprintf('%s answers 404 by design (%s), opened in light and dark: no contrast, label or skin finding; credits no changed file', $path, $byDesign));
         }
 
+        if ($notFound === count(self::MODES) && ($target->commandInput['named'] ?? false) === true) {
+            // Another database has other records: this 404 is no verdict on the change, and no look at it either.
+            return self::notRun($target, "{$path} answers 404: the record it names is not in this database, or the change took the page away (" . NamedPages::SETTING . ' names it)');
+        }
+
         // A page in one mode and no page in the other is not "no page": what the other mode showed was
         // never looked at as this one, so it is no pass and no skip either (review, dev#260).
         // Said only when the other mode was a page: one not reached is reported as that (independent review).
@@ -271,6 +282,8 @@ final readonly class PageCheckResult
      */
     public function settle(array $results): array
     {
+        // The setting is known to whoever used it for a page of this run.
+        $named = array_filter($results, static fn (VerificationResult $result): bool => ($result->target->commandInput['named'] ?? false) === true) !== [];
         foreach ($results as $i => $result) {
             if ($result->target->type !== VerificationTarget::TYPE_PAGE || $result->status !== VerificationResult::STATUS_INCOMPLETE) {
                 continue;
@@ -313,7 +326,8 @@ final readonly class PageCheckResult
                     : ($moved ?? "{$path} " . ($byDesign !== null ? "answers 404 by design ({$byDesign})" : 'has no finding')) . ($unloaded
                         ? ' and does not load every changed stylesheet; another opened page showed them'
                         : '; another page that passed was opened for ' . implode(', ', array_map('basename', $templates))), required: false)
-                : self::notRun($result->target, $result->signal . '; no other opened page showed ' . implode(', ', array_map('basename', $unshown !== [] ? $unshown : ['it'])));
+                : self::notRun($result->target, $result->signal . '; no other opened page showed ' . implode(', ', array_map('basename', $unshown !== [] ? $unshown : ['it']))
+                    . (array_filter($unshown, static fn (string $file): bool => str_ends_with($file, '.css')) !== [] && !$named ? '. A page that needs a record in its address is opened once ' . NamedPages::SETTING . ' names one' : ''));
         }
 
         return $results;

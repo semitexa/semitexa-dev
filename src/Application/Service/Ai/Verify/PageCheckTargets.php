@@ -13,7 +13,8 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify;
  * for this list (`--list-pages`), opens each page in light and dark in the
  * e2e-runner, and files what it saw where {@see PageCheckResult} reads it.
  *
- * Which pages: public GET routes with no parameter. First the pages whose
+ * Which pages: public GET routes with no parameter, and those with one at the addresses the project
+ * names for them ({@see NamedPages}). First the pages whose
  * templates are known to show the file ({@see PageUsers}): those that render a
  * changed template, or use a package that has no route. When none is known, a
  * file of a local module picks that module's pages, a package's file that
@@ -21,6 +22,9 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify;
  * layout) and a project file outside a module pick the project's pages. A file only a dev surface shows
  * (the graph viewer's stylesheet) picks no page: {@see DevSurfaceAssets}. Capped: a browser is the dearest check there is, so not at
  * minimal scope either.
+ *
+ * What the check does not open is said in its report ({@see unopened()}): a page with a parameter that renders a
+ * changed template and has no named address, and a named address no page answers at.
  */
 final class PageCheckTargets
 {
@@ -28,7 +32,7 @@ final class PageCheckTargets
 
     /**
      * @param list<ChangedFile> $changedFiles
-     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>}> $routes public parameterless GET routes, as discovered
+     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, problem?: string, blocks?: bool}> $routes the pages, as {@see PageRoutes::of()} lists them
      * @param PageUsers|null $users what the templates say about which pages to open: a choice, never proof that one showed the file
      *
      * @return list<VerificationTarget>
@@ -47,6 +51,10 @@ final class PageCheckTargets
         $pageOf = [];
         /** @var array<string, true> $first the pages the templates chose, not a fallback */
         $first = [];
+        /** @var array<string, true> $named the pages at an address the project named: before the others, or the cap drops what it asked for */
+        $named = [];
+        /** @var list<string> $shown the changed files a page may show */
+        $shown = [];
         /** @var array<string, list<string>> $devSurfaces surface => the files it alone shows */
         $devSurfaces = [];
         foreach ($changedFiles as $file) {
@@ -58,6 +66,7 @@ final class PageCheckTargets
                 $devSurfaces[$surface][] = $file->path;
                 continue;
             }
+            $shown[] = $file->path;
             [$chosenRoutes, $chosen] = self::pagesOf($file->path, $routes, $users);
             foreach ($chosenRoutes as $route) {
                 $host = PageHosts::forModule($route['module']) ?? '';
@@ -65,12 +74,15 @@ final class PageCheckTargets
                 $pages[$key][] = $file->path;
                 $pageOf[$key] ??= ['path' => $route['path'], 'host' => $host, 'declared_in' => $route['file'] ?? ''];
                 $first += $chosen ? [$key => true] : [];
+                $named += ($route['named'] ?? false) ? [$key => true] : [];
             }
         }
 
         $targets = [];
         // The pages the templates chose before any file's fallback pages: eight of those must not push the exact page out.
-        foreach (array_slice(array_intersect_key($pages, $first) + $pages, 0, self::LIMIT, true) as $key => $files) {
+        $chosen = array_intersect_key($pages, $first);
+        $ordered = array_intersect_key($chosen, $named) + $chosen + array_intersect_key($pages, $named) + $pages;
+        foreach (array_slice($ordered, 0, self::LIMIT, true) as $key => $files) {
             ['path' => $path, 'host' => $host, 'declared_in' => $declared] = $pageOf[$key];
             $targets[] = new VerificationTarget(
                 type: VerificationTarget::TYPE_PAGE,
@@ -78,22 +90,76 @@ final class PageCheckTargets
                 reason: 'a changed template or stylesheet shows here — opened in light and dark in the e2e-runner, against the running app',
                 triggeredBy: array_values(array_unique($files)),
                 // Opened on the host of the tenant that serves its module (idea-verify-page-check-needs-tenant-origin).
-                commandInput: ['path' => $path, 'declared_in' => $declared] + ($host !== '' ? ['host' => $host] : []),
+                commandInput: ['path' => $path, 'declared_in' => $declared] + ($host !== '' ? ['host' => $host] : []) + (isset($named[$key]) ? ['named' => true] : []),
             );
         }
+        $settingChanged = in_array('composer.json', array_map(static fn (ChangedFile $file): string => $file->path, $changedFiles), true);
 
-        return [...$targets, ...DevSurfaceAssets::targets($devSurfaces)];
+        return [...$targets, ...self::unopened($shown, $routes, $users, $settingChanged), ...DevSurfaceAssets::targets($devSurfaces)];
+    }
+
+    /** Whether the browser is sent there; the other page targets only say why it is not. */
+    public static function isOpened(VerificationTarget $target): bool
+    {
+        return $target->type === VerificationTarget::TYPE_PAGE && !isset($target->commandInput['unopened']);
     }
 
     /**
-     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>}> $routes
+     * The pages a person would expect opened and that are not. A named address no page answers at leaves the run
+     * incomplete until it is put right: whoever named it believes the page is checked. One that needs a record and has
+     * no address named is said and blocks nobody, as before it could be named.
      *
-     * @return array{list<array{path: string, module: string, file?: string}>, bool} the routes to open, and whether the templates
+     * @param list<string> $shown the changed templates and stylesheets
+     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, problem?: string, blocks?: bool}> $routes
+     * @param bool $settingChanged composer.json is among the changed files: what it names is told at once
+     * @return list<VerificationTarget>
+     */
+    private static function unopened(array $shown, array $routes, ?PageUsers $users, bool $settingChanged): array
+    {
+        $targets = [];
+        foreach ($shown !== [] || $settingChanged ? $routes : [] as $route) {
+            if (isset($route['problem'])) {
+                $targets[] = self::unopenedTarget($route['path'], "{$route['path']} was NOT opened: " . NamedPages::SETTING . " names it, and {$route['problem']}", $shown !== [] ? $shown : ['composer.json'], $route['blocks'] ?? true);
+            }
+        }
+        $needing = [];
+        foreach ($shown as $file) {
+            $rendering = $users?->renderingRoutes($file) ?? [];
+            $declaredIn = array_column(array_filter($rendering, static fn (array $r): bool => !str_contains($r['path'], '{')), 'file');
+            foreach ($rendering as $route) {
+                if (str_contains($route['path'], '{') && self::isPage(strtr($route['path'], '{}', '  ')) && !in_array($route['file'] ?? '', $declaredIn, true)) {
+                    $needing[$route['path']][] = $file;
+                }
+            }
+        }
+        foreach (array_slice($needing, 0, self::LIMIT, true) as $path => $files) {
+            $targets[] = self::unopenedTarget($path, "{$path} renders " . implode(', ', array_map('basename', $files)) . ' and was not opened: its address needs a record. Name one that exists here in ' . NamedPages::SETTING, $files, false);
+        }
+
+        return $targets;
+    }
+
+    /** @param list<string> $files */
+    private static function unopenedTarget(string $path, string $why, array $files, bool $blocks): VerificationTarget
+    {
+        return new VerificationTarget(
+            type: VerificationTarget::TYPE_PAGE,
+            id: "page:{$path}",
+            reason: 'a page that would show the change, or that the project names, and that cannot be opened',
+            triggeredBy: $files,
+            commandInput: ['path' => $path, 'unopened' => $why, 'blocks' => $blocks],
+        );
+    }
+
+    /**
+     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, problem?: string, blocks?: bool}> $routes
+     *
+     * @return array{list<array{path: string, module: string, file?: string, named?: bool}>, bool} the routes to open, and whether the templates
      *         chose them (a choice of what to open, never proof of what rendered)
      */
     private static function pagesOf(string $file, array $routes, ?PageUsers $users): array
     {
-        $usable = array_values(array_filter($routes, static fn (array $r): bool => self::isPage($r['path'])));
+        $usable = array_values(array_filter($routes, static fn (array $r): bool => !isset($r['problem']) && self::isPage($r['path'])));
         $of = static fn (?string $module): array => $module === null ? [] : array_values(array_filter($usable, static fn (array $r): bool => $r['module'] === $module));
         $package = preg_match('#^(?:packages/semitexa-|vendor/semitexa/)([^/]+)/#', $file, $p) === 1 ? 'semitexa-' . $p[1] : null;
         $module = preg_match('#^src/modules/([^/]+)/#', $file, $m) === 1 ? $m[1] : null;
@@ -110,13 +176,14 @@ final class PageCheckTargets
         if ($mine === [] && $module === null) {
             $mine = array_values(array_filter($usable, static fn (array $r): bool => !str_starts_with($r['module'], 'semitexa-')));
         }
-        // One route per path and module; the shortest paths first: a section's front page shows more of its layout than a leaf.
+        // One route per path and module; a named address first, then the shortest paths: a section's front page shows more of its layout than a leaf.
         $unique = [];
         foreach ($mine as $r) {
-            $unique[$r['module'] . "\t" . $r['path']] ??= $r;
+            $key = $r['module'] . "\t" . $r['path'];
+            $unique[$key] = ($r['named'] ?? false) ? $r : $unique[$key] ?? $r; // '/about', named too, is the named one
         }
         $mine = array_values($unique);
-        usort($mine, static fn (array $a, array $b): int => [substr_count($a['path'], '/'), strlen($a['path']), $a['path'], $a['module']] <=> [substr_count($b['path'], '/'), strlen($b['path']), $b['path'], $b['module']]);
+        usort($mine, static fn (array $a, array $b): int => [!($a['named'] ?? false), substr_count($a['path'], '/'), strlen($a['path']), $a['path'], $a['module']] <=> [!($b['named'] ?? false), substr_count($b['path'], '/'), strlen($b['path']), $b['path'], $b['module']]);
 
         return [$mine, $chosen !== []];
     }

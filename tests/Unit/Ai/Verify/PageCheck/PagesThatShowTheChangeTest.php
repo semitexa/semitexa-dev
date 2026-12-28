@@ -453,7 +453,7 @@ final class PagesThatShowTheChangeTest extends TestCase
         self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$notes->status, $notes->required]);
         $alone = $this->checker()->settle([$notes])[0];
         self::assertSame([VerificationResult::STATUS_INCOMPLETE, true], [$alone->status, $alone->required]);
-        self::assertSame('/notes does not load nav.css: it cannot show that change; no other opened page showed nav.css', $alone->signal);
+        self::assertSame('/notes does not load nav.css: it cannot show that change; no other opened page showed nav.css. A page that needs a record in its address is opened once composer.json, extra.semitexa.verify.pages names one', $alone->signal);
 
         $this->seen('/', $this->clean([$sheet]));
         $settled = $this->checker()->settle([$notes, $this->check('/', [self::NAV])]);
