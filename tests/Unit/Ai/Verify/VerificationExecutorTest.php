@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Semitexa\Dev\Application\Service\Ai\Verify\ChangedFile;
 use Semitexa\Dev\Application\Service\Ai\Verify\ProcessRunner;
 use Semitexa\Dev\Application\Service\Ai\Verify\TestDatabase;
+use Semitexa\Dev\Application\Service\Ai\Verify\TimedProcessRunner;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationExecutor;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationPlan;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationResult;
@@ -422,6 +423,50 @@ class VerificationExecutorTest extends TestCase
         $this->assertSame(VerificationResult::STATUS_PASS, $results[0]->status);
         $this->assertNotContains('--filter', $runner->calls[0]['command'], 'directory-scoped target must not pass --filter');
         $this->assertContains('packages/foo/tests/Unit/Resource', $runner->calls[0]['command']);
+    }
+
+    /**
+     * tk-verify-stops-a-slow-suite-after-two-minutes: a suite of three minutes that passes was stopped at two on every
+     * run, so its commit could never be pushed. One file is still stopped there: that long, it hangs.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith(['packages/foo/tests/Integration', null, 600.0])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['packages/foo/tests/Integration/FooTest.php', 'FooTest', null])]
+    #[\PHPUnit\Framework\Attributes\TestWith([null, 'FooTest', null])]
+    public function test_a_whole_suite_is_given_more_time_than_one_test(?string $path, ?string $filter, ?float $given): void
+    {
+        mkdir($this->root . '/vendor/bin', 0755, true);
+        file_put_contents($this->root . '/vendor/bin/phpunit', "#!/bin/sh\nexit 0\n");
+        chmod($this->root . '/vendor/bin/phpunit', 0755);
+        mkdir($this->root . '/packages/foo/tests/Integration', 0755, true);
+        file_put_contents($this->root . '/packages/foo/tests/Integration/FooTest.php', '<?php');
+        $shell = new class () implements TimedProcessRunner {
+            /** @var list<?float> */
+            public array $given = [];
+
+            public function run(array $command, string $cwd): array
+            {
+                $this->given[] = null;
+
+                return ['exit' => 0, 'output' => 'OK (1 test, 1 assertion)'];
+            }
+
+            public function runFor(float $seconds, array $command, string $cwd): array
+            {
+                $this->given[] = $seconds;
+
+                return ['exit' => 0, 'output' => 'OK (1 test, 1 assertion)'];
+            }
+        };
+        // As the command runs it: through the runner that writes the receipt.
+        $recorder = new \Semitexa\Dev\Application\Service\Ai\Verify\Receipt\RecordingProcessRunner($shell);
+
+        $results = $this->phpunitExecutor($recorder)->execute($this->planWith([
+            new VerificationTarget(VerificationTarget::TYPE_PHPUNIT, 'phpunit:foo', 'r', [], filePath: $path, testFilter: $filter),
+        ]));
+
+        self::assertSame(VerificationResult::STATUS_PASS, $results[0]->status);
+        self::assertSame([$given], $shell->given);
+        self::assertCount(1, $recorder->calls(), 'and the receipt names it');
     }
 
     public function test_phpunit_directory_target_incomplete_when_directory_missing(): void

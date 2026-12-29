@@ -21,7 +21,7 @@ use Semitexa\Dev\Application\Service\InheritedGit;
  * thirteen minutes that way (BusyBox find printing its usage to stderr).
  * With one pipe there is nothing to wait on but the child itself.
  */
-final class ShellProcessRunner implements ProcessRunner
+final class ShellProcessRunner implements TimedProcessRunner
 {
     // A new session owns both the command and its descendants. pcntl_exec is
     // not available in the shipped runtime, so a tiny PHP supervisor waits
@@ -44,13 +44,27 @@ PHP;
         private readonly float $timeoutSeconds = 120.0,
         private readonly int $maxOutputBytes = 4194304,
     ) {
-        if (!is_finite($timeoutSeconds) || $timeoutSeconds <= 0 || $maxOutputBytes < 128) {
-            throw new \InvalidArgumentException('Process limits require a finite positive timeout and at least 128 output bytes.');
+        self::mustBeALimit($timeoutSeconds);
+        if ($maxOutputBytes < 128) {
+            throw new \InvalidArgumentException('Process limits require at least 128 output bytes.');
         }
     }
 
     public function run(array $command, string $cwd): array
     {
+        return $this->runFor($this->timeoutSeconds, $command, $cwd);
+    }
+
+    private static function mustBeALimit(float $seconds): void
+    {
+        if (!is_finite($seconds) || $seconds <= 0) {
+            throw new \InvalidArgumentException('Process limits require a finite positive timeout.');
+        }
+    }
+
+    public function runFor(float $seconds, array $command, string $cwd): array
+    {
+        self::mustBeALimit($seconds);
         if ($command === [] || !function_exists('posix_kill') || !function_exists('posix_setsid')) {
             return ['exit' => 125, 'output' => 'Bounded subprocess execution requires a command and POSIX process groups.', 'failure' => 'unsupported'];
         }
@@ -96,7 +110,7 @@ PHP;
                 if (!$status['running'] && feof($pipes[1])) {
                     break;
                 }
-                if ((hrtime(true) - $started) / 1e9 >= $this->timeoutSeconds) {
+                if ((hrtime(true) - $started) / 1e9 >= $seconds) {
                     $failure = 'timeout';
                     break;
                 }
@@ -123,7 +137,7 @@ PHP;
             $closedExit = proc_close($proc);
         }
         if ($failure !== null) {
-            $signal = "\nsubprocess stopped: " . $failure;
+            $signal = "\nsubprocess stopped: " . $failure . ($failure === 'timeout' ? sprintf(' after %g s', $seconds) : '');
             return [
                 'exit' => $failure === 'timeout' ? 124 : 125,
                 'output' => trim(substr($output, 0, $this->maxOutputBytes - strlen($signal)) . $signal),

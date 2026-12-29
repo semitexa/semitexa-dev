@@ -48,6 +48,20 @@ final class ShellProcessRunnerTest extends TestCase
         self::assertLessThan(3, microtime(true) - $started);
         self::assertSame(124, $result['exit']);
         self::assertSame('timeout', $result['failure']);
+        self::assertSame('subprocess stopped: timeout after 0.2 s', $result['output']);
+    }
+
+    /** tk-verify-stops-a-slow-suite-after-two-minutes: whoever asks for a suite says how long it may take. */
+    public function testACommandMayBeGivenItsOwnTime(): void
+    {
+        $slow = [PHP_BINARY, '-r', 'usleep(600000); echo "done";'];
+        $runner = new ShellProcessRunner(timeoutSeconds: 0.2);
+
+        self::assertSame(['exit' => 0, 'output' => 'done'], $runner->runFor(30, $slow, sys_get_temp_dir()));
+        self::assertSame('timeout', $runner->run($slow, sys_get_temp_dir())['failure'] ?? null, 'the next one has its own again');
+        self::assertSame('subprocess stopped: timeout after 0.1 s', (new ShellProcessRunner())->runFor(0.1, $slow, sys_get_temp_dir())['output']);
+        $this->expectException(\InvalidArgumentException::class);
+        $runner->runFor(0, $slow, sys_get_temp_dir());
     }
 
     public function testOutputFloodHasABoundedBufferAndNonzeroExit(): void
