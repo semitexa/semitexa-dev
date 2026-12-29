@@ -502,6 +502,33 @@ final class AiWorkIntakeCommandTest extends TestCase
         self::assertSame(1, $status);
         self::assertIsString($out['error']);
         self::assertStringContainsString("epic 'ep-nope' does not exist", $out['error']);
+        self::assertStringEndsWith('Or leave --epic out for ' . RuntimeIntake::EPIC, $out['error']);
         self::assertSame([], $this->taskFiles());
+    }
+
+    /** ai:make-it lists no idea of a closed epic: what the project logs would be filed where nobody looks. */
+    public function test_nothing_is_filed_under_a_closed_epic(): void
+    {
+        $this->log($this->unhandled());
+        $epics = new EpicStore();
+        PropertyInjector::inject($epics, new ArrayContainer([TaskStore::class => new TaskStore()]));
+        foreach ([RuntimeIntake::EPIC => [], 'ep-shop' => ['--epic' => 'ep-shop']] as $epic => $asked) {
+            foreach ([EpicStatus::ARCHIVED, EpicStatus::DISCARDED] as $status) {
+                $epics->save(new Epic($epic, 'T', 'G', $status, '2026-11-20T00:00:00+00:00', '2026-11-20T00:00:00+00:00'));
+
+                [$code, $out] = $this->intake(['--write' => true] + $asked);
+
+                self::assertSame(1, $code);
+                self::assertIsString($out['error']);
+                self::assertStringContainsString("epic '{$epic}' is {$status->value}", $out['error']);
+                self::assertStringContainsString("ai:epic update --id={$epic} --status=in_progress", $out['error']);
+                self::assertSame($epic !== RuntimeIntake::EPIC, str_contains($out['error'], 'leave --epic out'));
+                self::assertSame([], $this->taskFiles());
+            }
+        }
+
+        $epics->save(new Epic('ep-shop', 'T', 'G', EpicStatus::DONE, '2026-11-20T00:00:00+00:00', '2026-11-20T00:00:00+00:00'));
+        $this->written(['--epic' => 'ep-shop']);
+        self::assertCount(1, $this->taskFiles(), 'a finished one takes a finding still');
     }
 }

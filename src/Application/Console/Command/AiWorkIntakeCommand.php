@@ -47,7 +47,7 @@ final class AiWorkIntakeCommand extends BaseCommand
         $this
             ->addOption('write', null, InputOption::VALUE_NONE, 'File the new signals and update the counts (without it nothing is written)')
             ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'At most this many new ideas in one run, the loudest first', (string) self::DEFAULT_LIMIT)
-            ->addOption('epic', null, InputOption::VALUE_REQUIRED, 'The epic the ideas go under (' . RuntimeIntake::EPIC . ' is made on the first --write; another must exist)', RuntimeIntake::EPIC)
+            ->addOption('epic', null, InputOption::VALUE_REQUIRED, 'The epic the ideas go under (' . RuntimeIntake::EPIC . ' is made on the first --write; another must exist and be open)', RuntimeIntake::EPIC)
             ->addOption('json', null, InputOption::VALUE_NONE, 'One JSON envelope (always; kept for the ai:* convention)');
     }
 
@@ -65,8 +65,9 @@ final class AiWorkIntakeCommand extends BaseCommand
         } catch (\InvalidArgumentException $e) {
             return $this->fail($output, $e->getMessage());
         }
-        if ($epicId !== RuntimeIntake::EPIC && !$this->intake->epicExists($epicId)) {
-            return $this->fail($output, "epic '{$epicId}' does not exist: run ai:epic start first, or leave --epic out for " . RuntimeIntake::EPIC);
+        $refusal = $this->intake->refusalToFileIn($epicId);
+        if ($refusal !== null) {
+            return $this->fail($output, $refusal . ($epicId === RuntimeIntake::EPIC ? '' : '. Or leave --epic out for ' . RuntimeIntake::EPIC));
         }
 
         $root = ProjectRoot::get();
