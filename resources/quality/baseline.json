@@ -1975,7 +1975,7 @@
                     "to": 1
                 }
             },
-            "reason": "27 pages without a query of their own ask the site's own wording once per request: since platform-ui a93ff07 (a form speaks the language of its page) every page with a platform-ui component gives its scripts their words, and a text is looked up in the site's overrides (locale_translation_override, one indexed read, kept for the request) before the language packs. Without the read a wording changed on the site would not be said there. Making it cheaper is tk-site-wording-is-read-on-every-page."
+            "reason": "One more read on 27 pages: the site's own wording (locale_translation_override, an indexed read kept for the request, one for each language that is asked). Since platform-ui a93ff07 a page that prints an event manifest gives its scripts their words in its own language, and a text is looked up in the site's wording before the language packs. 25 of the pages are in the app shell, whose command palette prints one; the other two draw a component that does. Without the read a wording changed on the site would not be said there. Making it cheaper is tk-site-wording-is-read-on-every-page."
         }
     ]
 }
