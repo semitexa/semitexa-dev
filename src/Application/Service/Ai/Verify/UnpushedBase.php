@@ -22,20 +22,23 @@ final class UnpushedBase
     public function __construct(private readonly ProcessRunner $processRunner = new ShellProcessRunner()) {}
 
     /**
-     * HEAD when every commit is pushed, and where no remote branch is known at all: there a commit
-     * is where a change ends. Null when commits wait for a push and no remote has any before them,
-     * as far as git can tell: the whole branch is the change.
+     * The tip itself when every commit is pushed, and where no remote branch is known at all: there a
+     * commit is where a change ends. Null when commits wait for a push and no remote has any before
+     * them, as far as git can tell: the whole branch is the change.
      *
+     * @param string $tip the branch or the commit that is asked about; the checkout's own by default
      * @throws \RuntimeException when git cannot say
      */
-    public function of(string $directory): ?string
+    public function of(string $directory, string $tip = 'HEAD'): ?string
     {
         $repository = $directory;
         while (!file_exists($repository . '/.git') && dirname($repository) !== $repository) {
             $repository = dirname($repository);
         }
 
-        return array_key_exists($repository, $this->known) ? $this->known[$repository] : $this->known[$repository] = $this->find($repository);
+        $asked = $repository . "\0" . $tip;
+
+        return array_key_exists($asked, $this->known) ? $this->known[$asked] : $this->known[$asked] = $this->find($repository, $tip);
     }
 
     /**
@@ -54,25 +57,25 @@ final class UnpushedBase
         )) === 1;
     }
 
-    private function find(string $repository): ?string
+    private function find(string $repository, string $tip): ?string
     {
-        $head = $this->ask($repository, 'rev-parse', '--verify', '-q', 'HEAD^{commit}');
+        $head = $this->ask($repository, 'rev-parse', '--verify', '-q', $tip . '^{commit}');
         if ($head === null) {
-            return 'HEAD'; // No commit yet, so none that waits.
+            return $tip; // No commit yet, so none that waits.
         }
         preg_match_all('~^refs/remotes/\S+$~m', (string) $this->ask($repository, 'for-each-ref', '--format=%(refname)', 'refs/remotes'), $remotes);
         if ($remotes[0] === []) {
             $this->refuseWhatGitPassedOver($repository);
 
-            return $this->namesAnUpstream($repository) ? null : 'HEAD';
+            return $this->namesAnUpstream($repository) ? null : $tip;
         }
-        $base = $this->ask($repository, 'merge-base', 'HEAD', ...$remotes[0]);
+        $base = $this->ask($repository, 'merge-base', $tip, ...$remotes[0]);
         if ($base === null) {
             return null; // They share no commit.
         }
         $base = self::commitIn($repository, $base);
 
-        return $base === self::commitIn($repository, $head) ? 'HEAD' : $base;
+        return $base === self::commitIn($repository, $head) ? $tip : $base;
     }
 
     /**

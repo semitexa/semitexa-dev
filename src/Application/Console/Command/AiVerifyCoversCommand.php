@@ -10,6 +10,8 @@ use Semitexa\Dev\Application\Service\Ai\Verify\DirtyWorkspaceScanner;
 use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\CommitCoverage;
 use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\PushHook;
 use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\ReceiptForCommit;
+use Semitexa\Dev\Application\Service\Ai\Verify\Receipt\TestsGoneUnsaid;
+use Semitexa\Dev\Application\Service\Ai\Verify\TestIntegrity\TestChangeScan;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -20,7 +22,8 @@ use Symfony\Component\Console\Output\OutputInterface;
  * question (tk-prepush-refuses-red-verify): a red run was pushed three times
  * because a chain printed the verdict instead of checking it. --install-hook
  * writes a pre-push hook into every workspace repository that asks this for the
- * commits a push would send and refuses the push when one has no receipt.
+ * commits a push would send and refuses the push when one has no receipt, or when
+ * they take a test away and none of them says why.
  */
 #[AsCommand(name: 'ai:verify:covers', description: 'Exit 0 when a passing ai:verify receipt covers each commit; --install-hook adds the pre-push gate to every workspace repository')]
 final class AiVerifyCoversCommand extends BaseCommand
@@ -70,16 +73,18 @@ final class AiVerifyCoversCommand extends BaseCommand
                 $found[$sha] = $receipt['id'] ?? null;
                 $unread[$sha] = $receipt['unread'] ?? [];
             }
+            $unsaid = (new TestsGoneUnsaid($root))->in($repo, $commits);
         } catch (\RuntimeException $e) {
-            // A receipt the gate cannot read is not one it can vouch with or rule out.
+            // A receipt the gate cannot read is not one it can vouch with or rule out; nor is a commit git cannot.
             $output->writeln($e->getMessage());
 
             return self::FAILURE;
         }
         $missing = array_keys(array_filter($found, static fn (?string $id): bool => $id === null));
+        $covered = $missing === [] && $unsaid === [];
 
         if ((bool) $input->getOption('json')) {
-            $output->writeln((string) json_encode(['artifact' => 'semitexa-dev.verify-covers/v1', 'repo' => $repo, 'covered' => $missing === [], 'receipts' => $found, 'unread' => $unread], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
+            $output->writeln((string) json_encode(['artifact' => 'semitexa-dev.verify-covers/v1', 'repo' => $repo, 'covered' => $covered, 'receipts' => $found, 'unread' => $unread, 'tests_gone_unsaid' => $unsaid], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
         } else {
             foreach ($found as $sha => $id) {
                 $output->writeln(sprintf('%s  %s', substr((string) $sha, 0, 12), $id ?? 'NO passing ai:verify receipt checked these bytes'));
@@ -96,8 +101,12 @@ final class AiVerifyCoversCommand extends BaseCommand
                 $output->writeln('');
                 $output->writeln('Run ai:verify --files=<the commit\'s files>, see it pass, and commit again (amend if the bytes changed). Pushing without a passing run is the operator\'s call: git push --no-verify.');
             }
+            if ($unsaid !== []) {
+                $output->writeln('');
+                $output->writeln(sprintf('Tests go, and no line these commits add says why, so whoever reads them is not told: %s. The reason may be in a file that is not committed, or in another repository: write // %s <reason> on a line that one of these commits adds.', implode(', ', $unsaid), TestChangeScan::MARKER));
+            }
         }
 
-        return $missing === [] ? self::SUCCESS : self::FAILURE;
+        return $covered ? self::SUCCESS : self::FAILURE;
     }
 }

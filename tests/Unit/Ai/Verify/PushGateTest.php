@@ -75,7 +75,7 @@ final class PushGateTest extends TestCase
         };
         self::assertSame([Command::SUCCESS, substr($read, 0, 12) . "  rcpt-1\n" . substr($with, 0, 12) . "  rcpt-1\n              no check of that run read, so nothing vouches for what is in them: packages/semitexa-x/README.md\n"], $covers(['commits' => [$read, $with]]));
         [$status, $json] = $covers(['commits' => [$read, $with], '--json' => true]);
-        self::assertSame([Command::SUCCESS, ['artifact' => 'semitexa-dev.verify-covers/v1', 'repo' => 'packages/semitexa-x', 'covered' => true, 'receipts' => [$read => 'rcpt-1', $with => 'rcpt-1'], 'unread' => [$read => [], $with => ['packages/semitexa-x/README.md']]]], [$status, json_decode($json, true)]);
+        self::assertSame([Command::SUCCESS, ['artifact' => 'semitexa-dev.verify-covers/v1', 'repo' => 'packages/semitexa-x', 'covered' => true, 'receipts' => [$read => 'rcpt-1', $with => 'rcpt-1'], 'unread' => [$read => [], $with => ['packages/semitexa-x/README.md']], 'tests_gone_unsaid' => []]], [$status, json_decode($json, true)]);
 
         // What no run covers is refused as before, whatever else a run did not read.
         $other = $this->commit('src/C.php', "<?php // c\n");
