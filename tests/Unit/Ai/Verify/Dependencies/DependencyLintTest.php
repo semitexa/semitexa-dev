@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Tests\Unit\Ai\Verify\Dependencies;
 
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Dev\Application\Service\Ai\Verify\Dependencies\DependencyLint;
@@ -45,6 +47,45 @@ final class DependencyLintTest extends TestCase
         self::assertSame(['src/Uses.php'], DependencyScan::edgesOf('semitexa/a', $this->root . '/packages/semitexa-a', DependencyScan::workspace($this->root)['namespaces'])['semitexa/b']['hard'] ?? null);
         self::assertSame([], $result['breaches']);
         self::assertSame([], $result['problems']);
+    }
+
+    /** @return iterable<string, array{string, int}> */
+    public static function calls(): iterable
+    {
+        yield 'a function the polyfill does not have' => ["return mb_strcut('a', 0);", 1];
+        yield 'named in full, and in capitals' => ["return \\MB_StrCut('a', 0);", 1];
+        yield 'handed on' => ["return array_map(mb_strcut(...), []);", 1];
+        yield 'one the polyfill has' => ["return mb_substr('a', 0);", 0];
+        yield 'asked about first' => ["return function_exists('mb_strcut') ? mb_strcut('a', 0) : 'a';", 0];
+        yield 'asked about by the full name' => ["return \\function_exists('mb_strcut') ? mb_strcut('a', 0) : 'a';", 0];
+        yield 'an argument of that name' => ["return strlen(mb_strcut: 'a');", 0];
+        yield 'another one asked about' => ["return \\function_exists('mb_substr') ? mb_strcut('a', 0) : 'a';", 1];
+        yield 'a method, and a class, of that name' => ["return [\$this->mb_strcut('a'), \$this?->mb_strcut('a'), self::mb_strcut('a'), new mb_strcut('a')];", 0];
+        yield 'only spoken of' => ["return 'mb_strcut(1)'; // mb_strcut(1)", 0];
+    }
+
+    /** tk-functions-no-polyfill-has: nothing said that a PHP without mbstring dies in a few places. */
+    #[Test]
+    #[RequiresPhpExtension('mbstring')]
+    #[DataProvider('calls')]
+    public function a_function_no_polyfill_has_is_named_where_the_extension_is_not_required(string $body, int $found): void
+    {
+        $polyfill = $this->root . '/vendor/acme/polyfill-mbstring';
+        mkdir($polyfill, 0o777, true);
+        file_put_contents($polyfill . '/composer.json', '{"provide": {"ext-mbstring": "*"}}');
+        file_put_contents($polyfill . '/bootstrap80.php', "<?php if (!function_exists('mb_substr')) { function mb_substr(\$a) {} } // mb_strcut is not there");
+        $source = "namespace Semitexa\\A;\nfinal class Cuts {\npublic function f() { {$body} } }";
+        $this->php('a', 'src/Cuts.php', $source);
+
+        $problems = DependencyLint::check($this->root, [], $this->baseline)['problems'];
+
+        self::assertCount($found, $problems, implode("\n", $problems));
+        foreach ($problems as $problem) {
+            self::assertStringStartsWith('semitexa/a src/Cuts.php:4 calls mb_strcut(), which the polyfill of mbstring does not have', $problem);
+        }
+        $this->package('a', 'A', ['semitexa/b', 'ext-mbstring']);
+        $this->php('a', 'src/Cuts.php', $source);
+        self::assertSame([], DependencyLint::check($this->root, [], $this->baseline)['problems'], 'the extension is required');
     }
 
     #[Test]

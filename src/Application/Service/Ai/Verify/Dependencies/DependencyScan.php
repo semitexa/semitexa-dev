@@ -110,35 +110,16 @@ final class DependencyScan
     public static function edgesOf(string $package, string $dir, array $namespaces): array
     {
         $edges = [];
-        foreach (self::DIRECTORIES as $sub) {
-            if (!is_dir($dir . '/' . $sub)) {
-                continue;
-            }
-            $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir . '/' . $sub, \FilesystemIterator::SKIP_DOTS));
-            foreach ($files as $file) {
-                // Not isFile(): a link to nothing is a file the package names and nobody can read, which fails below.
-                if (!$file instanceof \SplFileInfo || $file->isDir()) {
+        foreach (self::filesOf($dir) as $relative => $source) {
+            $found = str_ends_with($relative, '.php') ? self::referencesInPhp($source) : array_fill_keys(self::namesInText($source), 'string');
+            foreach ($found as $class => $kind) {
+                $owner = self::owner($class, $namespaces);
+                if ($owner === null || $owner === $package || (self::LOADED_BY[$relative] ?? null) === $owner) {
                     continue;
                 }
-                $path = $file->getPathname();
-                $relative = substr($path, strlen($dir) + 1);
-                $extension = $file->getExtension();
-                if ($extension === 'php') {
-                    $found = self::referencesInPhp(self::read($path));
-                } elseif ($extension === 'twig') {
-                    $found = array_fill_keys(self::namesInText(self::read($path)), 'string');
-                } else {
-                    continue;
-                }
-                foreach ($found as $class => $kind) {
-                    $owner = self::owner($class, $namespaces);
-                    if ($owner === null || $owner === $package || (self::LOADED_BY[$relative] ?? null) === $owner) {
-                        continue;
-                    }
-                    $current = $edges[$owner][$relative] ?? null;
-                    if ($current === null || array_search($kind, self::KINDS, true) < array_search($current, self::KINDS, true)) {
-                        $edges[$owner][$relative] = $kind;
-                    }
+                $current = $edges[$owner][$relative] ?? null;
+                if ($current === null || array_search($kind, self::KINDS, true) < array_search($current, self::KINDS, true)) {
+                    $edges[$owner][$relative] = $kind;
                 }
             }
         }
@@ -155,6 +136,27 @@ final class DependencyScan
         }
 
         return $out;
+    }
+
+    /**
+     * The PHP files and Twig templates of a package: path in the package => contents.
+     *
+     * @return iterable<string, string>
+     */
+    public static function filesOf(string $dir): iterable
+    {
+        foreach (self::DIRECTORIES as $sub) {
+            if (!is_dir($dir . '/' . $sub)) {
+                continue;
+            }
+            $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir . '/' . $sub, \FilesystemIterator::SKIP_DOTS));
+            foreach ($files as $file) {
+                // Not isFile(): a link to nothing is a file the package names and nobody can read, which fails here.
+                if ($file instanceof \SplFileInfo && !$file->isDir() && in_array($file->getExtension(), ['php', 'twig'], true)) {
+                    yield substr($file->getPathname(), strlen($dir) + 1) => self::read($file->getPathname());
+                }
+            }
+        }
     }
 
     /**
@@ -309,7 +311,7 @@ final class DependencyScan
     }
 
     /** A file's contents; one that cannot be read fails the lint rather than adding nothing to it (review, dev#355). */
-    private static function read(string $file): string
+    public static function read(string $file): string
     {
         $contents = @file_get_contents($file);
         if ($contents === false) {
