@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace {{moduleNs}}\Application\Ui\Form;
 
+use {{moduleNs}}\Application\Service\{{appClass}}App;
 use {{moduleNs}}\Application\Service\{{itemsClass}};
 use Semitexa\Core\Attribute\AsService;
 use Semitexa\Core\Attribute\ExecutionScoped;
 use Semitexa\Core\Attribute\InjectAsReadonly;
+use Semitexa\Core\Tool\PartOfApp;
 use Semitexa\PlatformUi\Application\Service\Field\UiFieldSet;
 use Semitexa\PlatformUi\Application\Service\Submit\UiFormFieldsInterface;
 use Semitexa\PlatformUi\Application\Service\Submit\UiFormSubmitActionInterface;
@@ -21,10 +23,14 @@ use Semitexa\PlatformUi\Domain\Model\Field\Field;
  * here once: the partial renders them, the server checks their rules before
  * handle() runs, and handle() hands the title to {{itemsClass}}::add(), the
  * same call {{toolClass}} makes.
+ *
+ * #[PartOfApp]: a form comes by platform-ui's address, not the app's, so this is
+ * what stops an open window from writing once the site has turned the app off.
  */
 #[AsService]
 #[ExecutionScoped]
 #[AsFormSubmitAction(self::NAME)]
+#[PartOfApp({{appClass}}App::class)]
 final class {{formClass}} implements UiFormSubmitActionInterface, UiFormFieldsInterface
 {
     public const NAME = '{{actionName}}';

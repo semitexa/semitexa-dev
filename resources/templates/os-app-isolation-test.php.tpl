@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace {{testNamespace}};
 
+use {{moduleNs}}\Application\Service\{{appClass}}App;
 use {{moduleNs}}\Application\Service\{{itemsClass}};
 use {{moduleNs}}\Application\Service\{{toolClass}};
 use {{moduleNs}}\Application\Ui\Form\{{formClass}};
@@ -14,12 +15,18 @@ use Semitexa\Core\Limit\LimitDecision;
 use Semitexa\Core\Limit\LimitRequest;
 use Semitexa\Core\Limit\LimitsInterface;
 use Semitexa\Core\Tenant\DefaultTenantContextStore;
+use Semitexa\Core\Tool\AppAccessInterface;
+use Semitexa\Core\Tool\AppCatalog;
+use Semitexa\Core\Tool\AppSiteState;
 use Semitexa\Core\Tool\ToolCall;
 use Semitexa\Orm\Domain\Model\ConnectionConfig;
 use Semitexa\Orm\OrmManager;
+use Semitexa\PlatformUi\Application\Service\Access\UiAppAccess;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFormSubmitActionContext;
 use Semitexa\PlatformUi\Domain\Model\Event\UiFormSubmitResult;
 use Semitexa\Platform\User\Application\Service\AccountUsage;
+use Semitexa\Platform\User\Application\Service\CurrentAppAccess;
+use Semitexa\Platform\User\Application\Service\RequestSite;
 use Semitexa\Testing\Traits\ActsAsAccount;
 use Semitexa\Testing\Traits\BuildsContainerManagedObjects;
 
@@ -126,5 +133,33 @@ final class {{appClass}}IsolationTest extends TestCase
         self::assertTrue($called->isError);
         self::assertStringContainsString('your plan allows', $called->text);
         self::assertSame([], $this->asAccount('anna', fn (): array => $this->items->titles()), 'nothing was added');
+    }
+
+    /** A window opened before that keeps its form, and the assistant its tools: neither may write any more. */
+    #[Test]
+    public function when_the_site_turns_the_app_off_the_form_and_the_tool_go_with_it(): void
+    {
+        $off = new class implements AppAccessInterface {
+            public function siteState(string $app, string $tenantId): AppSiteState
+            {
+                return AppSiteState::Off;
+            }
+
+            public function granted(string $app, string $tenantId, string $accountId): bool
+            {
+                return false;
+            }
+        };
+        $apps = new AppCatalog(classes: [{{appClass}}App::class]);
+        CurrentAppAccess::useCatalog($apps);
+        UiAppAccess::use(self::createWithDependencies(CurrentAppAccess::class, ['access' => $off, 'site' => new RequestSite()]));
+        try {
+            self::assertTrue(UiAppAccess::refuses({{formClass}}::class), 'platform-ui asks this before it runs the form');
+            self::assertSame('{{appClass}}', $apps->appOf({{formClass}}::class), 'and refuses one of an app it does not know, too');
+            self::assertSame('{{appClass}}', $apps->appOf({{toolClass}}::class), 'the console asks the site about the app of a tool');
+        } finally {
+            UiAppAccess::use(null);
+            CurrentAppAccess::useCatalog(null);
+        }
     }
 }

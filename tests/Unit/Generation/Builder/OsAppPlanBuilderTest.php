@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Tests\Unit\Generation\Builder;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Dev\Application\Service\Generation\Builder\OsAppPlanBuilder;
 use Semitexa\Dev\Application\Service\Generation\Data\PlannedFile;
@@ -77,6 +78,23 @@ final class OsAppPlanBuilderTest extends TestCase
         self::assertStringContainsString('$this->usage->record(self::LIMIT_KEY);', $service);
         self::assertStringContainsString('catch (\\DomainException $e)', $files['src/modules/Shelf/src/Application/Ui/Form/AddReadingBookForm.php']);
         self::assertStringContainsString('\\InvalidArgumentException|\\DomainException $e', $files['src/modules/Shelf/src/Application/Service/AddReadingBookTool.php']);
+    }
+
+    /** A form comes by platform-ui's address and a tool by the assistant's: the class itself says whose it is. */
+    #[Test]
+    public function the_form_and_the_tool_say_which_app_they_are_part_of(): void
+    {
+        $files = $this->plan(['module' => 'Shelf', 'name' => 'Reading', 'item' => 'Book', 'dryRun' => true]);
+
+        foreach (['Ui/Form/AddReadingBookForm.php', 'Service/AddReadingBookTool.php'] as $file) {
+            $code = $files['src/modules/Shelf/src/Application/' . $file];
+            self::assertMatchesRegularExpression('/^#\\[PartOfApp\\(ReadingApp::class\\)\\]\\nfinal class /m', $code, $file);
+            self::assertStringContainsString("use Semitexa\\Core\\Tool\\PartOfApp;\n", $code, $file);
+        }
+        $test = $files['src/modules/Shelf/tests/Unit/ReadingIsolationTest.php'];
+        self::assertStringContainsString('UiAppAccess::refuses(AddReadingBookForm::class)', $test);
+        self::assertStringContainsString("self::assertSame('Reading', \$apps->appOf(AddReadingBookForm::class)", $test);
+        self::assertStringContainsString("self::assertSame('Reading', \$apps->appOf(AddReadingBookTool::class)", $test);
     }
 
     #[Test]
@@ -161,6 +179,19 @@ final class OsAppPlanBuilderTest extends TestCase
     {
         $this->expectException(\InvalidArgumentException::class);
         $this->plan(['module' => 'Shelf', 'name' => 'Reading', 'item' => 'Book; drop', 'dryRun' => true]);
+    }
+
+    /** A generated file would import two classes of one short name, or declare the one it imports. */
+    #[Test]
+    #[TestWith(['PartOf'])]
+    #[TestWith(['part of'])]
+    #[TestWith(['Partof'])]
+    #[TestWith(['As'])]
+    public function a_name_that_makes_the_app_s_class_the_attribute_s_is_refused(string $name): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Choose another --name');
+        $this->plan(['module' => 'Shelf', 'name' => $name, 'dryRun' => true]);
     }
 
     #[Test]
