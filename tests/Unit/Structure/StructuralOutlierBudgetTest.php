@@ -435,7 +435,8 @@ final class StructuralOutlierBudgetTest extends TestCase
         // reported the tree clean because it only read String_ nodes. An
         // interpolated string is a different node, and one that carries no
         // literal backtick at all when the quote character lives in $q.
-        'semitexa-orm/src/Application/Service/Sync/SyncEngine.php' => [20, 817],
+        // 20/817 -> 18/767 on 2026-12-29: ForeignKeyPlan plans the foreign keys.
+        'semitexa-orm/src/Application/Service/Sync/SyncEngine.php' => [18, 767],
         // 912 -> 915 on 2026-09-06: the `?cursor=` parameter became conditional
         // on the route's declared pagination modes, and turning one unconditional
         // statement into an if costs two lines that no wording can remove. No new
