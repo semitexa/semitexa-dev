@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Tests\Unit\Generation\Builder;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Dev\Application\Service\Generation\Builder\OsAppPlanBuilder;
 use Semitexa\Dev\Application\Service\Generation\Data\PlannedFile;
@@ -177,6 +178,18 @@ final class OsAppPlanBuilderTest extends TestCase
     {
         $this->expectException(\InvalidArgumentException::class);
         $this->plan(['module' => 'Shelf', 'name' => 'Reading', 'item' => 'Book; drop', 'dryRun' => true]);
+    }
+
+    /** Its form would import two classes of one short name, and its tool would name the attribute as its app. */
+    #[Test]
+    #[TestWith(['PartOf'])]
+    #[TestWith(['part of'])]
+    #[TestWith(['Partof'])]
+    public function a_name_that_makes_the_app_s_class_the_attribute_s_is_refused(string $name): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('#[PartOfApp]');
+        $this->plan(['module' => 'Shelf', 'name' => $name, 'dryRun' => true]);
     }
 
     #[Test]
