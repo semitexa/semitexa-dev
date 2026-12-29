@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Ai\Intake;
 
+use Semitexa\Core\Support\Str;
+
 /**
  * What makes two logged errors one signal (tk-intake-from-runtime): the
  * channel, the logger's own message, the exception class and the file it was
@@ -61,7 +63,7 @@ final class SignalFingerprint
     public static function normalise(string $text): string
     {
         $cut = strlen($text) > self::MAX_MESSAGE;
-        $text = mb_strcut($text, 0, self::MAX_MESSAGE, 'UTF-8');
+        $text = Str::cut($text, self::MAX_MESSAGE);
         if ($cut) {
             $text = (string) preg_replace(self::CUT_WORD, '', $text);
         }

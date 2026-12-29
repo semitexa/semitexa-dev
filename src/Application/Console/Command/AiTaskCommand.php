@@ -8,6 +8,7 @@ use Semitexa\Dev\Application\Service\Ai\Recipe\CapabilitySearch;
 use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Attribute\InjectAsReadonly;
 use Semitexa\Core\Console\BaseCommand;
+use Semitexa\Core\Support\Str;
 use Semitexa\Dev\Application\Service\Ai\Classifier\ClassificationResult;
 use Semitexa\Dev\Application\Service\Ai\Classifier\TaskClassifier;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceAutoAppender;
@@ -131,7 +132,7 @@ final class AiTaskCommand extends BaseCommand
 
     private function truncate(string $value, int $max): string
     {
-        return strlen($value) > $max ? mb_strcut($value, 0, $max - 1, 'UTF-8') . '…' : $value;
+        return strlen($value) > $max ? Str::cut($value, $max - 1) . '…' : $value;
     }
 
     private function emitNdjson(OutputInterface $output, $result, string $description): void

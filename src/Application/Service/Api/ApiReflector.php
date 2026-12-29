@@ -10,6 +10,7 @@ use ReflectionMethod;
 use ReflectionNamedType;
 use ReflectionParameter;
 use ReflectionProperty;
+use Semitexa\Core\Support\Str;
 
 /**
  * Turns a class into the part of it a caller can use.
@@ -224,7 +225,7 @@ final class ApiReflector
 
         $printed = var_export($value, true);
 
-        return $signature . ' = ' . (strlen($printed) > self::MAX_VALUE_LENGTH ? mb_strcut($printed, 0, self::MAX_VALUE_LENGTH, 'UTF-8') . '…' : $printed);
+        return $signature . ' = ' . (strlen($printed) > self::MAX_VALUE_LENGTH ? Str::cut($printed, self::MAX_VALUE_LENGTH) . '…' : $printed);
     }
 
     /**

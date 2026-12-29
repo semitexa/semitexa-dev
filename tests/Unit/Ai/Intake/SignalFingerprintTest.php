@@ -68,6 +68,11 @@ final class SignalFingerprintTest extends TestCase
         self::assertSame(trim($words) . ' token=V', SignalFingerprint::normalise($words . 'token=abc ' . str_repeat('x', 40)));
     }
 
+    public function test_a_message_with_no_space_is_cut_between_two_letters(): void
+    {
+        self::assertSame('x' . str_repeat('х', 249), SignalFingerprint::normalise('x' . str_repeat('х', 400)), '500 bytes end inside a letter of two');
+    }
+
     public function test_a_short_message_keeps_its_apostrophe(): void
     {
         self::assertSame('Can\'t open the cart', SignalFingerprint::normalise('Can\'t open the cart'));

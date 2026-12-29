@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Application\Service\Generation\Support;
 
+use Semitexa\Core\Support\Str;
+
 /**
  * What a value given to a generator may be, and how it is written into the
  * file it lands in.
@@ -199,7 +201,7 @@ final class GenerationInput
     /** A refused value as it is quoted back: short, one line, valid UTF-8. */
     public static function shown(string $value): string
     {
-        $short = mb_scrub(mb_strcut($value, 0, 60, 'UTF-8'), 'UTF-8');
+        $short = mb_scrub(Str::cut($value, 60), 'UTF-8');
         $short = (string) preg_replace('/[\x00-\x1F\x7F]/', ' ', $short);
 
         return '"' . $short . (strlen($value) > 60 ? '…' : '') . '"';

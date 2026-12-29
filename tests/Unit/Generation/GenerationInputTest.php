@@ -87,6 +87,7 @@ final class GenerationInputTest extends TestCase
         self::assertSame('"' . str_repeat('x', 60) . '…"', GenerationInput::shown(str_repeat('x', 200)));
         $shown = GenerationInput::shown(str_repeat('ї', 40) . "\xFF\xFE");
         self::assertTrue(mb_check_encoding($shown, 'UTF-8'), 'it goes into a JSON envelope');
+        self::assertSame('"x' . str_repeat('х', 29) . '…"', GenerationInput::shown('x' . str_repeat('х', 40)), '60 bytes end inside a letter: it is left out, and no "?" stands for it');
         self::assertSame('"' . str_repeat('ї', 30) . '…"', $shown);
     }
 

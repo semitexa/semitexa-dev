@@ -477,7 +477,8 @@ final class StructuralOutlierBudgetTest extends TestCase
         // inspect into an error (the class's own attributes declare #[FromTable],
         // on the synced connection, or its source cannot be read) or a named
         // warning. The source parsing lives in DeclaredClassAttributes.
-        'semitexa-orm/src/Application/Service/Schema/SchemaCollector.php' => [21, 748],
+        // 21/748 -> 20/618 on 2026-12-29: RelationKeys gives the schema its foreign keys.
+        'semitexa-orm/src/Application/Service/Schema/SchemaCollector.php' => [20, 618],
         // 827 -> 831 on 2026-09-14: lint:mechanisms joined the KIND_SERVICE row
         // when the prompt.catalog detector landed, and the four lines are the
         // comment saying why — a detector no kind schedules never runs and reads
