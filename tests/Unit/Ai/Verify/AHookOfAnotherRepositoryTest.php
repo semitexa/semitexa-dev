@@ -11,6 +11,7 @@ use Semitexa\Dev\Application\Service\Ai\Verify\DirtyWorkspaceScanner;
 use Semitexa\Dev\Application\Service\Ai\Verify\GitRefChanges;
 use Semitexa\Dev\Application\Service\Ai\Verify\ShellProcessRunner;
 use Semitexa\Dev\Application\Service\InheritedGit;
+use Semitexa\Dev\Tests\Support\GitCalls;
 
 /**
  * REGRESSION (tk-verify-git-follows-an-inherited-git-dir): git names the repository of a hook in the environment, and
@@ -93,9 +94,13 @@ final class AHookOfAnotherRepositoryTest extends TestCase
             }
             $code = file_get_contents($file->getPathname());
             self::assertIsString($code, 'cannot be read: ' . $file->getPathname());
-            // A command as a list, or a line of a shell: "git -C …", "git log -1 …". Not a sentence that names one.
-            if (preg_match('~\[\'git\',|\'git (?:-|[a-z-]+ (?:-|@))~', $code) === 1) {
-                $starting[$file->getBasename('.php')] = str_contains($code, 'InheritedGit::forget();') || str_contains($code, '$this->processRunner->run(');
+            $calls = GitCalls::in($code);
+            if ($calls === []) {
+                // verify:accept-test-change read by tokens now, and each method that starts a process answers for itself
+                $starting[$file->getBasename('.php')] = preg_match('~(?:->processRunner|new ShellProcessRunner\(\)\))->run\(~', $code) === 1;
+            }
+            foreach ($calls ?? [] as $method => $forgets) {
+                $starting[$file->getBasename('.php') . '::' . $method] = $forgets;
             }
         }
 
