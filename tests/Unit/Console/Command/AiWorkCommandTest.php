@@ -383,6 +383,23 @@ class AiWorkCommandTest extends TestCase
         self::assertSame(0, (new CommandTester($command))->execute(['action' => 'start', '--id' => 'tk-new', '--epic' => 'ep-closed', '--title' => 'a bug', '--json' => true]));
     }
 
+    /** Whoever lists the epics finds such a file under the id in it, so nobody would find the task's epic. */
+    public function test_nothing_is_filed_into_an_epic_whose_file_names_another(): void
+    {
+        [$command, $tasks, $epics] = $this->wiredWithTask('tk-open', 'ep-open');
+        foreach (['{}' => "('')", '{"status": "new"}' => "('')", '{"id": "ep-other", "status": "new"}' => "('ep-other')"] as $damaged => $named) {
+            file_put_contents($epics->pathFor('ep-x'), $damaged);
+            $tester = new CommandTester($command);
+
+            self::assertSame(1, $tester->execute(['action' => 'start', '--id' => 'tk-new', '--title' => 'a bug', '--recipe' => 'fix_bug', '--epic' => 'ep-x', '--json' => true]), $damaged);
+            self::assertStringContainsString("the file of epic 'ep-x' names another id {$named}", $tester->getDisplay());
+            self::assertFalse($tasks->exists('tk-new'));
+        }
+
+        file_put_contents($epics->pathFor('ep-x'), '{"id": "ep-x", "status": "new"}');
+        self::assertSame(0, (new CommandTester($command))->execute(['action' => 'start', '--id' => 'tk-new', '--title' => 'a bug', '--recipe' => 'fix_bug', '--epic' => 'ep-x', '--json' => true]));
+    }
+
     /** What was filed there before can be worked on and closed. */
     public function test_a_task_already_in_a_closed_epic_can_still_be_changed(): void
     {

@@ -50,12 +50,16 @@ final class EpicStore
             if (!$this->exists($epicId)) {
                 return "epic '{$epicId}' does not exist — run ai:epic start first";
             }
-            $status = Epic::fromArray(JsonFile::read($this->pathFor($epicId)))->status;
+            $epic = Epic::fromArray(JsonFile::read($this->pathFor($epicId)));
         } catch (\RuntimeException | \InvalidArgumentException $e) {
             return $e->getMessage();
         }
 
-        return $status->offersItsTasks() ? null : "epic '{$epicId}' is {$status->value}, and no agent is offered a task of it: name an open epic, or open this one first with ai:epic update --id={$epicId} --status=in_progress";
+        if ($epic->id !== $epicId) {
+            return "the file of epic '{$epicId}' names another id ('{$epic->id}'), and no agent is offered a task of it: put the right \"id\" into " . self::SUBDIR . "/{$epicId}.json first";
+        }
+
+        return $epic->status->offersItsTasks() ? null : "epic '{$epicId}' is {$epic->status->value}, and no agent is offered a task of it: name an open epic, or open this one first with ai:epic update --id={$epicId} --status=in_progress";
     }
 
     /**
