@@ -81,8 +81,9 @@ final class APushSaysWhyItsTestsGoTest extends TestCase
     #[Test]
     public function a_merge_answers_for_its_own(): void
     {
+        $other = "<?php\nnamespace Shop;\n\n/** Nothing like the test above, or git would take one for the other renamed. */\nclass OtherTest extends Base\n{\n    #[Test]\n    public function a_name_is_kept(): void\n    {\n        \$this->assertTrue(\$this->person->isNamed('Ann'));\n    }\n}\n";
         $this->git('checkout', '-qb', 'other');
-        $this->commit(['tests/PriceTest.php' => null, 'src/Price.php' => "<?php\n" . self::WHY . "\n"]);
+        $this->commit(['tests/PriceTest.php' => null, 'src/Price.php' => "<?php\n" . self::WHY . "\n", 'tests/OtherTest.php' => $other]);
         $this->git('update-ref', 'refs/remotes/origin/other', 'HEAD');
         $this->git('checkout', '-q', 'main');
         $this->commit(['tests/MoreTest.php' => self::TEST]);
@@ -94,6 +95,18 @@ final class APushSaysWhyItsTestsGoTest extends TestCase
         $this->git('reset', '-q', '--hard', 'origin/main');
         $this->git('merge', '-q', '--no-commit', 'other');
         self::assertSame(['packages/semitexa-x/tests/MoreTest.php'], $this->unsaid($this->commit(['tests/MoreTest.php' => null])), 'the reason of the other branch is for the test of that branch');
+
+        $this->git('reset', '-q', '--hard', 'origin/main');
+        $this->git('merge', '-q', '--no-commit', 'other');
+        self::assertSame(['packages/semitexa-x/tests/OtherTest.php'], $this->unsaid($this->commit(['tests/OtherTest.php' => null])), 'main never had this one, and the other branch did');
+
+        $this->git('reset', '-q', '--hard', 'origin/main');
+        $this->git('merge', '-q', '--no-commit', 'other');
+        self::assertEqualsCanonicalizing(['packages/semitexa-x/tests/MoreTest.php', 'packages/semitexa-x/tests/OtherTest.php'], $this->unsaid($this->commit(['tests/MoreTest.php' => null, 'tests/OtherTest.php' => null])));
+
+        $this->git('reset', '-q', '--hard', 'origin/main');
+        $this->git('merge', '-q', '--no-commit', 'other');
+        self::assertSame([], $this->unsaid($this->commit(['tests/OtherTest.php' => null, 'tests/OfOthersTest.php' => $other])), 'renamed');
 
         $this->git('reset', '-q', '--hard', 'origin/main');
         $this->git('merge', '-q', '--no-commit', 'other');

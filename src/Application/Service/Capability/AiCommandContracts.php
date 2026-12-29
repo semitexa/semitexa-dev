@@ -481,9 +481,10 @@ final class AiCommandContracts
                 'outputs' => [
                     'artifact' => 'Envelope id, semitexa-dev.verify-covers/v1',
                     'repo' => 'The workspace-relative repository checked; empty for the project root',
-                    'covered' => 'Whether every commit named has a passing receipt',
+                    'covered' => 'Whether every commit named has a passing receipt, and no test goes without a reason',
                     'receipts' => 'Each commit sha with the id of the passing receipt that covers it, or null (the command then exits 1)',
                     'unread' => 'Each commit sha with its files that no check of that run read; they do not refuse a push',
+                    'tests_gone_unsaid' => 'The tests these commits take away with no reason on a line they add; one refuses the push',
                 ],
             ],
             'ai:verify:receipt' => [

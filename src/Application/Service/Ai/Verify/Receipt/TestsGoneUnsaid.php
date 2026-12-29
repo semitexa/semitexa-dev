@@ -12,6 +12,7 @@ use Semitexa\Dev\Application\Service\Ai\Verify\TestIntegrity\AssertionInventory;
 use Semitexa\Dev\Application\Service\Ai\Verify\TestIntegrity\TestChangeScan;
 use Semitexa\Dev\Application\Service\Ai\Verify\TestIntegrity\WorkspaceRevisions;
 use Semitexa\Dev\Application\Service\Ai\Verify\UnpushedBase;
+use Semitexa\Dev\Application\Service\InheritedGit;
 
 /**
  * The tests a push takes away and nobody who reads it is told why.
@@ -48,16 +49,15 @@ final readonly class TestsGoneUnsaid
         $unpushed = new UnpushedBase();
         // More than one when the push sends several branches.
         foreach (self::commitsIn($this->ask($at, 'merge-base', '--independent', ...$commits)) as $tip) {
-            $base = $unpushed->of($at, $tip);
-            if ($base === null || $base === $tip) {
-                continue; // no remote has a test this branch could take away
-            }
-            $pushed = new WorkspaceRevisions($this->projectRoot, $base);
-            foreach (GitRefChanges::in($at, $base . '..' . $tip, $prefix) as $change) {
-                $test = $change['originalPath'] ?? $change['path'];
-                $left = $change['status'] !== ChangedFile::STATUS_DELETED && str_ends_with($change['path'], 'Test.php');
-                if (!$left && in_array($test, $taken, true) && TestChangeScan::compare($test, AssertionInventory::of((string) $pushed->committed($test)), null) !== []) {
-                    $gone[$test] = true;
+            // Several bases where the push merges what is pushed; none where no remote has a test this branch could take away.
+            foreach ($unpushed->allOf($at, $tip) as $base) {
+                $pushed = new WorkspaceRevisions($this->projectRoot, $base);
+                foreach (GitRefChanges::in($at, $base . '..' . $tip, $prefix) as $change) {
+                    $test = $change['originalPath'] ?? $change['path'];
+                    $left = $change['status'] !== ChangedFile::STATUS_DELETED && str_ends_with($change['path'], 'Test.php');
+                    if (!$left && in_array($test, $taken, true) && TestChangeScan::compare($test, AssertionInventory::of((string) $pushed->committed($test)), null) !== []) {
+                        $gone[$test] = true;
+                    }
                 }
             }
         }
@@ -79,6 +79,7 @@ final readonly class TestsGoneUnsaid
     /** @throws \RuntimeException */
     private function ask(string $repository, string ...$arguments): string
     {
+        InheritedGit::forget();
         $git = (new ShellProcessRunner())->run(['git', '-c', 'safe.directory=' . $repository, '-C', $repository, ...array_values($arguments)], $repository);
         if ($git['exit'] !== 0) {
             throw new \RuntimeException("cannot tell which tests a push of {$repository} takes away: " . trim($git['output']));
