@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Tests\Integration;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Semitexa\Core\Discovery\ClassDiscovery;
 use Semitexa\Core\Support\ProjectRoot;
+use Semitexa\Core\Tool\AsApp;
 use Semitexa\Dev\Application\Console\Command\MakeOsAppCommand;
 use Symfony\Component\Console\Tester\CommandTester;
 
@@ -64,6 +67,40 @@ final class MakeOsAppCommandTest extends TestCase
         self::assertSame('rejected', $decoded['result']['status']);
         self::assertSame('invalid_option', $decoded['result']['errors'][0]['reason']);
         self::assertStringContainsString('too long', $decoded['result']['errors'][0]['detail']);
+    }
+
+    /**
+     * The OS ships an app named Notes, which the help gave as the example of a name: written, neither of the two opened.
+     *
+     * @param array<string, bool> $flags
+     */
+    #[Test]
+    #[TestWith([['--write' => true]])]
+    #[TestWith([['--write' => true, '--force' => true]])]
+    #[TestWith([[]])]
+    public function a_name_that_an_installed_app_has_is_refused_before_anything_is_written(array $flags): void
+    {
+        $discovery = new \ReflectionClass(ClassDiscovery::class);
+        $kept = [];
+        foreach (['sharedClassMaps', 'sharedAttributeCaches', 'sharedUnloadable'] as $registry) {
+            $kept[$registry] = $discovery->getStaticPropertyValue($registry);
+        }
+        try {
+            (new ClassDiscovery())->findClassesWithAttribute(AsApp::class);
+            $discovery->setStaticPropertyValue('sharedAttributeCaches', [ProjectRoot::get() => [AsApp::class => ['Semitexa\Os\Application\Service\NotesSkill']]]);
+            $tester = new CommandTester(new MakeOsAppCommand());
+            $exit = $tester->execute(['--module' => 'Shelf', '--name' => 'notes', '--json' => true, ...$flags]);
+        } finally {
+            foreach ($kept as $registry => $before) {
+                $discovery->setStaticPropertyValue($registry, $before);
+            }
+        }
+
+        self::assertSame(MakeOsAppCommand::INVALID, $exit);
+        $decoded = self::envelope($tester->getDisplay());
+        self::assertSame(['rejected', 'invalid_option'], [$decoded['result']['status'], $decoded['result']['errors'][0]['reason']]);
+        self::assertStringContainsString('an app named Notes already, Semitexa\Os\Application\Service\NotesSkill', $decoded['result']['errors'][0]['detail']);
+        self::assertSame(['.', '..'], scandir($this->tmpRoot . '/src/modules/Shelf'));
     }
 
     #[Test]
