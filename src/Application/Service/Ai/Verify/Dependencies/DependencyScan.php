@@ -49,13 +49,7 @@ final class DependencyScan
         $namespaces = [];
         $require = [];
         foreach (glob(rtrim($root, '/') . '/packages/*/composer.json') ?: [] as $file) {
-            $text = self::read($file);
-            // Anything but a JSON object fails, a list too: skipped, the package's classes
-            // would have no owner and its source no scan (review, dev#355).
-            $manifest = json_decode($text) instanceof \stdClass ? json_decode($text, true) : null;
-            if (!is_array($manifest)) {
-                throw new \RuntimeException("{$file} is not a JSON object: the dependency lint cannot tell which package it is.");
-            }
+            $manifest = self::manifest($file);
             if (!is_string($manifest['name'] ?? null) || !str_starts_with($manifest['name'], 'semitexa/')) {
                 continue;
             }
@@ -80,6 +74,20 @@ final class DependencyScan
         ksort($packages);
 
         return ['packages' => $packages, 'namespaces' => $namespaces, 'require' => $require];
+    }
+
+    /**
+     * A composer.json. Anything but a JSON object fails, a list too: skipped, the package's classes
+     * would have no owner and its source no scan (review, dev#355).
+     *
+     * @return array<array-key, mixed>
+     */
+    public static function manifest(string $file): array
+    {
+        $text = self::read($file);
+        $manifest = json_decode($text) instanceof \stdClass ? json_decode($text, true) : null;
+
+        return is_array($manifest) ? $manifest : throw new \RuntimeException("{$file} is not a JSON object: the dependency lint cannot tell which package it is.");
     }
 
     /**
