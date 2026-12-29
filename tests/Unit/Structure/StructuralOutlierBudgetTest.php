@@ -167,7 +167,8 @@ final class StructuralOutlierBudgetTest extends TestCase
         'semitexa-workflow/src/Domain/Model/WorkflowInstance.php' => [36, 208],
         // NEW on 2026-12-23 with withEmail(): one account's fields, a getter and
         // a with*() each, the same shape as the three above.
-        'semitexa-platform-user/src/Domain/Model/PlatformUser.php' => [30, 308],
+        // 30/308 -> 31/314 on 2026-12-29: isLetInAnew() reads a field that was public.
+        'semitexa-platform-user/src/Domain/Model/PlatformUser.php' => [31, 314],
         // 1272 -> 1275 on 2026-10-27, NO new method: the injected
         // OsConsoleAccess, so the planner's manifest leaves out a window the
         // person's role is refused (an editor was proposed Prompts).
@@ -477,7 +478,8 @@ final class StructuralOutlierBudgetTest extends TestCase
         // inspect into an error (the class's own attributes declare #[FromTable],
         // on the synced connection, or its source cannot be read) or a named
         // warning. The source parsing lives in DeclaredClassAttributes.
-        'semitexa-orm/src/Application/Service/Schema/SchemaCollector.php' => [21, 748],
+        // 21/748 -> 20/618 on 2026-12-29: RelationKeys gives the schema its foreign keys.
+        'semitexa-orm/src/Application/Service/Schema/SchemaCollector.php' => [20, 618],
         // 827 -> 831 on 2026-09-14: lint:mechanisms joined the KIND_SERVICE row
         // when the prompt.catalog detector landed, and the four lines are the
         // comment saying why — a detector no kind schedules never runs and reads
