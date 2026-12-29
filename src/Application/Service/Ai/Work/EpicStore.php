@@ -40,6 +40,25 @@ final class EpicStore
     }
 
     /**
+     * Why no task may be put in the epic, or null. In a closed one nobody would see it: ai:make-it
+     * offers no task of such an epic, and three bugs filed in epics put away months before stayed
+     * open with nobody to take them.
+     */
+    public function refusalToFileIn(string $epicId): ?string
+    {
+        try {
+            if (!$this->exists($epicId)) {
+                return "epic '{$epicId}' does not exist — run ai:epic start first";
+            }
+            $status = Epic::fromArray(JsonFile::read($this->pathFor($epicId)))->status;
+        } catch (\RuntimeException | \InvalidArgumentException $e) {
+            return $e->getMessage();
+        }
+
+        return $status->offersItsTasks() ? null : "epic '{$epicId}' is {$status->value}, and no agent is offered a task of it: name an open epic, or open this one first with ai:epic update --id={$epicId} --status=in_progress";
+    }
+
+    /**
      * Returns the epic with {@see Epic::$taskIds} populated by a TaskStore
      * scan. Throws if the epic file is missing.
      */

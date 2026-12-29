@@ -38,6 +38,12 @@ enum EpicStatus: string
         return $this === self::NEW || $this === self::IN_PROGRESS;
     }
 
+    /** Whether a task of the epic is anyone's to take: one put away or refused takes its open tasks with it. */
+    public function offersItsTasks(): bool
+    {
+        return $this !== self::ARCHIVED && $this !== self::DISCARDED;
+    }
+
     /** True if the epic is historical (done or archived) — excluded from the active view. */
     public function isHistorical(): bool
     {

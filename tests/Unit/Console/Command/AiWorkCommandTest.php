@@ -353,7 +353,45 @@ class AiWorkCommandTest extends TestCase
 
         $this->assertNotSame(0, $tester->getStatusCode());
         $this->assertSame('ep-real', $tasks->get('tk-x')->epicId, 'a refused move must not half-apply');
+        $this->assertStringContainsString('run ai:epic start first', $tester->getDisplay());
         $this->assertStringContainsString('ep-imaginary', $tester->getDisplay());
+    }
+
+    /**
+     * Three bugs were filed in epics put away months before. Nothing said so, and no agent was ever
+     * offered them: ai:make-it takes no task of a closed epic.
+     */
+    public function test_nothing_is_filed_or_moved_into_a_closed_epic(): void
+    {
+        [$command, $tasks, $epics] = $this->wiredWithTask('tk-open', 'ep-open');
+        $now = '2026-12-28T00:00:00+00:00';
+        foreach ([EpicStatus::ARCHIVED, EpicStatus::DISCARDED] as $status) {
+            $epics->save(new Epic('ep-closed', 'T', 'G', $status, $now, $now));
+            foreach ([['action' => 'start', '--id' => 'tk-new', '--title' => 'a bug', '--recipe' => 'fix_bug'], ['action' => 'update', '--id' => 'tk-open']] as $input) {
+                $tester = new CommandTester($command);
+
+                self::assertSame(1, $tester->execute($input + ['--epic' => 'ep-closed', '--json' => true]));
+                self::assertStringContainsString("epic 'ep-closed' is {$status->value}", $tester->getDisplay());
+                self::assertStringContainsString('ai:epic update --id=ep-closed --status=in_progress', $tester->getDisplay());
+            }
+            self::assertFalse($tasks->exists('tk-new'));
+            self::assertSame('ep-open', $tasks->get('tk-open')->epicId);
+        }
+
+        // A finished one takes a finding still: its tasks are offered.
+        $epics->save(new Epic('ep-closed', 'T', 'G', EpicStatus::DONE, $now, $now));
+        self::assertSame(0, (new CommandTester($command))->execute(['action' => 'start', '--id' => 'tk-new', '--epic' => 'ep-closed', '--title' => 'a bug', '--json' => true]));
+    }
+
+    /** What was filed there before can be worked on and closed. */
+    public function test_a_task_already_in_a_closed_epic_can_still_be_changed(): void
+    {
+        [$command, $tasks, $epics] = $this->wiredWithTask('tk-in', 'ep-in');
+        $now = '2026-12-28T00:00:00+00:00';
+        $epics->save(new Epic('ep-in', 'T', 'G', EpicStatus::ARCHIVED, $now, $now));
+
+        self::assertSame(0, (new CommandTester($command))->execute(['action' => 'update', '--id' => 'tk-in', '--epic' => 'ep-in', '--next-step' => 'go on', '--json' => true]));
+        self::assertSame('go on', $tasks->get('tk-in')->nextStep);
     }
 
     public function test_update_refuses_a_malformed_epic_id(): void
