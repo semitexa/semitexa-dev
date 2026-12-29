@@ -14,7 +14,7 @@
             "blind": "routes with path parameters or behind authentication beyond their refusal, POST flows, repetition that differs only in bindings (an N+1 over distinct ids), and redacted bindings that differ in value but mask the same"
         },
         "requests.query-shapes": {
-            "total": 62,
+            "total": 89,
             "breakdown": {
                 "GET /demo/api/active-version": 3,
                 "GET /demo/api/rest-api": 1,
@@ -28,6 +28,7 @@
                 "GET /demo/data/relations": 5,
                 "GET /demo/events/arena": 1,
                 "GET /demo/platform/tenancy-isolation": 2,
+                "GET /demo/rendering/components": 1,
                 "GET /demo/rendering/reactive-ai": 2,
                 "GET /demo/rendering/reactive-analytics": 1,
                 "GET /demo/rendering/reactive-import": 1,
@@ -37,9 +38,16 @@
                 "GET /os/login": 1,
                 "GET /os/signup": 1,
                 "GET /os/signup/confirm": 1,
-                "GET /playground": 2,
-                "GET /playground/orm": 7,
+                "GET /playground": 3,
+                "GET /playground/auth": 1,
+                "GET /playground/auth/login": 1,
+                "GET /playground/graphql": 1,
+                "GET /playground/orm": 8,
+                "GET /playground/rbac": 1,
+                "GET /playground/rbac/action/public": 1,
+                "GET /playground/tenancy": 1,
                 "GET /replication-demo": 1,
+                "GET /ui-playground": 1,
                 "GET /ui-playground/admin/demo-submissions": 2,
                 "GET /ui-playground/admin/demo-submissions/feed": 1,
                 "GET /ui-playground/admin/leads": 2,
@@ -47,10 +55,26 @@
                 "GET /ui-playground/admin/leads/feed": 2,
                 "GET /ui-playground/admin/pings": 1,
                 "GET /ui-playground/admin/pings/feed": 2,
+                "GET /ui-playground/business/lead-form": 1,
+                "GET /ui-playground/components/blocks": 1,
                 "GET /ui-playground/components/calendar": 1,
+                "GET /ui-playground/components/collaborative-form": 1,
+                "GET /ui-playground/components/counter": 1,
                 "GET /ui-playground/components/date-field": 1,
+                "GET /ui-playground/components/display": 1,
+                "GET /ui-playground/components/field": 1,
+                "GET /ui-playground/components/fields": 1,
+                "GET /ui-playground/components/form": 1,
                 "GET /ui-playground/components/grid": 1,
-                "GET /ui-playground/primitives/buttons": 2
+                "GET /ui-playground/components/icons": 1,
+                "GET /ui-playground/components/menus": 1,
+                "GET /ui-playground/diagnostics/transport-policy": 1,
+                "GET /ui-playground/foundation/colors": 1,
+                "GET /ui-playground/primitives/badges": 1,
+                "GET /ui-playground/primitives/buttons": 3,
+                "GET /ui-playground/primitives/inputs": 1,
+                "GET /ui-playground/transport/drain-vs-live": 1,
+                "GET /ui-playground/transport/kiss-debug": 1
             },
             "sees": "per GET route without path parameters: distinct SQL shapes (whitespace collapsed, IN lists folded) in one traced request",
             "blind": "how expensive each shape is, and how often it runs — a slow shape counts as one, and so does a shape run a hundred times"
@@ -1835,6 +1859,123 @@
                 }
             },
             "reason": "The demo pages of the calendar and of the date field speak the language of their page now (platform-ui#116): the first translated word of a page reads the site's own texts, one statement a request. The statement is the one other translated pages already run; idea-translation-overrides-one-read-per-worker would take it off every page."
+        },
+        {
+            "at": "2026-12-29",
+            "metric": "requests.query-shapes",
+            "from": 62,
+            "to": 89,
+            "keys": {
+                "GET /demo/rendering/components": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /playground": {
+                    "from": 2,
+                    "to": 3
+                },
+                "GET /playground/auth": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /playground/auth/login": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /playground/graphql": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /playground/orm": {
+                    "from": 7,
+                    "to": 8
+                },
+                "GET /playground/rbac": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /playground/rbac/action/public": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /playground/tenancy": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/business/lead-form": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/components/blocks": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/components/collaborative-form": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/components/counter": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/components/display": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/components/field": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/components/fields": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/components/form": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/components/icons": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/components/menus": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/diagnostics/transport-policy": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/foundation/colors": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/primitives/badges": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/primitives/buttons": {
+                    "from": 2,
+                    "to": 3
+                },
+                "GET /ui-playground/primitives/inputs": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/transport/drain-vs-live": {
+                    "from": 0,
+                    "to": 1
+                },
+                "GET /ui-playground/transport/kiss-debug": {
+                    "from": 0,
+                    "to": 1
+                }
+            },
+            "reason": "27 pages without a query of their own ask the site's own wording once per request: since platform-ui a93ff07 (a form speaks the language of its page) every page with a platform-ui component gives its scripts their words, and a text is looked up in the site's overrides (locale_translation_override, one indexed read, kept for the request) before the language packs. Without the read a wording changed on the site would not be said there. Making it cheaper is tk-site-wording-is-read-on-every-page."
         }
     ]
 }
