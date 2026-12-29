@@ -71,8 +71,10 @@ final class PolyfillGaps
         $tokens = self::code($source);
         $functions = [];
         foreach ($tokens as $i => $token) {
-            $name = $tokens[($tokens[$i + 1] ?? null)?->text === '&' ? $i + 2 : $i + 1] ?? null;
-            if ($token->is(T_FUNCTION) && $name?->is(T_STRING) === true
+            $at = ($tokens[$i + 1] ?? null)?->text === '&' ? $i + 2 : $i + 1;
+            $name = $tokens[$at] ?? null;
+            // An import, `use function name;`, has no parenthesis after the name.
+            if ($token->is(T_FUNCTION) && $name?->is(T_STRING) === true && ($tokens[$at + 1] ?? null)?->text === '('
                 && ($tokens[$i - 1] ?? null)?->is([T_PUBLIC, T_PROTECTED, T_PRIVATE, T_STATIC, T_ABSTRACT, T_FINAL]) !== true) {
                 $functions[] = strtolower($name->text);
             }
@@ -115,7 +117,8 @@ final class PolyfillGaps
     }
 
     /**
-     * function_exists('name'), or with its argument named; not a method that is called so.
+     * function_exists('name'), or with its argument named; not a method that is called so, nor a name that is put
+     * together of parts.
      *
      * @param list<\PhpToken> $tokens
      */
@@ -123,7 +126,8 @@ final class PolyfillGaps
     {
         $open = ($tokens[$i - 1] ?? null)?->text === ':' && ($tokens[$i - 2] ?? null)?->is(T_FUNCTION) === true ? $i - 3 : $i - 1;
 
-        return strtolower(ltrim(($tokens[$open - 1] ?? null)->text ?? '', '\\')) === 'function_exists' && self::isCalled($tokens, $open - 1);
+        return in_array(($tokens[$i + 1] ?? null)?->text, [')', ','], true)
+            && strtolower(ltrim(($tokens[$open - 1] ?? null)->text ?? '', '\\')) === 'function_exists' && self::isCalled($tokens, $open - 1);
     }
 
     /**

@@ -63,6 +63,8 @@ final class DependencyLintTest extends TestCase
         yield 'another one asked about' => ["return \\function_exists('mb_substr') ? mb_strcut('a', 0) : 'a';", 1];
         yield 'a method, and a class, of that name' => ["return [\$this->mb_strcut('a'), \$this?->mb_strcut('a'), self::mb_strcut('a'), new mb_strcut('a')];", 0];
         yield 'asked about by the name of the argument' => ["return \\function_exists(function: 'mb_strcut') ? mb_strcut('a', 0) : 'a';", 0];
+        yield 'asked about with a comma after the name' => ["return \\function_exists('mb_strcut',) ? mb_strcut('a', 0) : 'a';", 0];
+        yield 'asked about a longer name' => ["return \\function_exists('mb_strcut' . '_other') ? mb_strcut('a', 0) : 'a';", 1];
         yield 'asked of an object, not of PHP' => ["return \$this->function_exists('mb_strcut') ? mb_strcut('a', 0) : 'a';", 1];
         yield 'a method that returns by reference' => ["} public function &mb_strcut() { return \$this->a;", 0];
         yield 'its answer taken by reference' => ["foreach ([1] as \$a) { \$b = \$a &mb_strcut('a', 0); }", 1];
@@ -120,8 +122,8 @@ final class DependencyLintTest extends TestCase
         $named = fn (): array => preg_replace('/^.* calls (\w+)\(\).*$/s', '$1', DependencyLint::check($this->root, [], $this->baseline)['problems']);
 
         self::assertSame([], $named(), 'no polyfill, no rule');
-        $this->polyfill('acme/polyfill-mbstring', '{"provide": {"ext-mbstring": "*"}}', ['bootstrap.php' => 'function &MB_SubStr($a) {} final class Mb { public static function mb_strlen($a) {} }']);
-        self::assertSame(['mb_strcut', 'mb_strlen'], $named(), 'a method is not the function');
+        $this->polyfill('acme/polyfill-mbstring', '{"provide": {"ext-mbstring": "*"}}', ['bootstrap.php' => 'use function mb_strlen; use function mb_strcut as cut; function &MB_SubStr($a) {} final class Mb { public static function mb_strlen($a) {} }']);
+        self::assertSame(['mb_strcut', 'mb_strlen'], $named(), 'neither a method nor an import is the function');
         $this->polyfill('other/polyfill-mbstring', '{"provide": {"ext-mbstring": "*"}, "autoload": {"files": ["src/functions.php"]}}', ['src/functions.php' => 'function mb_strcut($a) {}']);
         self::assertSame(['mb_strlen'], $named(), 'the other one has it, in a file its manifest names');
     }
