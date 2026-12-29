@@ -168,7 +168,8 @@ final class StructuralOutlierBudgetTest extends TestCase
         // NEW on 2026-12-23 with withEmail(): one account's fields, a getter and
         // a with*() each, the same shape as the three above.
         // 30/308 -> 31/314 on 2026-12-29: isLetInAnew() reads a field that was public.
-        'semitexa-platform-user/src/Domain/Model/PlatformUser.php' => [31, 314],
+        // 31/314 -> 32/320 on 2026-12-29: getTokensCountFrom(), the moment a password was reset.
+        'semitexa-platform-user/src/Domain/Model/PlatformUser.php' => [32, 320],
         // 1272 -> 1275 on 2026-10-27, NO new method: the injected
         // OsConsoleAccess, so the planner's manifest leaves out a window the
         // person's role is refused (an editor was proposed Prompts).

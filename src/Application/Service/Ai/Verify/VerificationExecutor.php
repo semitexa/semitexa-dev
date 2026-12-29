@@ -33,6 +33,8 @@ use Symfony\Component\Console\Output\BufferedOutput;
  */
 final class VerificationExecutor
 {
+    private const float SUITE_SECONDS = 600.0;
+
     private readonly ModuleStructureSpecLoader $specLoader;
 
     private readonly PhpstanRunner $phpstanRunner;
@@ -151,16 +153,8 @@ final class VerificationExecutor
         $filter = $target->testFilter;
         $rel    = $target->filePath;
 
-        // Phase 6f.5: a phpunit target may be either:
-        //   - filtered: a single test class via `--filter Class file.php`,
-        //     or
-        //   - suite-scoped: a test directory via `phpunit <dir>` (no
-        //     filter), used by the fixture heuristic to run an entire
-        //     enclosing test sub-tree in one process. Suite-scoped
-        //     mode bypasses the cross-file-dependency fragility of
-        //     `--filter Class file.php` (helper classes declared in
-        //     sibling test files load correctly because phpunit walks
-        //     the directory).
+        // A phpunit target is one test class (`--filter Class file.php`), or a whole directory with no
+        // filter: the suite around a changed fixture, where helper classes of sibling files load too.
         if ($filter === null && $rel === null) {
             return $this->skipped($target, 'phpunit target missing both testFilter and filePath');
         }
@@ -190,7 +184,10 @@ final class VerificationExecutor
         if (is_string($command)) {
             return $this->skipped($target, $command);
         }
-        $r = $this->processRunner->run($command, $this->projectRoot);
+        // A suite may take minutes and pass; a single file that does is a test that hangs.
+        $r = $isDir && $this->processRunner instanceof TimedProcessRunner
+            ? $this->processRunner->runFor(self::SUITE_SECONDS, $command, $this->projectRoot)
+            : $this->processRunner->run($command, $this->projectRoot);
 
         // phpunit exits 0 when filter+suite resolve to zero tests. Treat that as
         // a discovery failure rather than success — otherwise installer/scaffold
