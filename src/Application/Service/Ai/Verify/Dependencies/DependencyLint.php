@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Application\Service\Ai\Verify\Dependencies;
 
 /**
- * The two rules of lint:dependencies over {@see DependencyScan}'s edges
+ * The rules of lint:dependencies. Two over {@see DependencyScan}'s edges
  * (tk-lint-dependencies-gate):
  * - a file that loads another package's class (a hard edge) is in a package
  *   that requires that package;
  * - semitexa/core loads no other Semitexa package's class: core is the bottom
  *   layer, and requiring an upper package is no answer there.
- * Today's breaches are a baseline that only shrinks: a file named in it may
+ * And one that has no baseline: a package that calls a function its extension's
+ * polyfill does not have ({@see PolyfillGaps}) requires the extension.
+ * Today's breaches of the two are a baseline that only shrinks: a file named in it may
  * keep its edge, a file that is not fails. A baseline entry nothing breaches
  * any more is reported, to be removed with --shrink-baseline.
  */
@@ -34,11 +36,18 @@ final class DependencyLint
         $problems = [];
         $breaches = [];
         $scanned = 0;
+        $gaps = PolyfillGaps::known($root);
         foreach ($workspace['packages'] as $name => $dir) {
             if ($packages !== [] && !in_array($name, $packages, true)) {
                 continue;
             }
             $scanned++;
+            $lacking = array_filter($gaps, static fn (string $extension): bool => !in_array('ext-' . $extension, $workspace['require'][$name] ?? [], true));
+            foreach ($lacking === [] ? [] : DependencyScan::filesOf($dir) as $file => $source) {
+                foreach (str_ends_with($file, '.php') ? PolyfillGaps::calledIn($source, $lacking) : [] as $call) {
+                    $problems[] = sprintf('%s %s:%d calls %s(), which the polyfill of %s does not have: a PHP without that extension dies there. Do without the function, ask function_exists(), or add "ext-%s" to require.', $name, $file, $call['line'], $call['function'], $lacking[$call['function']], $lacking[$call['function']]);
+                }
+            }
             foreach (DependencyScan::edgesOf($name, $dir, $workspace['namespaces']) as $other => $kinds) {
                 $hard = $kinds['hard'] ?? [];
                 if ($hard === []) {

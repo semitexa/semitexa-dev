@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Tests\Unit\Ai\Verify\Dependencies;
 
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Dev\Application\Service\Ai\Verify\Dependencies\DependencyLint;
@@ -45,6 +47,115 @@ final class DependencyLintTest extends TestCase
         self::assertSame(['src/Uses.php'], DependencyScan::edgesOf('semitexa/a', $this->root . '/packages/semitexa-a', DependencyScan::workspace($this->root)['namespaces'])['semitexa/b']['hard'] ?? null);
         self::assertSame([], $result['breaches']);
         self::assertSame([], $result['problems']);
+    }
+
+    /** @return iterable<string, array{string, int}> */
+    public static function calls(): iterable
+    {
+        yield 'a function the polyfill does not have' => ["return mb_strcut('a', 0);", 1];
+        yield 'named in full, and in capitals' => ["return \\MB_StrCut('a', 0);", 1];
+        yield 'with a comment in between' => ["return mb_strcut/* bytes */('a', 0);", 1];
+        yield 'handed on' => ["return array_map(mb_strcut(...), []);", 1];
+        yield 'one the polyfill has' => ["return mb_substr('a', 0);", 0];
+        yield 'asked about first' => ["return function_exists('mb_strcut') ? mb_strcut('a', 0) : 'a';", 0];
+        yield 'asked about by the full name' => ["return \\function_exists('mb_strcut') ? mb_strcut('a', 0) : 'a';", 0];
+        yield 'an argument of that name' => ["return strlen(mb_strcut: 'a');", 0];
+        yield 'another one asked about' => ["return \\function_exists('mb_substr') ? mb_strcut('a', 0) : 'a';", 1];
+        yield 'a method, and a class, of that name' => ["return [\$this->mb_strcut('a'), \$this?->mb_strcut('a'), self::mb_strcut('a'), new mb_strcut('a')];", 0];
+        yield 'asked about by the name of the argument' => ["return \\function_exists(function: 'mb_strcut') ? mb_strcut('a', 0) : 'a';", 0];
+        yield 'asked about with a comma after the name' => ["return \\function_exists('mb_strcut',) ? mb_strcut('a', 0) : 'a';", 0];
+        yield 'asked about a longer name' => ["return \\function_exists('mb_strcut' . '_other') ? mb_strcut('a', 0) : 'a';", 1];
+        yield 'asked of an object, not of PHP' => ["return \$this->function_exists('mb_strcut') ? mb_strcut('a', 0) : 'a';", 1];
+        yield 'a method that returns by reference' => ["} public function &mb_strcut() { return \$this->a;", 0];
+        yield 'its answer taken by reference' => ["foreach ([1] as \$a) { \$b = \$a &mb_strcut('a', 0); }", 1];
+        yield 'only spoken of' => ["return 'mb_strcut(1)'; // mb_strcut(1)", 0];
+    }
+
+    /** tk-functions-no-polyfill-has: nothing said that a PHP without mbstring dies in a few places. */
+    #[Test]
+    #[RequiresPhpExtension('mbstring')]
+    #[DataProvider('calls')]
+    public function a_function_no_polyfill_has_is_named_where_the_extension_is_not_required(string $body, int $found): void
+    {
+        $this->polyfill('acme/polyfill-mbstring', '{"provide": {"ext-mbstring": "*"}}', ['bootstrap80.php' => "if (!function_exists('mb_substr')) { function mb_substr(\$a) {} } // no function mb_strcut() here"]);
+        $source = "namespace Semitexa\\A;\nfinal class Cuts {\npublic function f() { {$body} } }";
+        $this->php('a', 'src/Cuts.php', $source);
+
+        $problems = DependencyLint::check($this->root, [], $this->baseline)['problems'];
+
+        self::assertCount($found, $problems, implode("\n", $problems));
+        foreach ($problems as $problem) {
+            self::assertStringStartsWith('semitexa/a src/Cuts.php:4 calls mb_strcut(), which the polyfill of mbstring does not have', $problem);
+        }
+        $this->package('a', 'A', ['semitexa/b', 'ext-mbstring']);
+        $this->php('a', 'src/Cuts.php', $source);
+        self::assertSame([], DependencyLint::check($this->root, [], $this->baseline)['problems'], 'the extension is required');
+    }
+
+    /** @return iterable<string, array{string, int}> */
+    public static function imports(): iterable
+    {
+        yield 'under another name' => ['use function mb_strcut as cut;', 1];
+        yield 'among others' => ['use function strlen as length, mb_strcut as cut;', 1];
+        yield 'under its own, and not called' => ['use function mb_strcut;', 0];
+        yield 'a method of a trait' => ['final class Cuts { use Other { mb_strcut as cut; } }', 0];
+    }
+
+    /** Review, dev#433: `use function mb_strcut as cut; cut('a', 0);` calls it, and no call names it. */
+    #[Test]
+    #[RequiresPhpExtension('mbstring')]
+    #[DataProvider('imports')]
+    public function a_function_imported_under_another_name_is_called(string $import, int $found): void
+    {
+        $this->polyfill('acme/polyfill-mbstring', '{"provide": {"ext-mbstring": "*"}}');
+        $this->php('a', 'src/Cuts.php', "namespace Semitexa\\A;\n" . $import);
+
+        self::assertCount($found, DependencyLint::check($this->root, [], $this->baseline)['problems']);
+    }
+
+    /** Review, dev#433: what a polyfill has is what any of them declares, wherever its manifest says. */
+    #[Test]
+    #[RequiresPhpExtension('mbstring')]
+    public function what_the_polyfills_have_is_read_from_all_of_them(): void
+    {
+        $this->php('a', 'src/Cuts.php', "namespace Semitexa\\A;\nreturn [mb_strcut('a', 0), mb_substr('a', 0), mb_strlen('a')];");
+        $named = fn (): array => preg_replace('/^.* calls (\w+)\(\).*$/s', '$1', DependencyLint::check($this->root, [], $this->baseline)['problems']);
+
+        self::assertSame([], $named(), 'no polyfill, no rule');
+        $this->polyfill('acme/polyfill-mbstring', '{"provide": {"ext-mbstring": "*"}}', ['bootstrap.php' => 'use function mb_strlen; use function mb_strcut as cut; function &MB_SubStr($a) {} final class Mb { public static function mb_strlen($a) {} }']);
+        self::assertSame(['mb_strcut', 'mb_strlen'], $named(), 'neither a method nor an import is the function');
+        $this->polyfill('other/polyfill-mbstring', '{"provide": {"ext-mbstring": "*"}, "autoload": {"files": ["src/functions.php"]}}', ['src/functions.php' => 'function mb_strcut($a) {}']);
+        self::assertSame(['mb_strlen'], $named(), 'the other one has it, in a file its manifest names');
+    }
+
+    /** Review, dev#433: Symfony's polyfills of parts of intl do not say what they stand for. */
+    #[Test]
+    #[RequiresPhpExtension('intl')]
+    public function a_polyfill_of_a_part_of_intl_is_known_by_its_name(): void
+    {
+        $this->php('a', 'src/Money.php', "namespace Semitexa\\A;\nreturn [normalizer_normalize('a'),\nnumfmt_create('uk', 1)];");
+        $this->polyfill('symfony/polyfill-php80', '{}');
+        self::assertSame([], DependencyLint::check($this->root, [], $this->baseline)['problems'], 'that one is of PHP itself');
+        $this->polyfill('symfony/polyfill-intl-normalizer', '{}', ['bootstrap.php' => 'function normalizer_normalize($a) {}']);
+
+        $problems = DependencyLint::check($this->root, [], $this->baseline)['problems'];
+
+        self::assertCount(1, $problems);
+        self::assertStringStartsWith('semitexa/a src/Money.php:4 calls numfmt_create(), which the polyfill of intl does not have', $problems[0]);
+    }
+
+    /** Review, dev#433: with nothing to compare with, the lint passed. */
+    #[Test]
+    #[\PHPUnit\Framework\Attributes\TestWith(['{"provide": {"ext-nosuchthing": "*"}}', 'This PHP has no nosuchthing'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['{"provide": {"ext-mbstring"', 'polyfill-x/composer.json is not a JSON object'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['{"autoload": {"files": ["gone.php"]}}', 'polyfill-x/gone.php'])]
+    public function a_polyfill_that_cannot_be_compared_fails_the_lint(string $manifest, string $why): void
+    {
+        $this->polyfill('acme/polyfill-x', $manifest);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage($why);
+        DependencyLint::check($this->root, [], $this->baseline);
     }
 
     #[Test]
@@ -213,6 +324,16 @@ final class DependencyLintTest extends TestCase
             'require' => array_fill_keys($require, '*'),
             'autoload' => ['psr-4' => ['Semitexa\\' . $namespace . '\\' => 'src/']],
         ]));
+    }
+
+    /** @param array<string, string> $files their PHP, by path */
+    private function polyfill(string $package, string $manifest, array $files = []): void
+    {
+        $dir = $this->root . '/vendor/' . $package;
+        foreach (['composer.json' => $manifest] + array_map(static fn (string $php): string => '<?php ' . $php, $files) as $path => $text) {
+            is_dir(dirname($dir . '/' . $path)) || mkdir(dirname($dir . '/' . $path), 0o777, true);
+            file_put_contents($dir . '/' . $path, $text);
+        }
     }
 
     private function php(string $package, string $path, string $code): void
