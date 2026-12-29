@@ -20,10 +20,10 @@ use Semitexa\Dev\Application\Service\Ai\State\AuditStore;
 use Semitexa\Dev\Application\Service\Ai\State\BacklogProgress;
 use Semitexa\Dev\Application\Service\Ai\State\MakeItPlan;
 use Semitexa\Dev\Application\Service\Ai\Work\AiWorkOptions;
-use Semitexa\Dev\Application\Service\Ai\Work\EpicStatus;
 use Semitexa\Dev\Application\Service\Ai\Work\EpicStore;
 use Semitexa\Dev\Application\Service\Ai\Work\Task;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskFiling;
+use Semitexa\Dev\Application\Service\Ai\Work\TaskStatus;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskStore;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputInterface;
@@ -91,7 +91,8 @@ final class AiMakeItCommand extends BaseCommand
         $except = (array) $input->getOption('except');
         $withFramework = BacklogProgress::withFramework((bool) $input->getOption('with-framework'));
         try {
-            $tasks = $this->liveTasks();
+            $all = $this->taskStore->list(strict: true);
+            $tasks = $this->liveTasks($all);
         } catch (\RuntimeException | \InvalidArgumentException $e) {
             // A task that does not read could be the one left to do: no answer beats a wrong one.
             $output->writeln(json_encode(['artifact' => self::ARTIFACT, 'status' => 'error', 'error' => $e->getMessage() . ': repair or remove that task file', 'go_on' => false], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '{}', OutputInterface::OUTPUT_RAW);
@@ -133,7 +134,9 @@ final class AiMakeItCommand extends BaseCommand
         if (($unknown = array_diff($areas, array_map(static fn (Task $t): ?string => $t->area, $tasks))) !== []) {
             $warning = ltrim($warning . ' No task names the area ' . implode(', ', $unknown) . ': misspelt, or nothing is filed under it yet.');
         }
-        $line = BacklogProgress::of($tasks, $withFramework, $audits)->line();
+        $warning = trim($warning . ' ' . self::nobodysTasks($all, $tasks, $withFramework)) ?: null;
+        // Of the whole backlog, as ai:state counts it: what an epic put away has done stays done.
+        $line = BacklogProgress::of($all, $withFramework, $audits)->line();
 
         if ($input->isInteractive() && !(bool) $input->getOption('json')) {
             return $this->print($output, $plan, $line, $steps, $interview, $warning, $questions['error'], $decisions['error'] ?? null);
@@ -231,16 +234,38 @@ final class AiMakeItCommand extends BaseCommand
      * A task of a closed epic is not work to take, and one whose epic is gone is
      * hidden from every listing that starts at an epic.
      *
+     * @param list<Task> $all
      * @return list<Task>
      */
-    private function liveTasks(): array
+    private function liveTasks(array $all): array
     {
         $live = [];
         foreach ($this->epicStore->list() as $epic) {
-            $live[$epic->id] = !in_array($epic->status, [EpicStatus::ARCHIVED, EpicStatus::DISCARDED], true);
+            $live[$epic->id] = $epic->status->offersItsTasks();
         }
 
-        return array_values(array_filter($this->taskStore->list(strict: true), static fn (Task $task): bool => $live[$task->epicId] ?? false));
+        return array_values(array_filter($all, static fn (Task $task): bool => $live[$task->epicId] ?? false));
+    }
+
+    /**
+     * The open tasks {@see liveTasks()} leaves out. The line counts them, so without a word about
+     * them it says "3 open" beside "nothing left to do".
+     *
+     * @param list<Task> $all
+     * @param list<Task> $live
+     */
+    private static function nobodysTasks(array $all, array $live, bool $withFramework): string
+    {
+        $ids = array_map(static fn (Task $t): string => $t->id, array_filter($all, static fn (Task $t): bool => !in_array($t, $live, true)
+            && !in_array($t->status, [TaskStatus::DONE, TaskStatus::DISCARDED], true)
+            && BacklogProgress::inScope($t, $withFramework)));
+
+        return $ids === [] ? '' : sprintf(
+            '%d open in a closed or missing epic, so nobody is offered %s: %s. Move each to an open epic (ai:work update --id=<task> --epic=<epic>) or discard it.',
+            count($ids),
+            count($ids) === 1 ? 'it' : 'them',
+            implode(', ', array_slice($ids, 0, 10)) . (count($ids) > 10 ? ' and ' . count($ids) - 10 . ' more' : ''),
+        );
     }
 
     /**

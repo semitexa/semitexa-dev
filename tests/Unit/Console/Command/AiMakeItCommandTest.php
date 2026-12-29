@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Semitexa\Core\Container\PropertyInjector;
 use Semitexa\Core\Support\ProjectRoot;
 use Semitexa\Dev\Application\Console\Command\AiMakeItCommand;
+use Semitexa\Dev\Application\Console\Command\AiStateCommand;
 use Semitexa\Dev\Application\Service\Ai\Charter\Charter;
 use Semitexa\Dev\Application\Service\Ai\Charter\CharterInterview;
 use Semitexa\Dev\Application\Service\Ai\Charter\CharterStore;
@@ -24,6 +25,7 @@ use Semitexa\Dev\Application\Service\Ai\Work\EpicStatus;
 use Semitexa\Dev\Application\Service\Ai\Work\EpicStore;
 use Semitexa\Dev\Application\Service\Ai\Work\Task;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskApproval;
+use Semitexa\Dev\Application\Service\Ai\Work\TaskProof;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskStatus;
 use Semitexa\Dev\Application\Service\Ai\Work\TaskStore;
 use Semitexa\Dev\Tests\Support\ArrayContainer;
@@ -346,6 +348,54 @@ final class AiMakeItCommandTest extends TestCase
         (new TaskStore())->save(new Task('tk-x', 'ep-gone', 't', TaskStatus::NEW, '', 'low', [], null, 'tk-x', self::NOW, self::NOW, new TaskApproval('owner', 'Так', self::NOW), Phase::WORK));
 
         self::assertSame('empty', $this->run_()['state']);
+    }
+
+    /**
+     * The line is of the same tasks as ai:state's: two answers to one question make neither trusted.
+     * What an epic put away has done stays done, and a bug left open in it is said to be nobody's.
+     */
+    public function test_it_counts_what_ai_state_counts_and_names_the_tasks_nobody_is_offered(): void
+    {
+        $this->file('tk-a');
+        self::assertNull($this->run_()['warning']);
+        foreach ([EpicStatus::ARCHIVED, EpicStatus::DISCARDED] as $status) {
+            $this->epic('ep-' . $status->value, $status);
+        }
+        $store = new TaskStore();
+        $approval = new TaskApproval('owner', 'Так', self::NOW);
+        $proof = new TaskProof('rcpt-1', self::NOW, ['phpunit:X'], []);
+        $store->save(new Task('tk-done', 'ep-archived', 't', TaskStatus::DONE, '', 'low', [], null, 'tk-done', self::NOW, self::NOW, $approval, Phase::WORK, $proof));
+        $store->save(new Task('tk-dropped', 'ep-archived', 't', TaskStatus::DISCARDED, '', 'low', [], null, 'tk-dropped', self::NOW, self::NOW, $approval, Phase::WORK));
+        $store->save(new Task('tk-framework', 'ep-archived', 't', TaskStatus::NEW, '', 'low', ['packages/semitexa-orm/src/X.php'], null, 'tk-framework', self::NOW, self::NOW, $approval, Phase::WORK));
+        $store->save(new Task('tk-left', 'ep-discarded', 't', TaskStatus::BLOCKED, '', 'low', [], null, 'tk-left', self::NOW, self::NOW, $approval, Phase::WORK));
+        $store->save(new Task('tk-orphan', 'ep-gone', 't', TaskStatus::NEW, '', 'low', [], null, 'tk-orphan', self::NOW, self::NOW));
+
+        $result = $this->run_();
+        $state = new AiStateCommand();
+        PropertyInjector::inject($state, new ArrayContainer([TaskStore::class => $store, AuditStore::class => new AuditStore(), CharterStore::class => new CharterStore()]));
+        $tester = new CommandTester($state);
+        $tester->execute([], ['interactive' => false]);
+        $asked = json_decode($tester->getDisplay(), true);
+
+        self::assertIsArray($asked);
+        self::assertSame($asked['line'], $result['line']);
+        self::assertStringStartsWith('work 33% (1/3, 2 open)', (string) $result['line']);
+        self::assertStringContainsString('2 open in a closed or missing epic, so nobody is offered them: tk-left, tk-orphan. Move each', (string) $result['warning']);
+        self::assertSame(['tk-a'], array_column($result['tasks'], 'id'));
+        self::assertStringContainsString('3 open in a closed', (string) $this->run_(['--with-framework' => true])['warning']);
+    }
+
+    public function test_many_such_tasks_are_counted_and_ten_are_named(): void
+    {
+        foreach (range(10, 21) as $n) {
+            (new TaskStore())->save(new Task('tk-' . $n, 'ep-gone', 't', TaskStatus::NEW, '', 'low', [], null, 'tk-' . $n, self::NOW, self::NOW));
+        }
+
+        $warning = (string) $this->run_()['warning'];
+
+        self::assertStringContainsString('12 open in a closed', $warning);
+        self::assertStringContainsString(' and 2 more. ', $warning);
+        self::assertSame(10, preg_match_all('/tk-\d+/', $warning));
     }
 
     public function test_the_verify_step_names_the_task_so_closing_finds_the_proof(): void

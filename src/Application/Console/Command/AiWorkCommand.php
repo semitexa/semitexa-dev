@@ -118,13 +118,8 @@ final class AiWorkCommand extends BaseCommand
         if ($epicId === '') {
             return $this->error($output, '--epic is required for start', $jsonMode);
         }
-        try {
-            WorkId::assertValid($epicId, 'epic id');
-        } catch (\InvalidArgumentException $e) {
-            return $this->error($output, $e->getMessage(), $jsonMode);
-        }
-        if (!$this->epicStore->exists($epicId)) {
-            return $this->error($output, "epic '{$epicId}' does not exist — run ai:epic start first", $jsonMode);
+        if (($refused = $this->epicStore->refusalToFileIn($epicId)) !== null) {
+            return $this->error($output, $refused, $jsonMode);
         }
 
         $title = (string) ($input->getOption('title') ?? '');
@@ -325,16 +320,10 @@ final class AiWorkCommand extends BaseCommand
         // epic.
         $epicId = AiWorkOptions::optional($input, 'epic');
         if ($epicId !== null) {
-            try {
-                WorkId::assertValid($epicId, 'epic id');
-            } catch (\InvalidArgumentException $e) {
-                return $this->error($output, $e->getMessage(), $jsonMode);
-            }
-            if (!$this->epicStore->exists($epicId)) {
-                return $this->error($output, "epic '{$epicId}' does not exist — run ai:epic start first", $jsonMode);
-            }
             if ($epicId === $task->epicId) {
                 $epicId = null; // already there; not a change to report
+            } elseif (($refused = $this->epicStore->refusalToFileIn($epicId)) !== null) {
+                return $this->error($output, $refused, $jsonMode);
             }
         }
         $movedFrom = $epicId === null ? null : $task->epicId;
