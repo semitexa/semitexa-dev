@@ -16,9 +16,10 @@ use Semitexa\Dev\Application\Service\Ai\Verify\MarkerReason;
  * Every one of those is sometimes right — a test for deleted code goes with
  * it. So a finding is not a verdict on the change, it is a demand that the
  * change say so: an added line carrying `verify:accept-test-change <reason>`
- * in the same file (for a deleted file: in any file of the same change) turns
- * the findings into accepted ones. The reason then sits in the diff, where a
- * reviewer reads it, instead of in an agent's summary that nobody can check.
+ * in the same file (for a deleted file: in any file of the same change, and
+ * ai:verify:covers asks the push for it) turns the findings into accepted
+ * ones. The reason then sits in the diff, where a reviewer reads it, instead
+ * of in an agent's summary that nobody can check.
  */
 final class TestChangeScan
 {
@@ -246,8 +247,12 @@ final class TestChangeScan
         return $added;
     }
 
-    /** @param list<string> $lines */
-    private static function reasonIn(array $lines): ?string
+    /**
+     * The first reason written on these lines, the marker and all in a comment.
+     *
+     * @param list<string> $lines
+     */
+    public static function reasonIn(array $lines): ?string
     {
         foreach ($lines as $line) {
             // Only in a comment: the marker inside a string literal of the test

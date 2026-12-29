@@ -49,7 +49,7 @@ final class UnpushedBaseTest extends TestCase
         ]);
 
         self::assertSame(self::BASE, (new UnpushedBase($git))->of($this->root));
-        self::assertSame(['merge-base', 'HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/topic'], $this->asked[2]);
+        self::assertSame(['merge-base', '--all', 'HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/topic'], $this->asked[2]);
     }
 
     #[Test]

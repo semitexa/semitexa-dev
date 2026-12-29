@@ -16,26 +16,41 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify;
  */
 final class UnpushedBase
 {
-    /** @var array<string, ?string> */
+    /** @var array<string, list<string>> */
     private array $known = [];
 
     public function __construct(private readonly ProcessRunner $processRunner = new ShellProcessRunner()) {}
 
     /**
-     * HEAD when every commit is pushed, and where no remote branch is known at all: there a commit
-     * is where a change ends. Null when commits wait for a push and no remote has any before them,
-     * as far as git can tell: the whole branch is the change.
+     * The tip itself when every commit is pushed, and where no remote branch is known at all: there a
+     * commit is where a change ends. Null when commits wait for a push and no remote has any before
+     * them, as far as git can tell: the whole branch is the change.
      *
+     * @param string $tip the branch or the commit that is asked about; the checkout's own by default
      * @throws \RuntimeException when git cannot say
      */
-    public function of(string $directory): ?string
+    public function of(string $directory, string $tip = 'HEAD'): ?string
+    {
+        return $this->allOf($directory, $tip)[0] ?? null;
+    }
+
+    /**
+     * Every such commit, none where {@see of()} has none. A merge of two branches that are pushed both comes after the
+     * last commit of each, and neither has what the other brought: who asks what the change took away needs them all.
+     *
+     * @return list<string>
+     * @throws \RuntimeException when git cannot say
+     */
+    public function allOf(string $directory, string $tip = 'HEAD'): array
     {
         $repository = $directory;
         while (!file_exists($repository . '/.git') && dirname($repository) !== $repository) {
             $repository = dirname($repository);
         }
 
-        return array_key_exists($repository, $this->known) ? $this->known[$repository] : $this->known[$repository] = $this->find($repository);
+        $asked = $repository . "\0" . $tip;
+
+        return $this->known[$asked] ??= $this->find($repository, $tip);
     }
 
     /**
@@ -54,25 +69,26 @@ final class UnpushedBase
         )) === 1;
     }
 
-    private function find(string $repository): ?string
+    /** @return list<string> */
+    private function find(string $repository, string $tip): array
     {
-        $head = $this->ask($repository, 'rev-parse', '--verify', '-q', 'HEAD^{commit}');
+        $head = $this->ask($repository, 'rev-parse', '--verify', '-q', $tip . '^{commit}');
         if ($head === null) {
-            return 'HEAD'; // No commit yet, so none that waits.
+            return [$tip]; // No commit yet, so none that waits.
         }
         preg_match_all('~^refs/remotes/\S+$~m', (string) $this->ask($repository, 'for-each-ref', '--format=%(refname)', 'refs/remotes'), $remotes);
         if ($remotes[0] === []) {
             $this->refuseWhatGitPassedOver($repository);
 
-            return $this->namesAnUpstream($repository) ? null : 'HEAD';
+            return $this->namesAnUpstream($repository) ? [] : [$tip];
         }
-        $base = $this->ask($repository, 'merge-base', 'HEAD', ...$remotes[0]);
-        if ($base === null) {
-            return null; // They share no commit.
+        $bases = $this->ask($repository, 'merge-base', '--all', $tip, ...$remotes[0]);
+        if ($bases === null) {
+            return []; // They share no commit.
         }
-        $base = self::commitIn($repository, $base);
+        $bases = self::commitsIn($repository, $bases);
 
-        return $base === self::commitIn($repository, $head) ? 'HEAD' : $base;
+        return $bases === [self::commitsIn($repository, $head)[0]] ? [$tip] : $bases;
     }
 
     /**
@@ -109,10 +125,16 @@ final class UnpushedBase
         return $branch !== null && $this->ask($repository, 'config', '--get', "branch.{$name}.merge") !== null;
     }
 
-    /** On a line of its own: git may print a warning before it. */
-    private static function commitIn(string $repository, string $output): string
+    /**
+     * Each on a line of its own: git may print a warning before them.
+     *
+     * @return non-empty-list<string>
+     */
+    private static function commitsIn(string $repository, string $output): array
     {
-        return preg_match('/^[0-9a-f]{40,64}$/m', $output, $commit) === 1 ? $commit[0] : throw self::cannotTell($repository, 'no commit in: ' . trim($output));
+        preg_match_all('/^[0-9a-f]{40,64}$/m', $output, $commits);
+
+        return $commits[0] !== [] ? $commits[0] : throw self::cannotTell($repository, 'no commit in: ' . trim($output));
     }
 
     /**

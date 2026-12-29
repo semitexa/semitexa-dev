@@ -86,6 +86,24 @@ final class ADeletedTestIsHeldToAReasonTest extends TestCase
         self::assertSame(0, $exit);
     }
 
+    /** The run finds the reason in the working tree; who reads the push finds none. */
+    #[Test]
+    public function a_reason_that_stays_out_of_the_push_is_no_reason(): void
+    {
+        $this->git('rm', '-q', 'tests/PriceTest.php');
+        $this->write(self::CODE, "<?php\n\n// verify:accept-test-change the cart has no total of its own any more\nfinal class Price {}\n");
+        $this->git('commit', '-qm', 'gone', '--', 'tests/PriceTest.php');
+        self::assertSame('pass', $this->verify(self::CODE, 'tests/PriceTest.php')[0]);
+
+        [$exit, $said] = $this->gate(advice: true);
+        self::assertSame(1, $exit);
+        self::assertMatchesRegularExpression('~\A[0-9a-f]{12}  rcpt-[0-9a-f-]+\n\nTests go, and no line these commits add says why, so whoever reads them is not told: packages/semitexa-x/tests/PriceTest\.php\. The reason may be .+: write // verify:accept-test-change <reason> on a line that one of these commits adds\.\z~', $said);
+        self::assertSame([1, false, ['packages/semitexa-x/tests/PriceTest.php']], $this->gateInJson());
+
+        $this->git('commit', '-qa', '--amend', '--no-edit');
+        self::assertSame([0, true, []], $this->gateInJson());
+    }
+
     /** `git mv` and a commit: the run compared the test with its old self, so its receipt answers for the old name. */
     #[Test]
     public function a_run_over_a_renamed_test_answers_for_the_name_it_had(): void
@@ -118,13 +136,25 @@ final class ADeletedTestIsHeldToAReasonTest extends TestCase
         return [is_string($report['verdict'] ?? null) ? $report['verdict'] : '', is_string($said) ? $said : null];
     }
 
-    /** @return array{int, string} what `ai:verify:covers` answers the pre-push hook about the last commit, without its advice */
-    private function gate(): array
+    /** @return array{int, string} what `ai:verify:covers` answers the pre-push hook about the last commit, without its advice unless asked for */
+    private function gate(bool $advice = false): array
     {
         $tester = new CommandTester(new AiVerifyCoversCommand());
         $exit = $tester->execute(['commits' => [$this->git('rev-parse', 'HEAD')], '--repo' => rtrim(self::AT, '/')]);
+        $said = trim($tester->getDisplay());
 
-        return [$exit, explode("\n\n", trim($tester->getDisplay()))[0]];
+        return [$exit, $advice ? $said : explode("\n\n", $said)[0]];
+    }
+
+    /** @return array{int, mixed, mixed} the exit code, whether the push is covered, and the tests it takes away without a word */
+    private function gateInJson(): array
+    {
+        $tester = new CommandTester(new AiVerifyCoversCommand());
+        $exit = $tester->execute(['commits' => [$this->git('rev-parse', 'HEAD')], '--repo' => rtrim(self::AT, '/'), '--json' => true]);
+        $said = json_decode($tester->getDisplay(), true);
+        self::assertIsArray($said);
+
+        return [$exit, $said['covered'] ?? null, $said['tests_gone_unsaid'] ?? null];
     }
 
     private function write(string $file, string $contents): void
