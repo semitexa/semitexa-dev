@@ -49,6 +49,12 @@ final class RuntimeIntake
         return $this->epicStore->exists($epicId);
     }
 
+    /** Why no idea may go under the epic, or null: {@see EpicStore::refusalToFileIn()}. The intake's own one is made when it is missing. */
+    public function refusalToFileIn(string $epicId): ?string
+    {
+        return $epicId === self::EPIC && !$this->epicExists($epicId) ? null : $this->epicStore->refusalToFileIn($epicId);
+    }
+
     /**
      * @param list<RuntimeSignal> $signals the loudest first
      * @param string $log the log they were read from, relative to the project
