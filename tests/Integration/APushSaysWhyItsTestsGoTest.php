@@ -150,13 +150,23 @@ final class APushSaysWhyItsTestsGoTest extends TestCase
         self::assertSame([], $this->unsaid($second, $first));
     }
 
-    /** More than what is read of one command, and the reason is after it. */
+    /**
+     * More than what is read of one command, and the reason is after it.
+     *
+     * @param array<string, string> $files
+     */
     #[Test]
-    public function a_large_push_is_read_for_its_reason(): void
+    #[DataProvider('large')]
+    public function a_large_push_is_read_for_its_reason(array $files, string $reason): void
     {
-        $sent = $this->commit(['tests/PriceTest.php' => null, 'data.csv' => str_repeat("1,2,3\n", 800_000), 'src/Price.php' => "<?php\n" . self::WHY . "\n"]);
+        self::assertSame([], $this->unsaid($this->commit(['tests/PriceTest.php' => null, ...$files, 'src/Price.php' => $reason])));
+    }
 
-        self::assertSame([], $this->unsaid($sent));
+    /** @return iterable<string, array{array<string, string>, string}> */
+    public static function large(): iterable
+    {
+        yield 'in a file before it' => [['data.csv' => str_repeat("1,2,3\n", 800_000)], "<?php\n" . self::WHY . "\n"];
+        yield 'in the same file' => [[], "<?php\n" . str_repeat("// data\n", 600_000) . self::WHY . "\n"];
     }
 
     #[Test]

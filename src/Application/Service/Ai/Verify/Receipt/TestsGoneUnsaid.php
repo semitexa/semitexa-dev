@@ -68,19 +68,44 @@ final readonly class TestsGoneUnsaid
     /** @param list<string> $commits */
     private function saysWhy(string $repository, array $commits): bool
     {
-        // Of a merge git shows only what it adds itself: a merged branch gave its reasons for its own tests. And only the
-        // files that have the marker (-G): a push may be larger than what is read of one command.
-        $patch = $this->ask($repository, 'show', '--no-show-signature', '--format=', '--no-color', '--no-ext-diff', '--no-textconv', '-G' . TestChangeScan::MARKER, ...$commits);
-        preg_match_all('/^\++(.*)$/m', $patch, $added);
+        // Of a merge git shows only what it adds itself: a merged branch gave its reasons for its own tests. And only the files
+        // that have the marker (-G). Into a file, read line by line: a push may be larger than what is read of one command.
+        $patch = (string) tempnam(sys_get_temp_dir(), 'semitexa-push-');
+        try {
+            $show = self::git($repository, 'show', '--no-show-signature', '--format=', '--no-color', '--no-ext-diff', '--no-textconv', '-G' . TestChangeScan::MARKER, ...$commits);
+            $this->run($repository, ['sh', '-c', 'exec "$@" >"$0"', $patch, ...$show]);
+            foreach (new \SplFileObject($patch) as $line) {
+                if (is_string($line) && preg_match('/^\++(.*)$/', $line, $added) === 1 && TestChangeScan::reasonIn([$added[1]]) !== null) {
+                    return true;
+                }
+            }
 
-        return TestChangeScan::reasonIn($added[1]) !== null;
+            return false;
+        } finally {
+            @unlink($patch);
+        }
     }
 
     /** @throws \RuntimeException */
     private function ask(string $repository, string ...$arguments): string
     {
+        return $this->run($repository, self::git($repository, ...$arguments));
+    }
+
+    /** @return list<string> */
+    private static function git(string $repository, string ...$arguments): array
+    {
+        return ['git', '-c', 'safe.directory=' . $repository, '-C', $repository, ...array_values($arguments)];
+    }
+
+    /**
+     * @param list<string> $command
+     * @throws \RuntimeException
+     */
+    private function run(string $repository, array $command): string
+    {
         InheritedGit::forget();
-        $git = (new ShellProcessRunner())->run(['git', '-c', 'safe.directory=' . $repository, '-C', $repository, ...array_values($arguments)], $repository);
+        $git = (new ShellProcessRunner())->run($command, $repository);
         if ($git['exit'] !== 0) {
             throw new \RuntimeException("cannot tell which tests a push of {$repository} takes away: " . trim($git['output']));
         }
