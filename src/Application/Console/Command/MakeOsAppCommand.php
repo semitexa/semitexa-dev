@@ -6,14 +6,18 @@ namespace Semitexa\Dev\Application\Console\Command;
 
 use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Console\BaseCommand;
+use Semitexa\Core\Discovery\ClassDiscovery;
+use Semitexa\Core\Tool\AsApp;
 use Semitexa\Dev\Application\Service\Generation\Builder\OsAppPlanBuilder;
 use Semitexa\Dev\Application\Service\Generation\Data\GenerationResult;
 use Semitexa\Dev\Application\Service\Generation\Support\GenerationExitCode;
 use Semitexa\Dev\Application\Service\Generation\Support\GenerationOutcomeRenderer;
 use Semitexa\Dev\Application\Service\Generation\Support\GenerationPreflight;
 use Semitexa\Dev\Application\Service\Generation\Support\JsonResultFormatter;
+use Semitexa\Dev\Application\Service\Generation\Support\ModuleNamespace;
 use Semitexa\Dev\Application\Service\Generation\Support\NameInflector;
 use Semitexa\Dev\Application\Service\Generation\Support\ReplayArgBuilder;
+use Semitexa\Dev\Application\Service\Generation\Support\TakenOsApp;
 use Semitexa\Dev\Application\Service\Generation\Support\TemplateRenderer;
 use Semitexa\Dev\Application\Service\Generation\Support\TemplateResolver;
 use Semitexa\Dev\Application\Service\Generation\Verifier\PostWriteLinter;
@@ -73,7 +77,7 @@ final class MakeOsAppCommand extends BaseCommand
     {
         $this
             ->addOption('module', null, InputOption::VALUE_REQUIRED, 'Target module name')
-            ->addOption('name', null, InputOption::VALUE_REQUIRED, 'App name (e.g. Notes): its class, window route /os/app/<name> and table')
+            ->addOption('name', null, InputOption::VALUE_REQUIRED, 'App name (e.g. Reading): its class, window route /os/app/<name> and table')
             ->addOption('item', null, InputOption::VALUE_REQUIRED, 'What one row is called (default: Item)')
             ->addOption('title', null, InputOption::VALUE_REQUIRED, 'The app\'s name for people (default: from --name)')
             ->addOption('icon', null, InputOption::VALUE_REQUIRED, 'A Lucide icon name for the launcher (default: box)')
@@ -123,7 +127,15 @@ final class MakeOsAppCommand extends BaseCommand
         }
 
         $inflector = new NameInflector();
-        $entry = '/os/app/' . $inflector->toKebab($inflector->toStudly(self::option($input, 'name') ?? ''));
+        $app = $inflector->toStudly(self::option($input, 'name') ?? '');
+        $entry = '/os/app/' . $inflector->toKebab($app);
+        $own = ModuleNamespace::of($inflector->toStudly(self::option($input, 'module') ?? '')) . "\\Application\\Service\\{$app}App";
+        $taken = TakenOsApp::problem($app, $entry, $own, (new ClassDiscovery())->findClassesWithAttribute(AsApp::class));
+        if ($taken !== null) {
+            GenerationPreflight::reject($input, $output, 'make:os-app', GenerationPreflight::REASON_INVALID_OPTION, $taken);
+
+            return self::INVALID;
+        }
         $replayArgs = ReplayArgBuilder::fromInput($input, ['module', 'name', 'item', 'title', 'icon'], ['no-test']);
         $steps = [
             'bin/semitexa orm:sync (creates the table), then bin/semitexa server:restart',

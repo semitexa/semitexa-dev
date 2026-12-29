@@ -1,6 +1,6 @@
 {
     "artifact": "semitexa.dev.capability-index/v1",
-    "generated_at": "2026-12-26T21:35:20+00:00",
+    "generated_at": "2026-12-29T21:15:18+00:00",
     "source_version": "dev-master@f2123f4",
     "count": 90,
     "packages": [
@@ -56,7 +56,7 @@
     "not_packages": {
         "semitexa-companion": "browser extension"
     },
-    "content_hash": "a912b2f4789041cfc1e07c003f503414d43121e4fdd9aa99c6f4f9c443d2df44",
+    "content_hash": "826325fa0831c4e6109d75fd03a72f48b1949e5c31546dcc967b36d78ba0ba2d",
     "capabilities": [
         {
             "id": "api.external",
@@ -979,7 +979,7 @@
             "replaces": [
                 "registering the extension manually during server boot"
             ],
-            "usage": "#[AsTwigExtension]\nfinal class MoneyTwigExtension\n{\n    public function registerFunctions(): void\n    {\n        TwigExtensionRegistry::registerFunction('money', self::money(...));\n    }\n\n    public static function money(int $cents): string\n    {\n        return number_format($cents / 100, 2);\n    }\n}\n\n// In a template:\n{{ money(order.total) }}\n\n// registerFilters() and TwigExtensionRegistry::registerFilter() work the same way.\n// Injection needs #[AsService] as well, or the class is built with new and the first call\n// fails inside a template with an uninitialised property.",
+            "usage": "#[AsTwigExtension]\nfinal class MoneyTwigExtension\n{\n    public function registerFunctions(): void\n    {\n        TwigExtensionRegistry::registerFunction('money', self::money(...));\n    }\n\n    public static function money(int $cents): string\n    {\n        return number_format($cents / 100, 2);\n    }\n}\n\n// In a template:\n{{ money(order.total) }}\n\n// registerFilters() and TwigExtensionRegistry::registerFilter() work the same way.\n// What it needs it asks for with #[InjectAsReadonly]. #[Config] and #[InjectAsMutable]\n// are filled in a service only: add #[AsService] for them.",
             "see_also": "",
             "kind": "mechanism",
             "declared_by": "Semitexa\\Ssr\\Attribute\\AsTwigExtension",
