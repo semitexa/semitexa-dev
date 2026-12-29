@@ -42,8 +42,8 @@ final class OsAppPlanBuilder
         $module = GenerationInput::valid(GenerationInput::IDENTIFIER, $this->inflector->toStudly($params['module']), 'The module');
         $moduleNs = ModuleNamespace::of($module);
         $app = GenerationInput::valid(GenerationInput::IDENTIFIER, $this->inflector->toStudly($params['name']), 'The app name');
-        if (strcasecmp($app, 'PartOf') === 0) {
-            throw new \InvalidArgumentException('The app cannot be named PartOf: its class would be PartOfApp, as the attribute #[PartOfApp] that its form and its tool carry. Choose another --name.');
+        if (in_array(strtolower($app), ['as', 'partof'], true)) {
+            throw new \InvalidArgumentException("The app cannot be named {$app}: its class would be {$app}App, as the attribute of Semitexa\\Core\\Tool that the app's own files carry. Choose another --name.");
         }
         $item = GenerationInput::valid(GenerationInput::IDENTIFIER, $this->inflector->toStudly($params['item'] ?? 'Item'), 'The item name');
         $slug = $this->inflector->toKebab($app);

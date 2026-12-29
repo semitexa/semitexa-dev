@@ -155,6 +155,7 @@ final class {{appClass}}IsolationTest extends TestCase
         UiAppAccess::use(self::createWithDependencies(CurrentAppAccess::class, ['access' => $off, 'site' => new RequestSite()]));
         try {
             self::assertTrue(UiAppAccess::refuses({{formClass}}::class), 'platform-ui asks this before it runs the form');
+            self::assertSame('{{appClass}}', $apps->appOf({{formClass}}::class), 'and refuses one of an app it does not know, too');
             self::assertSame('{{appClass}}', $apps->appOf({{toolClass}}::class), 'the console asks the site about the app of a tool');
         } finally {
             UiAppAccess::use(null);

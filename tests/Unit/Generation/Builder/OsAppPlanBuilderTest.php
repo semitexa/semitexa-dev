@@ -93,6 +93,7 @@ final class OsAppPlanBuilderTest extends TestCase
         }
         $test = $files['src/modules/Shelf/tests/Unit/ReadingIsolationTest.php'];
         self::assertStringContainsString('UiAppAccess::refuses(AddReadingBookForm::class)', $test);
+        self::assertStringContainsString("self::assertSame('Reading', \$apps->appOf(AddReadingBookForm::class)", $test);
         self::assertStringContainsString("self::assertSame('Reading', \$apps->appOf(AddReadingBookTool::class)", $test);
     }
 
@@ -180,15 +181,16 @@ final class OsAppPlanBuilderTest extends TestCase
         $this->plan(['module' => 'Shelf', 'name' => 'Reading', 'item' => 'Book; drop', 'dryRun' => true]);
     }
 
-    /** Its form would import two classes of one short name, and its tool would name the attribute as its app. */
+    /** A generated file would import two classes of one short name, or declare the one it imports. */
     #[Test]
     #[TestWith(['PartOf'])]
     #[TestWith(['part of'])]
     #[TestWith(['Partof'])]
+    #[TestWith(['As'])]
     public function a_name_that_makes_the_app_s_class_the_attribute_s_is_refused(string $name): void
     {
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('#[PartOfApp]');
+        $this->expectExceptionMessage('Choose another --name');
         $this->plan(['module' => 'Shelf', 'name' => $name, 'dryRun' => true]);
     }
 
