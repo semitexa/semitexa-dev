@@ -80,15 +80,20 @@ final class MakeOsAppCommandTest extends TestCase
     #[TestWith([[]])]
     public function a_name_that_an_installed_app_has_is_refused_before_anything_is_written(array $flags): void
     {
-        $caches = new \ReflectionProperty(ClassDiscovery::class, 'sharedAttributeCaches');
-        $kept = $caches->getValue();
-        (new ClassDiscovery())->findClassesWithAttribute(AsApp::class);
-        $caches->setValue(null, [ProjectRoot::get() => [AsApp::class => ['Semitexa\Os\Application\Service\NotesSkill']]]);
+        $discovery = new \ReflectionClass(ClassDiscovery::class);
+        $kept = [];
+        foreach (['sharedClassMaps', 'sharedAttributeCaches', 'sharedUnloadable'] as $registry) {
+            $kept[$registry] = $discovery->getStaticPropertyValue($registry);
+        }
         try {
+            (new ClassDiscovery())->findClassesWithAttribute(AsApp::class);
+            $discovery->setStaticPropertyValue('sharedAttributeCaches', [ProjectRoot::get() => [AsApp::class => ['Semitexa\Os\Application\Service\NotesSkill']]]);
             $tester = new CommandTester(new MakeOsAppCommand());
             $exit = $tester->execute(['--module' => 'Shelf', '--name' => 'notes', '--json' => true, ...$flags]);
         } finally {
-            $caches->setValue(null, $kept);
+            foreach ($kept as $registry => $before) {
+                $discovery->setStaticPropertyValue($registry, $before);
+            }
         }
 
         self::assertSame(MakeOsAppCommand::INVALID, $exit);
