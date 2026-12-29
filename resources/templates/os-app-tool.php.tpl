@@ -6,6 +6,7 @@ namespace {{moduleNs}}\Application\Service;
 
 use Semitexa\Core\Attribute\InjectAsReadonly;
 use Semitexa\Core\Tool\AsTool;
+use Semitexa\Core\Tool\PartOfApp;
 use Semitexa\Core\Tool\ToolAudience;
 use Semitexa\Core\Tool\ToolCall;
 use Semitexa\Core\Tool\ToolConfirmation;
@@ -37,6 +38,7 @@ use Semitexa\Core\Tool\ToolResult;
     surfaces: ['web'],
     audience: ToolAudience::Members,
 )]
+#[PartOfApp({{appClass}}App::class)]
 final class {{toolClass}} implements ToolInterface
 {
     #[InjectAsReadonly]

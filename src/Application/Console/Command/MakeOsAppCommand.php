@@ -44,12 +44,14 @@ final class MakeOsAppCommand extends BaseCommand
     public const NEEDS = [
         'semitexa/os' => 'Semitexa\\Os\\Domain\\Contract\\OsMemberSurfaceInterface',
         'semitexa/crud' => 'Semitexa\\Crud\\Attribute\\AsCollectionFeed',
-        'semitexa/platform-ui' => 'Semitexa\\PlatformUi\\Attribute\\AsFormSubmitAction',
+        // The one that asks the site about the app of a form before the form writes.
+        'semitexa/platform-ui' => 'Semitexa\\PlatformUi\\Application\\Service\\Access\\UiAppAccess',
         'semitexa/testing' => 'Semitexa\\Testing\\Traits\\ActsAsAccount',
-        // Releases that have the limits contract and the usage counters the generated add()
-        // calls; an older one is always installed, so the key is a constraint composer takes.
-        'semitexa/core:>=2026.12.16.0831' => 'Semitexa\\Core\\Limit\\LimitsInterface',
-        'semitexa/platform-user:>=2026.12.16.0831' => 'Semitexa\\Platform\\User\\Application\\Service\\AccountUsage',
+        // Releases that have the limits and usage counters the generated add() calls (2026.12.16.0831)
+        // and an app a site may turn off; an older one is always installed, so the key is a
+        // constraint composer takes.
+        'semitexa/core:>=2026.12.22.1750' => 'Semitexa\\Core\\Tool\\PartOfApp',
+        'semitexa/platform-user:>=2026.12.22.1750' => 'Semitexa\\Platform\\User\\Application\\Service\\CurrentAppAccess',
     ];
 
     /**

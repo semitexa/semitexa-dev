@@ -79,6 +79,22 @@ final class OsAppPlanBuilderTest extends TestCase
         self::assertStringContainsString('\\InvalidArgumentException|\\DomainException $e', $files['src/modules/Shelf/src/Application/Service/AddReadingBookTool.php']);
     }
 
+    /** A form comes by platform-ui's address and a tool by the assistant's: the class itself says whose it is. */
+    #[Test]
+    public function the_form_and_the_tool_say_which_app_they_are_part_of(): void
+    {
+        $files = $this->plan(['module' => 'Shelf', 'name' => 'Reading', 'item' => 'Book', 'dryRun' => true]);
+
+        foreach (['Ui/Form/AddReadingBookForm.php', 'Service/AddReadingBookTool.php'] as $file) {
+            $code = $files['src/modules/Shelf/src/Application/' . $file];
+            self::assertMatchesRegularExpression('/^#\\[PartOfApp\\(ReadingApp::class\\)\\]\\nfinal class /m', $code, $file);
+            self::assertStringContainsString("use Semitexa\\Core\\Tool\\PartOfApp;\n", $code, $file);
+        }
+        $test = $files['src/modules/Shelf/tests/Unit/ReadingIsolationTest.php'];
+        self::assertStringContainsString('UiAppAccess::refuses(AddReadingBookForm::class)', $test);
+        self::assertStringContainsString("self::assertSame('Reading', \$apps->appOf(AddReadingBookTool::class)", $test);
+    }
+
     #[Test]
     public function a_limit_key_longer_than_core_takes_is_refused_and_one_at_the_bound_is_planned(): void
     {
