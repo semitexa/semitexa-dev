@@ -11,6 +11,14 @@ namespace Semitexa\Dev\Application\Service\Ai\Recipe;
  */
 final class RecipeRegistry
 {
+    /** For a class the container builds: how its test gets one, without a method or a constructor made for the test. */
+    private const TESTED_BY = ['testing.container-managed' => 'createWithDependencies('];
+    private const RECORDS = ['orm.persistence' => 'use OrmBackedStore;'];
+    private const GUESTS = ['authorization.protected-page' => '#[AsProtectedPayload('];
+    /** What migrate_or_upgrade and document_or_explain are asked with. */
+    private const OTHER_WORK = ['migrate', 'upgrade', 'port', 'bump', 'document', 'explain', 'describe'];
+    private const WORDS = ['locale.translations' => "<h1>{{ trans('"];
+
     /** @var list<Recipe>|null */
     private static ?array $cache = null;
 
@@ -104,6 +112,7 @@ final class RecipeRegistry
                 summary: 'Profile, measure, and reduce latency / memory / CPU / IO. Change must be verified against a baseline.',
                 keywords: ['optimize', 'performance', 'perf', 'latency', 'slow', 'fast', 'memory', 'cpu', 'profile', 'benchmark', 'cache', 'throughput'],
                 verbs: ['optimize', 'profile', 'measure', 'benchmark', 'speed'],
+                read_without: ['profile page', 'profile screen', 'profile form', 'user profile', 'their profile'], // somebody's: no measurement
                 generator_chain: [],
                 context_signals: [],
                 arg_hints: [],
@@ -140,6 +149,7 @@ final class RecipeRegistry
                     '--handle' => 'Render handle for the generated resource.',
                 ],
                 default_risk: 'low',
+                shipped: self::GUESTS + self::TESTED_BY,
             ),
             // tk-task-misses-everyday-tasks: a redirect, a mail and a plain JSON route
             // came back unknown_task, with advice to open an epic for a one-file job.
@@ -219,6 +229,7 @@ final class RecipeRegistry
                     '--method' => 'HTTP method; GET when left out.',
                 ],
                 default_risk: 'low',
+                shipped: self::GUESTS + self::WORDS,
             ),
             // ep-bench-rich-ui-findings: "live board that updates by itself" routed to
             // fix_template_text, and agents hand-wrote what these replace. Each summary
@@ -281,6 +292,53 @@ final class RecipeRegistry
                 default_risk: 'medium',
                 noun_led: true,
             ),
+            // tk-agents-find-shipped-tools: an agent gave a service a bindDependencies() method for its
+            // test, and kept its records as JSON in a setting, with a tool shipped for each.
+            new Recipe(
+                id: 'add_test',
+                label: 'Add a test',
+                summary: 'Write a PHPUnit test. make:test scaffolds one for a payload and its handler; any other class the '
+                    . 'container builds is made in the test with createWithDependencies(). Run it with bin/semitexa test:run.',
+                keywords: ['test', 'tests', 'phpunit', 'unit', 'coverage', 'covered', 'assert', 'mock', 'stub', 'fake'],
+                verbs: ['test', 'cover'],
+                generator_chain: [],
+                context_signals: [],
+                arg_hints: [],
+                default_risk: 'low',
+                excluded_by: ['fix', 'failing', 'fails', 'flaky', 'broken', 'debug', 'documentation', 'docs', 'readme'],
+                shipped: self::TESTED_BY + ['http.client' => '$http = (new FakeHttpClient())'],
+                not_for: self::OTHER_WORK,
+            ),
+            new Recipe(
+                id: 'call_http_api',
+                label: 'Call an external HTTP API',
+                summary: 'Your code asks another service over HTTP: the injected HttpClientInterface, with a timeout and retries, and '
+                    . 'FakeHttpClient in the test. A key or token comes from #[Config] and .env, never from the code.',
+                keywords: ['http', 'api', 'external', 'client', 'outgoing', 'outbound', 'partner', 'remote', 'rates', 'curl'],
+                verbs: ['call', 'fetch', 'consume', 'integrate', 'request'],
+                generator_chain: [],
+                context_signals: [],
+                arg_hints: [],
+                default_risk: 'medium',
+                excluded_by: ['endpoint', 'route', 'expose', 'documentation', 'docs', 'readme'],
+                shipped: ['http.client' => '$this->http->get('] + self::TESTED_BY,
+                not_for: self::OTHER_WORK,
+            ),
+            new Recipe(
+                id: 'keep_records',
+                label: 'Keep records in the database',
+                summary: 'Records that outlive the request: a resource model that declares its table, read and written through '
+                    . 'OrmBackedStore; bin/semitexa orm:sync makes the table. A list, form and dialogs over them are '
+                    . 'one more declaration: ai:ask mechanisms --id=crud.screen. A setting holds one value, never records.',
+                keywords: ['database', 'table', 'tables', 'record', 'records', 'entity', 'entities', 'orm', 'history', 'mysql', 'sqlite', 'persistent'],
+                verbs: ['store', 'persist', 'save', 'keep', 'record'],
+                generator_chain: [],
+                context_signals: ['Db\\MySQL\\Model', 'Db\\MySQL\\Mapper', 'Db\\MySQL\\Repository', 'Domain\\Model'],
+                arg_hints: [],
+                default_risk: 'medium',
+                shipped: self::RECORDS,
+                not_for: self::OTHER_WORK,
+            ),
             new Recipe(
                 id: 'add_event_listener',
                 label: 'Add event listener',
@@ -296,6 +354,7 @@ final class RecipeRegistry
                     '--execution' => 'Execution mode: Sync, Async, or Queued.',
                 ],
                 default_risk: 'low',
+                shipped: self::TESTED_BY,
             ),
             new Recipe(
                 id: 'add_service',
@@ -310,6 +369,7 @@ final class RecipeRegistry
                     '--name'   => 'Service class name in StudlyCase.',
                 ],
                 default_risk: 'low',
+                shipped: self::TESTED_BY,
             ),
             new Recipe(
                 id: 'extract_service_contract',
@@ -325,6 +385,7 @@ final class RecipeRegistry
                     '--implementation' => 'Implementation class name.',
                 ],
                 default_risk: 'medium',
+                shipped: self::TESTED_BY,
             ),
             new Recipe(
                 id: 'add_cli_command',
@@ -341,6 +402,7 @@ final class RecipeRegistry
                     '--description' => 'Command description.',
                 ],
                 default_risk: 'low',
+                shipped: self::TESTED_BY,
             ),
             new Recipe(
                 id: 'add_module',
@@ -373,6 +435,7 @@ final class RecipeRegistry
                     '--name'   => 'The form\'s payload class (no Payload suffix).',
                 ],
                 default_risk: 'medium',
+                shipped: self::RECORDS + ['validation.not-blank' => 'validateNotBlank('] + self::WORDS,
             ),
             new Recipe(
                 id: 'add_payload_field',
@@ -409,12 +472,13 @@ final class RecipeRegistry
                 // 'error' too: "fix the error in the template" must not tie with
                 // debug_investigate and lose on registry order. A real bug still
                 // wins there on its own nouns (bug, 500, exception, fail...).
-                keywords: ['typo', 'copy', 'text', 'twig', 'template', 'spelling', 'wording', 'error'],
-                verbs: ['fix', 'change', 'update', 'reword'],
+                keywords: ['typo', 'copy', 'text', 'twig', 'template', 'spelling', 'wording', 'error', 'translation', 'translations', 'language'],
+                verbs: ['fix', 'change', 'update', 'reword', 'translate'],
                 generator_chain: [],
                 context_signals: ['View\\templates'],
                 arg_hints: [],
                 default_risk: 'low',
+                shipped: self::WORDS,
             ),
         ];
     }

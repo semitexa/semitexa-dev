@@ -1,8 +1,8 @@
 {
     "artifact": "semitexa.dev.capability-index/v1",
-    "generated_at": "2026-12-30T08:16:40+00:00",
+    "generated_at": "2026-12-30T11:40:05+00:00",
     "source_version": "dev-master@0ce0a64",
-    "count": 91,
+    "count": 93,
     "packages": [
         "semitexa/api",
         "semitexa/assistant",
@@ -57,7 +57,7 @@
     "not_packages": {
         "semitexa-companion": "browser extension"
     },
-    "content_hash": "1851e6179fede9e22617cdd59f72e0309ca8d5d5acf5c728a7d8cb4b3069cf38",
+    "content_hash": "d9eb8897d1bc489c4645b09ae4dbb3fd4a65d5b33260530659b00a4ac40d4fe1",
     "capabilities": [
         {
             "id": "api.external",
@@ -415,6 +415,22 @@
             "package": "semitexa/graphql"
         },
         {
+            "id": "http.client",
+            "summary": "One client for the HTTP calls your code makes: timeouts, retries, the certificate check and what may reach a log are decided once, and FakeHttpClient answers in a test.",
+            "use_when": "Your code calls an external API over HTTP: a payment provider, a map, exchange rates, a partner.",
+            "avoid_when": "A package makes that call for you: a language model (llm.providers), an email (mail.outbound), your own events sent to subscribers (webhooks.outbound).",
+            "replaces": [
+                "curl_init() or file_get_contents() on a URL, whose hooked form in the server checks no host name of a certificate",
+                "an HTTP library added to composer.json for a few calls"
+            ],
+            "usage": "use Semitexa\\Core\\Attribute\\InjectAsReadonly;\nuse Semitexa\\Core\\Http\\Client\\{FakeHttpClient, HttpCallOptions, HttpClientInterface, HttpResponse, RetryPolicy};\n\n#[InjectAsReadonly]\nprotected HttpClientInterface $http;\n\n$response = $this->http->get('https://api.example.com/rates', ['Accept' => 'application/json'],\n    new HttpCallOptions(timeout: 10, retry: RetryPolicy::idempotent(3)));\n// Every status comes back as a response; HttpTransportException means that none came.\n$rates = $response->isSuccessful() ? $response->json() : null;\n\n// In a test, in place of the injected client:\n$http = (new FakeHttpClient())->when('GET', '#/rates$#', HttpResponse::make(200, '{\"EUR\":45}'));",
+            "see_also": "",
+            "kind": "package",
+            "declared_by": "Semitexa\\Core\\Capabilities",
+            "declared_by_short": "Capabilities",
+            "package": "semitexa/core"
+        },
+        {
             "id": "ledger.events",
             "summary": "An append-only, hash-chained event ledger with NATS JetStream propagation between nodes.",
             "use_when": "What happened must stay provable after the fact, or several nodes must agree on an ordered history.",
@@ -449,13 +465,14 @@
         {
             "id": "locale.translations",
             "summary": "Locale resolution and translation with catalog files plus per-tenant database overrides.",
-            "use_when": "The interface is read in more than one language, or one tenant wants different wording.",
+            "use_when": "A person reads the text: a heading, a label, a button, a message. The interface is translated into more than one language, or one tenant wants different wording.",
             "avoid_when": "Single language, single tenant, and no plan for a second.",
             "replaces": [
                 "translated strings selected by an if-branch on the current locale",
-                "a per-tenant copy of a template, forked to change three words"
+                "a per-tenant copy of a template, forked to change three words",
+                "a sentence written into the template, which nobody can translate later without editing it"
             ],
-            "usage": "",
+            "usage": "// src/modules/Shop/src/Application/View/locales/en.json, and uk.json beside it with the same keys. The modules\n// share one list of keys, and the first to load one keeps it: begin yours with the module's name.\n{\"shop.title\": \"Orders\", \"shop.greeting\": \"Hello, {{name}}\", \"shop.items\": {\"one\": \"{{count}} item\", \"other\": \"{{count}} items\"}}\n// Ukrainian counts in three forms:\n\"shop.items\": {\"one\": \"{{count}} \u0442\u043e\u0432\u0430\u0440\", \"few\": \"{{count}} \u0442\u043e\u0432\u0430\u0440\u0438\", \"many\": \"{{count}} \u0442\u043e\u0432\u0430\u0440\u0456\u0432\"}\n\n// In a template:\n<h1>{{ trans('shop.title') }}</h1>\n<p>{{ trans('shop.greeting', {name: user.name}) }}</p>\n<p>{{ trans_choice('shop.items', count) }}</p>\n\n// In PHP, with semitexa/ssr: Semitexa\\Ssr\\Application\\Service\\I18n\\Translator::trans('shop.title').\n// The files are read once per worker: bin/semitexa server:restart app after a change.",
             "see_also": "",
             "kind": "package",
             "declared_by": "Semitexa\\Locale\\Capabilities",
@@ -575,11 +592,12 @@
         {
             "id": "orm.persistence",
             "summary": "Attribute-driven persistence: tables, relations and queries derived from the domain model itself.",
-            "use_when": "Anything outlives the request - entities, relations, or a schema that has to keep up with the code.",
+            "use_when": "Anything outlives the request: records you store in a table of the database, relations between them, a schema that has to keep up with the code.",
             "avoid_when": "A single throwaway read against an existing table. A one-line query needs no mapping layer.",
             "replaces": [
                 "hand-written PDO queries plus a bespoke row-to-object mapper",
-                "a migration file written by hand for every column added to a model"
+                "a migration file written by hand for every column added to a model",
+                "records of one kind kept as JSON in a setting or a cache entry"
             ],
             "usage": "// The table is declared on the class, and bin/semitexa orm:sync creates or alters it.\n#[FromTable(name: 'orders')]\n#[TenantScoped(strategy: 'same_storage', column: 'tenantId')]\nfinal readonly class OrderResource\n{\n    public function __construct(\n        #[PrimaryKey(strategy: 'uuid')]\n        #[Column(type: MySqlType::Varchar, length: 36)]\n        public string $id,\n        #[Column(type: MySqlType::Varchar, length: 64)]\n        public string $tenantId,\n        #[Column(type: MySqlType::Varchar, length: 32)]\n        public string $status,\n        #[Column(type: MySqlType::Varchar, length: 36)]\n        public string $customer_id,\n        // A plain column gets no foreign key: BelongsTo is what makes orm:sync add one.\n        #[BelongsTo(target: CustomerResource::class, foreignKey: 'customer_id', onDelete: ForeignKeyAction::Restrict)]\n        public ?CustomerResource $customer = null,\n    ) {}\n}\n\n// Read through a service. Column names go through ColumnRef, which refuses an unknown one.\n#[AsService]\nfinal class OrderStore\n{\n    use OrmBackedStore;\n\n    #[InjectAsReadonly]\n    protected OrmManager $orm;\n\n    public function open(string $tenantId): array\n    {\n        return $this->domainRepository(OrderResource::class)\n            ->forTenant($tenantId)\n            ->query()\n            ->where(ColumnRef::for(OrderResource::class, 'status'), Operator::Equals, 'open')\n            ->fetchAll();\n    }\n}\n\n// A #[TenantScoped] read names its authority or throws: forTenant() for one tenant, or\n// withoutTenantScope() with a system token for all of them. There is no silent global read.\n// Injection is refused inside a trait, so $orm lives on the class.\n// With one class argument only query() works, and rows come back as the resource.\n// findById(), insert(), update() and delete() go through a mapper: pass the business class\n// as the second argument, with an #[AsMapper] class between the two. Writes are atomic with\n// their owned children.",
             "see_also": "",
@@ -1065,6 +1083,23 @@
             "declared_by": "Semitexa\\Tenancy\\Capabilities",
             "declared_by_short": "Capabilities",
             "package": "semitexa/tenancy"
+        },
+        {
+            "id": "testing.container-managed",
+            "summary": "createWithDependencies() builds one service, handler, listener or command for a unit test, with the substitutes you name in place of what the container injects.",
+            "use_when": "A unit test needs a class that takes its dependencies through injected properties.",
+            "avoid_when": "The container does not build the class (a domain model, a DTO, a payload, a value object): call its constructor. The helper takes a class by its attribute, such as #[AsService], and refuses any other.",
+            "replaces": [
+                "a method such as bindDependencies() or withCollaborators() that production code carries for its test alone",
+                "constructor parameters on a service, added so that a test can pass them",
+                "a new ReflectionProperty() line in the test for every dependency"
+            ],
+            "usage": "use PHPUnit\\Framework\\Attributes\\Test;\nuse PHPUnit\\Framework\\TestCase;\nuse Semitexa\\Testing\\Traits\\BuildsContainerManagedObjects;\n\nfinal class InvoiceTotalsTest extends TestCase\n{\n    use BuildsContainerManagedObjects;\n\n    #[Test]\n    public function the_rate_of_the_country_is_added(): void\n    {\n        // Property name => substitute. After them initialize() runs, as in the container,\n        // when the class implements InitializesAfterInjectionInterface.\n        $totals = $this->createWithDependencies(InvoiceTotals::class, ['rates' => new FixedRates(['UA' => 20])]);\n\n        self::assertSame(120, $totals->withTax(100, 'UA'));\n    }\n}",
+            "see_also": "",
+            "kind": "package",
+            "declared_by": "Semitexa\\Testing\\Capabilities",
+            "declared_by_short": "Capabilities",
+            "package": "semitexa/testing"
         },
         {
             "id": "testing.payload-contracts",

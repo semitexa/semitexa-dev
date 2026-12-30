@@ -65,21 +65,23 @@ final class TaskClassifier
         // "in", so "behind sign-in that returns" had no "sign in" bigram (review, dev#240).
         $written = preg_split('/[^\p{L}\p{N}]+/u', $normalized, -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $phrases = [...$tokens, ...$this->bigrams($written)];
+        $asked = $this->askedFirst($written);
         foreach (RecipeRegistry::all() as $recipe) {
             if ($recipe->id === self::UNKNOWN_RECIPE_ID) {
                 continue;
             }
-            $score = $this->score($recipe, $tokens, $bigrams, $leadingVerb);
-            if (array_intersect($recipe->excluded_by, $phrases) !== []) {
+            $read = $recipe->read_without === [] ? $tokens : $this->without($recipe->read_without, $written);
+            $score = $this->score($recipe, $read, $bigrams, $leadingVerb);
+            if (array_intersect($recipe->excluded_by, $phrases) !== [] || in_array($asked, $recipe->not_for, true)) {
                 $ruledOut = max($ruledOut, $score);
                 $score = 0;
             }
-            $scored[] = ['recipe' => $recipe, 'score' => $score];
+            $scored[] = ['recipe' => $recipe, 'score' => $score, 'read' => $read];
         }
 
         usort($scored, static fn(array $a, array $b): int => $b['score'] <=> $a['score']);
 
-        /** @var array{recipe: Recipe, score: int} $top */
+        /** @var array{recipe: Recipe, score: int, read: list<string>} $top */
         $top = $scored[0];
 
         if ($top['score'] < self::NOISE_FLOOR) {
@@ -98,7 +100,7 @@ final class TaskClassifier
 
         $secondScore = max($scored[1]['score'] ?? 0, $ruledOut);
         $confidence = $this->confidence($top['score'], $secondScore);
-        $reason = $this->explain($top['recipe'], $tokens, $confidence);
+        $reason = $this->explain($top['recipe'], $top['read'], $confidence);
 
         $alternatives = [];
         for ($i = 1, $n = count($scored); $i < $n; $i++) {
@@ -186,6 +188,46 @@ final class TaskClassifier
             }
         }
         return null;
+    }
+
+    /**
+     * What the task asks for before anything else: the first verb of any recipe in it. "keep the documents" keeps, and
+     * "document how records are kept" documents.
+     *
+     * @param list<string> $written the words of the task
+     */
+    private function askedFirst(array $written): ?string
+    {
+        $verbs = array_merge(...array_map(static fn (Recipe $recipe): array => $recipe->verbs, RecipeRegistry::all()));
+        // What follows is what the thing asked for is about: "tests for the upgrade history" asks for no upgrade. A task
+        // that begins with one of them, "for each of the handlers …", comes to what it asks for later.
+        $about = ['for', 'of', 'about', 'that', 'which', 'with'];
+        $about = in_array($written[0] ?? '', $about, true) ? [] : $about;
+        foreach ($written as $word) {
+            if (in_array($word, $about, true)) {
+                break;
+            }
+            foreach ($this->tokenize($word) as $token) {
+                // "documents" is a noun, though its singular is a verb too.
+                if (in_array($token, $verbs, true) && $word !== $token . 's') {
+                    return $token;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The tokens of the task with these phrases taken out of it.
+     *
+     * @param list<string> $phrases
+     * @param list<string> $written the words of the task
+     * @return list<string>
+     */
+    private function without(array $phrases, array $written): array
+    {
+        return $this->tokenize((string) preg_replace('/\b(?:' . implode('|', $phrases) . ')\b/u', ' ', implode(' ', $written)));
     }
 
     /**

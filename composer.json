@@ -11,6 +11,7 @@
     ],
     "require": {
         "php": "^8.4",
+        "nikic/php-parser": "^5.0",
         "semitexa/core": ">=2026.12.29.1016 || dev-master",
         "semitexa/orm": ">=2026.12.13.1727 || dev-master",
         "semitexa/platform-ui": ">=2026.12.30.0435 || dev-master",
@@ -42,7 +43,7 @@
                 "semitexa/ssr": "2026.12.30.0435",
                 "semitexa/project-graph": "2026.11.19.0527",
                 "semitexa/platform-ui": "2026.12.30.0435",
-                "semitexa/core": "2026.12.29.1016"
+                "semitexa/core": "next"
             }
         }
     },

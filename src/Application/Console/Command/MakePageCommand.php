@@ -6,6 +6,7 @@ namespace Semitexa\Dev\Application\Console\Command;
 
 use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Attribute\InjectAsReadonly;
+use Semitexa\Core\Auth\PrivateSoundingPath;
 use Semitexa\Core\Console\BaseCommand;
 use Psr\Container\ContainerInterface;
 use Semitexa\Core\Container\SemitexaContainer;
@@ -175,11 +176,16 @@ final class MakePageCommand extends BaseCommand
             }
         }
 
+        // Asked while the page is made, not by the first ai:verify after it (lint:access asks the same).
+        [$access, $path, $method] = array_map(static fn (string $option): string => is_string($value = $input->getOption($option)) ? $value : '', ['access', 'path', 'method']);
+        $question = $access === 'public' ? PrivateSoundingPath::questionTo($path, [$method], null) : null;
+        $asked = $question === null ? [] : [$question];
+
         $plannedResult = new \Semitexa\Dev\Application\Service\Generation\Data\GenerationResult(
             command: 'make:page',
             status: 'dry_run',
             created: array_map(static fn($file): string => $file->path, $plan->files),
-            next_steps: ['Re-run with --write to create files'],
+            next_steps: [...$asked, 'Re-run with --write to create files'],
             replay_args: $replayArgs,
         );
 
@@ -232,6 +238,9 @@ final class MakePageCommand extends BaseCommand
                 $io->section($file->path);
                 $output->writeln($file->content);
             }
+            if ($asked !== []) {
+                $io->warning($asked);
+            }
 
             // Dry run is the default mode, so this is the branch most callers
             // actually see — the nudge belongs here as much as after a write.
@@ -242,7 +251,7 @@ final class MakePageCommand extends BaseCommand
         $writer = new SafeFileWriter($this->getProjectRoot(), 'make:page');
         $result = $writer->write($plan->files, (bool) $input->getOption('force'));
         $result = (new PostWriteLinter($this->getApplication()))->lintAfterWrite($result);
-        $result = $result->withReplayArgs($replayArgs);
+        $result = $result->withReplayArgs($replayArgs)->withNextSteps($asked);
 
         if ($input->getOption('json')) {
             $output->writeln((new JsonResultFormatter())->format($result));
@@ -294,6 +303,9 @@ final class MakePageCommand extends BaseCommand
             }
         }
         GenerationOutcomeRenderer::renderProblems($io, $result);
+        if ($asked !== [] && $result->created !== []) {
+            $io->warning($asked);
+        }
 
         $this->announceMechanisms($output);
 

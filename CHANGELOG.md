@@ -12,6 +12,15 @@ It begins with 2026.12.30.0435; what earlier releases changed is in their tags a
 ### Added
 - The part that takes pictures of a change: each page in light and dark before it and after it, with what differs marked. What only moved down because of something new above it is not marked. The command that runs it comes with a newer `bin/semitexa` from `semitexa/installer`.
 - The catalogue of capabilities that agents search names `semitexa/os-apps`, the Apps window of Semitexa OS, so that access to an app is not built again by hand.
+- `ai:task` and `ai:context` name what the framework already has for a task, with a line of code to copy and the command that shows the whole example. `ai:task` also knows three more kinds of task: writing a test, calling another service over HTTP, and keeping records in the database.
+- `ai:verify` opens a page behind a sign-in as a guest when `CMS_E2E_EMAIL` and `CMS_E2E_PASSWORD` are not set; it was left out without a word before. The check fails when the guest gets the page itself, an error or an empty refusal. When it passes, it says that the change itself was not seen. At most three such pages are opened in one run.
+- `ai:verify` fails on a changed page that is public on a path that sounds private, such as `/profile` or `/account`, and gives no reason. Protect it with `#[AsProtectedPayload]`, or say why it is public: `#[AsPublicPayload(…, reason: '…')]`. This needs a `semitexa/authorization` whose `lint:access` has `--path`. `make:page --access=public` asks the same when it makes the page.
+- `lint:mechanisms` fails on a list of records kept in one setting: the list is read and written whole, so two requests at once lose a record. Keep them in a table. One object kept in a setting is only remarked on, and nothing fails.
+- `lint:css-tokens` has `--path`: for a changed page template with more than 12 fixed `style=""` attributes it says to move them to classes in the module's CSS, where a skin and dark mode reach them. `ai:verify` shows this remark. The check still passes; mails, and styles that print a value, are not counted.
+
+### Changed
+- The page check of `ai:verify` fails on a page drawn with any `--ui-*` token that is not set, and says how many there are and the first of them. It asked about `--ui-surface-page` alone before, so a page without a skin passed when it set that one by hand. Link the skin: extend a theme layout, or include `partials/head/base-head.html.twig`.
+- `lint:mechanisms` fails when a file it scans cannot be read. It passed over such a file before.
 
 ### Fixed
 - `ai:verify` said that it had opened a page in light and dark although an account's theme, or one kept by the browser, had shown it in one of them both times. The page is now held in the mode it is checked in. A site with one mode names it in its HTML, `<html data-skin-mode="light">`; the result then says that only this mode was seen.

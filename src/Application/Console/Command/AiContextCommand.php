@@ -8,8 +8,10 @@ use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Attribute\InjectAsReadonly;
 use Semitexa\Core\Console\BaseCommand;
 use Semitexa\Dev\Application\Service\Ai\Context\ContextPacker;
+use Semitexa\Dev\Application\Service\Ai\Recipe\CapabilitySearch;
 use Semitexa\Dev\Application\Service\Ai\Recipe\Recipe;
 use Semitexa\Dev\Application\Service\Ai\Recipe\RecipeRegistry;
+use Semitexa\Dev\Application\Service\Ai\Recipe\ShippedTools;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceAutoAppender;
 use Semitexa\Dev\Application\Service\Ai\Trace\TraceEventKind;
 use Symfony\Component\Console\Input\InputArgument;
@@ -86,6 +88,10 @@ final class AiContextCommand extends BaseCommand
         ], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
 
         $this->emitConventions($output, $recipe);
+
+        foreach (ShippedTools::of($recipe, CapabilitySearch::catalog($this->getProjectRoot())) as $tool) {
+            $output->writeln(json_encode(['kind' => 'shipped'] + $tool, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), OutputInterface::OUTPUT_RAW);
+        }
 
         foreach ($items as $item) {
             $output->writeln(json_encode([

@@ -22,12 +22,16 @@ final readonly class PageCheckResult
 {
     public const MODES = ['light', 'dark'];
 
+    private PageStylesheets $stylesheets;
+
     /** @param (\Closure(string): (string|false))|null $read how an asset manifest is read; tests give one that fails */
     public function __construct(
         private string $projectRoot,
         private ?string $runId,
-        private ?\Closure $read = null,
-    ) {}
+        ?\Closure $read = null,
+    ) {
+        $this->stylesheets = new PageStylesheets($projectRoot, $read);
+    }
 
     public static function fromEnvironment(string $projectRoot): self
     {
@@ -76,7 +80,7 @@ final readonly class PageCheckResult
             return self::notRun($target, "{$path} was NOT opened: its tenant's domain {$onHost} is not a host name a URL can carry; fix TENANT_<ID>_DOMAIN");
         }
         $raw = @file_get_contents("{$dir}/pages/" . self::fileName($path, $onHost));
-        $seen = self::ownStylesheets(is_string($raw) ? json_decode($raw, true) : null);
+        $seen = PageStylesheets::own(is_string($raw) ? json_decode($raw, true) : null);
         // What the browser saw on another host is no evidence for this page (review, dev#392).
         if (is_array($seen) && ($seen['host'] ?? '') !== $onHost) {
             return self::notRun($target, "{$path} was NOT opened on " . ($onHost !== '' ? $onHost : 'the base URL') . ': the page check filed it for another host');
@@ -88,6 +92,10 @@ final readonly class PageCheckResult
             $why = is_string($host) && trim($host) !== '' ? trim($host) : 'the host filed nothing for it (the runner did not start, or the page check failed before it)';
 
             return self::notRun($target, "{$path} was NOT opened: {$why}");
+        }
+
+        if (($target->commandInput['guest'] ?? false) === true) {
+            return $this->staleServer($target, $path, $seen['modes']) ?? GuestAnswer::judge($target, $path, $seen['modes']);
         }
 
         $deliberate = $this->deliberateRedirect($path, $seen['modes'], $target->triggeredBy);
@@ -179,27 +187,14 @@ final readonly class PageCheckResult
             }
         }
 
-        // 404 in both modes for a route whose declaring file is newer than the
-        // running server: its workers cannot have loaded it, so the page is not
-        // broken, the server is behind (tk-page-check-stale-route; a Guard run
-        // read "HTTP 404" as its own bug). Without that evidence a 404 stays the
-        // failure it may be: an existing route that now answers 404 is one
-        // (review, dev#226).
-        $notFound = 0;
-        foreach (self::MODES as $mode) {
-            $notFound += (int) ((($seen['modes'][$mode] ?? null)['status'] ?? null) === 404);
-        }
-        if ($notFound === count(self::MODES) && $this->declaredSinceServerStart((string) ($target->commandInput['declared_in'] ?? ''))) {
-            // New or edited, the server answers from that file as it was when it
-            // started: its answer says nothing about this change (review, dev#226).
-            return self::notRun($target, "{$path} answered 404 from the running server, but the file that declares the route changed after it started: "
-                . 'the server answers from the code before that change, not this one. Restart it (bin/semitexa server:restart app) and verify again');
+        if (($stale = $this->staleServer($target, $path, $seen['modes'])) !== null) {
+            return $stale;
         }
 
         // 404 by design, said by the payload ({@see DeliberateNotFound}): judged as the page it shows.
         $byDesign = (new DeliberateNotFound($this->projectRoot))->reason($target, $seen);
         if ($byDesign !== null) {
-            if ($this->unloadedIn($target->triggeredBy, $seen['modes'])) {
+            if ($this->stylesheets->unloadedIn($target->triggeredBy, $seen['modes'])) {
                 // The page of a closed feature may load none of the open one's styles: no failure of the
                 // change, and no look at it. Required until settle() finds it shown on another page.
                 return self::notRun($target, "{$path} answers 404 by design ({$byDesign}) and does not load every changed stylesheet: it cannot show the change");
@@ -208,7 +203,7 @@ final readonly class PageCheckResult
             return new VerificationResult(self::creditingNothing($target), VerificationResult::STATUS_PASS, 0, sprintf('%s answers 404 by design (%s), opened in light and dark: no contrast, label or skin finding; credits no changed file', $path, $byDesign));
         }
 
-        if ($notFound === count(self::MODES) && ($target->commandInput['named'] ?? false) === true) {
+        if (self::isNotFound($seen['modes']) && ($target->commandInput['named'] ?? false) === true) {
             // Another database has other records: this 404 is no verdict on the change, and no look at it either.
             return self::notRun($target, "{$path} answers 404: the record it names is not in this database, or the change took the page away (" . NamedPages::SETTING . ' names it)');
         }
@@ -245,10 +240,7 @@ final readonly class PageCheckResult
         }
 
         // In both modes: a page may load a stylesheet for one colour scheme only (review dev#216).
-        $unloaded = array_values(array_unique(array_merge(
-            $this->unloaded($target->triggeredBy, $seen['modes']['light']['stylesheets'] ?? null),
-            $this->unloaded($target->triggeredBy, $seen['modes']['dark']['stylesheets'] ?? null),
-        )));
+        $unloaded = $this->stylesheets->missing($target->triggeredBy, $seen['modes']);
         // An error page loads none of the page's stylesheets: the error is the result (independent review).
         $erred = array_filter($found, static fn (string $f): bool => preg_match('/^(?:light|dark): HTTP \d+$/', $f) === 1) !== [];
         if ($unloaded !== [] && !$erred) {
@@ -272,7 +264,7 @@ final readonly class PageCheckResult
      * A page the server sends to another site (a blog that moved to the public site, 301) shows
      * nothing of a change made here: not a failed check of the change, and never a pass. It is
      * skipped and not required only when every changed file that chose it is a stylesheet that
-     * another page of this run, one that passed, was seen loading in both modes ({@see loads()}).
+     * another page of this run, one that passed, was seen loading in both modes ({@see PageStylesheets}).
      * Otherwise it stays incomplete (tk-verify-page-check-off-site-redirect-incomplete).
      *
      * The static chain chooses pages; only a stylesheet seen loading excuses an off-site page. A
@@ -317,7 +309,7 @@ final readonly class PageCheckResult
             $toShow = $byDesign === null ? $result->target->triggeredBy : array_values(array_filter($result->target->triggeredBy, static fn (string $file): bool => str_ends_with($file, '.css')));
             $templates = $moved !== null ? self::templatesIn($toShow) : [];
             try {
-                $unloaded = $this->unloadedIn($toShow, $modes);
+                $unloaded = $this->stylesheets->unloadedIn($toShow, $modes);
                 if ($offSite === null && !$unloaded) {
                     if ($templates === []) {
                         continue; // incomplete for a reason of its own
@@ -399,44 +391,12 @@ final readonly class PageCheckResult
             }
             $modes = self::modesIn($this->seen(self::pathOf($result->target), self::hostOf($result->target)));
             // A pass says any changed stylesheet loaded: this one has to, in both modes.
-            if (!$this->unloadedIn([$file], $modes)) {
+            if (!$this->stylesheets->unloadedIn([$file], $modes)) {
                 return true;
             }
         }
 
         return false;
-    }
-
-    /**
-     * What the browser filed, keeping only the stylesheets this workspace's app served: those from
-     * the host the page was opened on or the base URL's. One from any other host (a CDN, another
-     * site) at the same path is another file, and earned the credit of the changed one, which
-     * could excuse an off-site page (tk-page-check-stylesheet-credit-by-origin). By host name:
-     * the spec writes absolute hrefs, and an href with no host is the page's own.
-     */
-    private static function ownStylesheets(mixed $seen): mixed
-    {
-        if (!is_array($seen) || !is_array($seen['modes'] ?? null)) {
-            return $seen;
-        }
-        $origin = $seen['origin'] ?? null;
-        $own = array_filter([
-            is_string($origin) ? strtolower((string) parse_url($origin, PHP_URL_HOST)) : '',
-            is_string($seen['host'] ?? null) ? strtolower($seen['host']) : '',
-        ], static fn (string $host): bool => $host !== '');
-        foreach ($seen['modes'] as $mode => $view) {
-            if (!is_array($view) || !is_array($view['stylesheets'] ?? null)) {
-                continue;
-            }
-            $view['stylesheets'] = array_values(array_filter($view['stylesheets'], static function (mixed $href) use ($own): bool {
-                $host = is_string($href) ? parse_url($href, PHP_URL_HOST) : null;
-
-                return $host === null || in_array(strtolower((string) $host), $own, true);
-            }));
-            $seen['modes'][$mode] = $view;
-        }
-
-        return $seen;
     }
 
     /** @return array<mixed> what the browser filed for the page, [] when nothing */
@@ -446,7 +406,7 @@ final readonly class PageCheckResult
             return [];
         }
         $raw = @file_get_contents($this->projectRoot . '/' . E2eSpecResultCheck::RESULTS_DIR . "/{$this->runId}/pages/" . self::fileName($path, $host));
-        $seen = self::ownStylesheets(is_string($raw) ? json_decode($raw, true) : null);
+        $seen = PageStylesheets::own(is_string($raw) ? json_decode($raw, true) : null);
 
         // Filed for another host, it is not this page's, in settlement as in check() (review, dev#392).
         return is_array($seen) && ($seen['host'] ?? '') === $host ? $seen : [];
@@ -487,30 +447,44 @@ final readonly class PageCheckResult
     }
 
     /**
-     * Whether a changed stylesheet is not loaded in one of the modes.
-     *
-     * @param list<string> $triggers
-     * @param array<mixed> $modes
-     */
-    private function unloadedIn(array $triggers, array $modes): bool
-    {
-        foreach (self::MODES as $mode) {
-            $view = $modes[$mode] ?? null;
-            if ($this->anyStylesheetUnloaded($triggers, is_array($view) ? $view['stylesheets'] ?? null : null)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * The target of a page's verdict that is no coverage: a declared 404 may render another template
      * than the changed one that chose the page, so it vouches for no changed file (review, dev#388).
      */
-    private static function creditingNothing(VerificationTarget $target): VerificationTarget
+    public static function creditingNothing(VerificationTarget $target): VerificationTarget
     {
         return new VerificationTarget($target->type, $target->id, $target->reason, [], $target->commandName, $target->commandInput, $target->filePath, $target->testFilter);
+    }
+
+    /** @param array<mixed> $modes */
+    private static function isNotFound(array $modes): bool
+    {
+        foreach (self::MODES as $mode) {
+            $view = $modes[$mode] ?? null;
+            if (!is_array($view) || ($view['status'] ?? null) !== 404) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * 404 in both modes for a route whose declaring file is newer than the running server: its workers
+     * cannot have loaded it, so the page is not broken, the server is behind (tk-page-check-stale-route; a
+     * Guard run read "HTTP 404" as its own bug). Without that evidence a 404 stays the failure it may be: an
+     * existing route that now answers 404 is one (review, dev#226).
+     *
+     * @param array<mixed> $modes
+     */
+    private function staleServer(VerificationTarget $target, string $path, array $modes): ?VerificationResult
+    {
+        // New or edited, the server answers from that file as it was when it started: nothing about this change (review, dev#226).
+        $declaredIn = $target->commandInput['declared_in'] ?? '';
+
+        return self::isNotFound($modes) && is_string($declaredIn) && $this->declaredSinceServerStart($declaredIn)
+            ? self::notRun($target, "{$path} answered 404 from the running server, but the file that declares the route changed after it started: "
+                . 'the server answers from the code before that change, not this one. Restart it (bin/semitexa server:restart app) and verify again')
+            : null;
     }
 
     /** Whether $file changed after the running server started (its pid file is written at start). */
@@ -528,100 +502,6 @@ final readonly class PageCheckResult
         }
 
         return false;
-    }
-
-    /**
-     * Whether a changed stylesheet among the triggers is not loaded by the page: each one on
-     * its own, unlike unloaded(), which counts a page as showing the change when any of them
-     * loads. A redirect is skipped only when its landing shows all of them (review, dev#263).
-     *
-     * @param list<string> $triggers
-     */
-    private function anyStylesheetUnloaded(array $triggers, mixed $loaded): bool
-    {
-        foreach ($triggers as $file) {
-            if (str_ends_with($file, '.css') && !$this->loads($file, $loaded)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * The changed stylesheets the page did not load, when stylesheets are all that changed.
-     * A template change cannot be told from the page, so it is never reported here.
-     *
-     * @param list<string> $triggers
-     * @return list<string> their file names
-     */
-    private function unloaded(array $triggers, mixed $loaded): array
-    {
-        if ($triggers === [] || !is_array($loaded)) {
-            return [];
-        }
-        $missing = [];
-        foreach ($triggers as $file) {
-            if (!str_ends_with($file, '.css')) {
-                return [];
-            }
-            if (!$this->loads($file, $loaded)) {
-                $missing[] = basename($file);
-            }
-        }
-
-        // Any changed stylesheet the page loads makes it a page that can show the change.
-        return count($missing) === count($triggers) ? $missing : [];
-    }
-
-    /**
-     * Whether one of the hrefs a page loaded is the changed stylesheet. The one test of that,
-     * wherever a stylesheet is judged loaded: its served path, whatever the `?v=` query.
-     */
-    private function loads(string $file, mixed $loaded): bool
-    {
-        $served = $this->servedAs($file);
-        foreach (is_array($loaded) ? $loaded : [] as $href) {
-            if ($served !== null && str_ends_with((string) parse_url((string) $href, PHP_URL_PATH), $served)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * What a changed stylesheet's served URL path ends with. With an asset manifest beside it
-     * (Static/assets.json), the asset module and the path: /assets/showcase-kit/css/nav.css.
-     * The path alone let another module's /assets/other-kit/css/nav.css stand for it, and so
-     * excuse a page for a file that never loaded (review, dev#312). The module is the
-     * manifest's, not the package's name (semitexa-theme serves layouts.css as theme-base).
-     * A skin is served outside its module, at /assets/skins/…, and is told by its own name. Without a manifest only the
-     * path under Static/ is known, and that is compared. Null when the manifest is there and
-     * names no module: the file cannot be identified, so nothing counts as it. A manifest that is
-     * there and cannot be read or parsed throws: a gate does not go on past a file it could not read.
-     */
-    private function servedAs(string $file): ?string
-    {
-        if (preg_match('#/(skins/.+)$#', $file, $m) === 1) {
-            return '/' . $m[1];
-        }
-        if (preg_match('#^(.*/(?:Static|static))/(.+)$#', $file, $m) !== 1) {
-            return '/' . basename($file);
-        }
-        $manifest = $this->projectRoot . '/' . $m[1] . '/assets.json';
-        if (!is_file($manifest)) {
-            return '/' . $m[2];
-        }
-        // There and not readable, or not JSON: the check fails saying so. Read as empty it reported
-        // "does not load nav.css", a reason that was not the page's (review, dev#312).
-        $raw = $this->read !== null ? ($this->read)($manifest) : @file_get_contents($manifest);
-        $assets = is_string($raw) ? json_decode($raw, true) : null;
-        if (!is_array($assets)) {
-            throw new \RuntimeException("The page check could not read the asset manifest {$manifest}: it cannot tell whether a page loaded " . basename($file));
-        }
-
-        return is_string($assets['module'] ?? null) && $assets['module'] !== '' ? "/assets/{$assets['module']}/{$m[2]}" : null;
     }
 
     /**
@@ -664,7 +544,7 @@ final readonly class PageCheckResult
             if ($landing !== null && $view['landed'] !== $landing) {
                 return null;
             }
-            if ($this->anyStylesheetUnloaded($triggeredBy, $view['stylesheets'] ?? null)) {
+            if ($this->stylesheets->anyUnloaded($triggeredBy, $view['stylesheets'] ?? null)) {
                 return null;
             }
             $landing = $view['landed'];

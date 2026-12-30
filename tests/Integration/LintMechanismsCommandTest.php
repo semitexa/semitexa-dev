@@ -106,6 +106,32 @@ final class LintMechanismsCommandTest extends TestCase
         self::assertSame(['ssr.deferred', 'ssr.transport', 'ui.behavior'], $ids);
     }
 
+    /** A remark is told in the last line of a run that passes, the one ai:verify shows, and beside a finding it fails nothing more. */
+    #[Test]
+    public function one_object_in_a_setting_is_remarked_on_and_a_list_of_them_fails(): void
+    {
+        $service = static fn (string $write): string => "<?php\nuse App\\Domain\\Model\\Profile;\nfinal class S\n{\n    protected SettingsStoreInterface \$settings;\n    public function keep(Profile \$profile): void\n    {\n        {$write}\n    }\n}\n";
+        $this->write('One.php', $service("\$this->settings->set('guard', 'profile', \$profile->toArray());"));
+
+        $told = $this->lint(json: false);
+        self::assertSame(0, $told->getStatusCode());
+        $last = array_values(array_filter(explode("\n", trim($told->getDisplay()))));
+        self::assertStringContainsString('[OK] Nothing fails; 1 remark(s), the first:', end($last));
+        self::assertStringContainsString('One.php: set() at line 8 keeps Profile in a setting', end($last));
+        self::assertStringContainsString('A remark, nothing fails.', $told->getDisplay());
+        self::assertStringNotContainsString('Use instead:', $told->getDisplay());
+        $data = self::json($this->lint());
+        self::assertSame([1, 0, 1], [$data['count'], $data['actionable'], $data['remarks']]);
+        self::assertTrue($data['findings'][0]['remark']);
+
+        $this->write('Many.php', $service("\$all[] = \$profile->toArray(); \$this->settings->set('guard', 'profiles', \$all);"));
+        $failed = $this->lint(json: false);
+        self::assertSame(1, $failed->getStatusCode());
+        self::assertStringContainsString('[FAIL] 1 hand-rolled mechanism(s).', $failed->getDisplay());
+        self::assertStringContainsString('orm.persistence', $failed->getDisplay());
+        self::assertSame(1, self::json($this->lint())['actionable']);
+    }
+
     #[Test]
     public function a_finding_carries_the_wording_from_the_capability_catalog(): void
     {

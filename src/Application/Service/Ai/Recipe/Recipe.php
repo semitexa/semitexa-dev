@@ -49,5 +49,27 @@ final readonly class Recipe
          * @var list<string>
          */
         public array $excluded_by = [],
+        /**
+         * What the framework ships for such a task: the id of a capability, and a piece of the
+         * line of its example to copy. {@see ShippedTools} prints both from the catalog, so
+         * neither the words nor the call are kept here a second time.
+         *
+         * @var array<string, string>
+         */
+        public array $shipped = [],
+        /**
+         * Phrases in which a word of this recipe means something else: somebody's profile page
+         * is no measurement. The task is read without them, so its other words still count.
+         *
+         * @var list<string>
+         */
+        public array $read_without = [],
+        /**
+         * Asked for first, these are another task, whatever this recipe's nouns say of it:
+         * "document the tests" and "migrate the records" are no test and no table to add.
+         *
+         * @var list<string>
+         */
+        public array $not_for = [],
     ) {}
 }

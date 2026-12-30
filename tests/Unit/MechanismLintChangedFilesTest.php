@@ -70,6 +70,10 @@ final class MechanismLintChangedFilesTest extends TestCase
 
         self::assertSame(1, $tester->execute(['--file' => [$locked]]));
         self::assertStringContainsString('could not be read', $tester->getDisplay());
+        if ($locked !== $this->dir) {
+            self::assertSame(1, $tester->execute(['--path' => $this->dir]), 'found in a directory it is no more cleared');
+            self::assertStringContainsString('locked.html.twig: nothing was cleared', $tester->getDisplay());
+        }
         @chmod($this->dir . '/locked.html.twig', 0o644);
 
         self::assertSame(0, $tester->execute(['--file' => [$this->dir . '/gone.html.twig', $this->dir . '/clean.html.twig']]));

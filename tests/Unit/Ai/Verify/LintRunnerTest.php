@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Tests\Unit\Ai\Verify;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Semitexa\Dev\Application\Service\Ai\Verify\LintRunner;
 use Semitexa\Dev\Application\Service\Ai\Verify\VerificationResult;
@@ -13,6 +14,7 @@ use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Command\LazyCommand;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 final class LintRunnerTest extends TestCase
@@ -204,6 +206,34 @@ final class LintRunnerTest extends TestCase
         );
 
         self::assertSame([VerificationResult::STATUS_INCOMPLETE, 'command lint:access is not registered'], [$result->status, $result->signal]);
+    }
+
+    /** tk-guard-sensitive-path-public: a newer semitexa/dev beside an older authorization, whose lint:access takes no --path. */
+    #[Test]
+    #[TestWith([true, '{"--path":["a.php"]}'])]
+    #[TestWith([false, '{"--path":[]}'])]
+    public function a_package_lint_is_given_only_what_its_release_takes(bool $takesPath, string $given): void
+    {
+        $app = new Application();
+        $app->add(new class ($takesPath) extends Command {
+            public function __construct(private readonly bool $takesPath) { parent::__construct('lint:access'); }
+            protected function configure(): void
+            {
+                if ($this->takesPath) {
+                    $this->addOption('path', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY);
+                }
+            }
+            protected function execute(InputInterface $input, OutputInterface $output): int
+            {
+                $output->writeln((string) json_encode(['--path' => $input->hasOption('path') ? $input->getOption('path') : []]));
+
+                return 0;
+            }
+        });
+
+        $result = (new LintRunner($app))->run(new VerificationTarget(VerificationTarget::TYPE_LINT, 'lint:access', 'r', [], commandName: 'lint:access', commandInput: ['--path' => ['a.php']]));
+
+        self::assertSame([VerificationResult::STATUS_PASS, $given], [$result->status, $result->signal]);
     }
 
     #[Test]

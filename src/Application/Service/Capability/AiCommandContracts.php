@@ -88,7 +88,7 @@ final class AiCommandContracts
                 'outputs' => [
                     'artifact' => 'Envelope id, semitexa-dev.ai-context/v1',
                     'status' => 'ok, or error (an unknown recipe, in a record of kind error)',
-                    'records' => 'The NDJSON records: a summary, conventions, prior_art and notes',
+                    'records' => 'The NDJSON records: a summary, what the framework ships for the task (shipped), conventions, prior_art and notes',
                 ],
             ],
             'ai:decision' => [
@@ -432,6 +432,7 @@ final class AiCommandContracts
                     'suggested_module' => 'The module it would go in, else null',
                     'risk_hint' => 'The recipe\'s default risk',
                     'generator_chain' => 'The make:* commands that build it',
+                    'shipped' => 'What the framework has for the task already: the id of its catalog entry, what it is, a line of code to copy and the command that shows the rest; [] when nothing fits',
                     'next' => 'The next step in one sentence',
                     'next_command' => 'The commands that take it (ai:context, ai:plan, …)',
                     'alternatives' => 'The other recipes that matched: recipe_id and score',

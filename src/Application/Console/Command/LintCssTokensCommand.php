@@ -7,6 +7,7 @@ namespace Semitexa\Dev\Application\Console\Command;
 use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Console\BaseCommand;
 use Semitexa\Dev\Application\Service\Ai\Verify\CssTokenScan;
+use Semitexa\Dev\Application\Service\Ai\Verify\InlineStyleCrowd;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -25,13 +26,16 @@ final class LintCssTokensCommand extends BaseCommand
 
     protected function configure(): void
     {
-        $this->addOption('json', null, InputOption::VALUE_NONE, 'Emit one JSON envelope');
+        $this
+            ->addOption('path', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'A file under change, relative to the project (repeatable): a page template among them that holds more than ' . InlineStyleCrowd::MANY . ' style="" attributes is remarked on; the check still passes')
+            ->addOption('json', null, InputOption::VALUE_NONE, 'Emit one JSON envelope');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         try {
             $unknown = CssTokenScan::unknown($this->getProjectRoot());
+            $crowded = InlineStyleCrowd::in($this->getProjectRoot(), array_values(array_filter((array) $input->getOption('path'), is_string(...))));
         } catch (\RuntimeException $e) {
             $output->writeln((bool) $input->getOption('json')
                 ? (string) json_encode(['ok' => false, 'error' => $e->getMessage()], JSON_UNESCAPED_SLASHES)
@@ -41,7 +45,7 @@ final class LintCssTokensCommand extends BaseCommand
         }
 
         if ((bool) $input->getOption('json')) {
-            $output->writeln((string) json_encode(['ok' => $unknown === [], 'unknown' => $unknown], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+            $output->writeln((string) json_encode(['ok' => $unknown === [], 'unknown' => $unknown, 'inline_styles' => (object) $crowded], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
 
             return $unknown === [] ? self::SUCCESS : self::FAILURE;
         }
@@ -51,9 +55,22 @@ final class LintCssTokensCommand extends BaseCommand
         // The last line is what ai:verify reports as the signal.
         $first = array_key_first($unknown);
         $output->writeln($first === null
-            ? 'lint:css-tokens → every --ui-* token in use is declared'
+            ? 'lint:css-tokens → every --ui-* token in use is declared' . self::remark($crowded)
             : sprintf('lint:css-tokens → %d file(s) use a --ui-* token declared nowhere, first %s: %s', count($unknown), $first, $unknown[$first][0]));
 
         return $unknown === [] ? self::SUCCESS : self::FAILURE;
+    }
+
+    /** @param array<string, int> $crowded */
+    private static function remark(array $crowded): string
+    {
+        $most = array_key_first($crowded);
+
+        return $most === null ? '' : sprintf(
+            '; %d style="" attributes in %s%s: move them to classes in the module\'s Application/Static/css, where a skin and dark mode reach them',
+            $crowded[$most],
+            $most,
+            count($crowded) > 1 ? sprintf(' (and %d more template(s) like it)', count($crowded) - 1) : '',
+        );
     }
 }

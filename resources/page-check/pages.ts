@@ -1,9 +1,9 @@
-export type Entry = { path: string; host: string };
+export type Entry = { path: string; host: string; guest?: boolean };
 
-/** One page per line: its path, and a tab and the tenant host it answers on when it has one. */
+/** One page per line: its path, a tab and the tenant host it answers on when it has one, and a tab and "guest" when it is opened as one. */
 export function pagesOf(lines: string, base: string): Entry[] {
     return lines.split('\n')
-        .map((line) => { const [path, host] = line.split('\t'); return { path: (path ?? '').trim(), host: (host ?? '').trim().toLowerCase() }; })
+        .map((line) => { const [path, host, as] = line.split('\t'); return { path: (path ?? '').trim(), host: (host ?? '').trim().toLowerCase(), guest: as?.trim() === 'guest' }; })
         .filter((e) => e.path.startsWith('/'))
         // A path only: //other.example/x would open that site (review, dev#403).
         .filter((e) => new URL(e.path, base).origin === new URL(base).origin)

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Semitexa\Dev\Application\Console\Command;
 
 use Semitexa\Dev\Application\Service\Ai\Recipe\CapabilitySearch;
+use Semitexa\Dev\Application\Service\Ai\Recipe\Recipe;
+use Semitexa\Dev\Application\Service\Ai\Recipe\ShippedTools;
 use Semitexa\Core\Attribute\AsCommand;
 use Semitexa\Core\Attribute\InjectAsReadonly;
 use Semitexa\Core\Console\BaseCommand;
@@ -67,6 +69,7 @@ final class AiTaskCommand extends BaseCommand
                 'suggested_module' => $result->suggested_module,
                 'risk_hint'        => $result->recipe->default_risk,
                 'generator_chain'  => $result->recipe->generator_chain,
+                'shipped'          => $this->shipped($result->recipe),
                 'next'             => $this->buildNextHint($result),
                 'next_command'     => $this->buildNextCommands($result, $description),
                 'alternatives'     => $result->alternatives,
@@ -88,6 +91,15 @@ final class AiTaskCommand extends BaseCommand
             $io->section('Generator chain');
             foreach ($result->recipe->generator_chain as $step) {
                 $io->writeln("  • {$step}");
+            }
+        }
+        $shipped = $this->shipped($result->recipe);
+        if ($shipped !== []) {
+            $io->section('Already in the framework');
+            foreach ($shipped as $tool) {
+                $io->writeln("  • {$tool['id']} — {$tool['summary']}");
+                $io->writeln("      {$tool['call']}");
+                $io->writeln("      → bin/semitexa {$tool['read']}");
             }
         }
         $io->section('Next');
@@ -130,12 +142,18 @@ final class AiTaskCommand extends BaseCommand
         $this->traceAppender->appendIfActive($input, $output, TraceEventKind::TASK_RESULT, $summary, $payload);
     }
 
+    /** @return list<array{id: string, summary: string, call: string, read: string}> */
+    private function shipped(Recipe $recipe): array
+    {
+        return ShippedTools::of($recipe, CapabilitySearch::catalog($this->getProjectRoot()));
+    }
+
     private function truncate(string $value, int $max): string
     {
         return strlen($value) > $max ? Str::cut($value, $max - 1) . '…' : $value;
     }
 
-    private function emitNdjson(OutputInterface $output, $result, string $description): void
+    private function emitNdjson(OutputInterface $output, ClassificationResult $result, string $description): void
     {
         $output->writeln(json_encode([
             'kind'             => 'summary',
@@ -157,6 +175,10 @@ final class AiTaskCommand extends BaseCommand
                 'command' => $command,
                 'action' => 'run',
             ], JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+        }
+
+        foreach ($this->shipped($result->recipe) as $tool) {
+            $output->writeln(json_encode(['kind' => 'shipped'] + $tool, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), OutputInterface::OUTPUT_RAW);
         }
 
         foreach ($result->recipe->arg_hints as $arg => $hint) {
@@ -250,6 +272,10 @@ final class AiTaskCommand extends BaseCommand
                 'send_mail' => [
                     ['cmd' => 'ai:ask', 'args' => ['mechanisms', '--id=mail.outbound', '--json'], 'why' => 'how mail is sent here: transport, template, queue'],
                 ],
+                'add_test' => [
+                    ['cmd' => 'make:test', 'args' => ['--module=<Module>', '--name=<Name>', '--for=both'], 'why' => 'a payload and its handler: the scaffold of both tests, --write to keep it'],
+                    ['cmd' => 'test:run', 'args' => ['<path>'], 'why' => 'run it in the container; add --filter=<name> for one test'],
+                ],
                 'document_or_explain' => [
                     ['cmd' => 'docs:list', 'args' => ['--json'], 'why' => 'existing canonical docs map'],
                 ],
@@ -307,6 +333,7 @@ final class AiTaskCommand extends BaseCommand
                 'debug_investigate'      => 'debug path: `logs:app --grep=…`, `ai:ask route --path=…` or `ai:ask module --name=…`, `ai:review-graph:impact <FQCN>` before changing. No generator.',
                 'audit_codebase'         => 'audit path: `ai:ask project` → `dev:graph:module` per target → `routes:list` / `contracts:list`. Report, do not generate.',
                 'migrate_or_upgrade'     => 'migration path: `ai:epic start` is required (risk=high). `orm:diff` for schema moves, targeted `ai:review-graph:impact` before each step, `ai:verify --scope=broad` at the end.',
+                'add_test'               => 'test path: `make:test` for a payload or a handler; any other class the container builds is made in the test with createWithDependencies(), no method or constructor for the test alone. Run it with `test:run <path>`.',
                 'document_or_explain'    => 'docs path: update files under `packages/semitexa-docs/` or the target package `docs/`. Do not create root-level `*.md` unless explicitly asked.',
                 'send_mail'              => 'mail path: `ai:ask mechanisms --id=mail.outbound` names the mailer, its templates and the outbox; send through it, then `ai:verify`. No generator.',
                 'optimize_performance'   => 'perf path: measure first (baseline), change second, re-measure. No generator — use `ai:ask` to locate hot paths and `ai:verify` to avoid regressions.',

@@ -74,7 +74,7 @@ export function staysHere(address: string, own: Interfaces = networkInterfaces()
  * Whether what is typed there stays unread on the way: https, or plain http to an address of this
  * machine or its containers' network. A tenant's host is the base URL's server too (hostRules()).
  */
-async function privateWay(opened: URL, base: string): Promise<boolean> {
+export async function privateWay(opened: URL, base: string): Promise<boolean> {
     if (opened.protocol === 'https:') return true;
     const found = await lookup(new URL(base).hostname.replace(/^\[|\]$/g, ''), { all: true }).catch(() => []);
     return found.length > 0 && found.every(({ address }) => staysHere(address));
