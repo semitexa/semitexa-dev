@@ -1,9 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { staysHere } from '../../resources/page-check/sign-in';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { onABridge, staysHere } from '../../resources/page-check/sign-in';
 
 /** Where an account may be sent over plain http (resources/page-check/sign-in.ts). */
-const LAPTOP = [{ address: '127.0.0.1', cidr: '127.0.0.1/8' }, { address: '192.168.1.20', cidr: '192.168.1.20/24' }, { address: '172.18.0.1', cidr: '172.18.0.1/16' }];
-const CONTAINER = [{ address: '127.0.0.1', cidr: '127.0.0.1/8' }, { address: '172.18.0.5', cidr: '172.18.0.5/16' }, { address: 'fd00:18::5', cidr: 'fd00:18::5/64' }];
+const LOOPBACK = [{ address: '127.0.0.1', cidr: '127.0.0.1/8' }];
+const LAPTOP = { lo: LOOPBACK, wlan0: [{ address: '192.168.1.20', cidr: '192.168.1.20/24' }], docker0: [{ address: '172.18.0.1', cidr: '172.18.0.1/16' }] };
+const CONTAINER = { lo: LOOPBACK, eth0: [{ address: '172.18.0.5', cidr: '172.18.0.5/16' }, { address: 'fd00:18::5', cidr: 'fd00:18::5/64' }] };
 
 for (const [address, onLaptop, inContainer] of [
     ['127.0.0.1', true, true],
@@ -21,7 +23,23 @@ for (const [address, onLaptop, inContainer] of [
     ['shop.example.test', false, false],
 ] as const) {
     test(`${address} is ${onLaptop ? '' : 'not '}this machine, and ${inContainer ? '' : 'not '}the container's network`, () => {
-        expect([staysHere(address, LAPTOP, false), staysHere(address, CONTAINER, true)]).toEqual([onLaptop, inContainer]);
+        expect([staysHere(address, LAPTOP, () => false), staysHere(address, CONTAINER, (name) => name === 'eth0')]).toEqual([onLaptop, inContainer]);
+    });
+}
+
+/** What Linux says of an interface, as measured in containers of each kind. */
+for (const [kind, ifindex, iflink, expected] of [
+    ['of a container on a bridge', '2', '14707', true],
+    ['of a container on the network of the host', '3', '3', false],
+    ['of a tunnel, which has no peer', '4', '0', false],
+    ['that cannot be read', '', '14707', false],
+] as const) {
+    test(`the interface ${kind} is ${expected ? '' : 'not '}on a network of containers`, ({}, info) => {
+        const sys = info.outputPath('net');
+        mkdirSync(`${sys}/eth0`, { recursive: true });
+        for (const [file, content] of Object.entries({ ifindex, iflink })) writeFileSync(`${sys}/eth0/${file}`, `${content}\n`);
+
+        expect([onABridge('eth0', sys, [sys]), onABridge('eth0', sys, [`${sys}/none`]), onABridge('eth1', sys, [sys])]).toEqual([expected, false, false]);
     });
 }
 

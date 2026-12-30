@@ -3,7 +3,7 @@ import { lookup as resolve } from 'node:dns';
 import { lookup } from 'node:dns/promises';
 import { request as http } from 'node:http';
 import { request as https } from 'node:https';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { BlockList, isIP } from 'node:net';
 import { networkInterfaces } from 'node:os';
 
@@ -29,25 +29,42 @@ export function scrubUrl(url: string, asked = ''): string {
     return query === -1 ? url : url.slice(0, query) + scrub(url.slice(query));
 }
 
-type Networks = { address: string; cidr: string | null }[];
+type Interfaces = Record<string, { address: string; cidr: string | null }[] | undefined>;
+
+/**
+ * Whether an interface is a container's end of a pair whose other end is on a bridge of this machine, as core's
+ * ThisMachine tells one: its iflink is another's index. With `--network host` a container has the interfaces of the
+ * machine, the one to the office network among them. A macvlan or an ipvlan reads as a pair here, as it does there
+ * (tk-thismachine-ipvlan-gateway): the kernel says nothing in the container that would tell it.
+ */
+export function onABridge(name: string, sys = '/sys/class/net', markers = ['/.dockerenv', '/run/.containerenv']): boolean {
+    const read = (file: string): string => {
+        try {
+            return readFileSync(`${sys}/${name}/${file}`, 'utf8').trim();
+        } catch {
+            return '';
+        }
+    };
+    const [index, peer] = [read('ifindex'), read('iflink')];
+
+    return markers.some((marker) => existsSync(marker)) && Number(index) > 0 && Number(peer) > 0 && peer !== index;
+}
 
 /**
  * Whether the way to an address goes through nothing but this machine: it is one of its own, or, in a container, one
- * of a network the container is on. Another address of a home or an office network is a machine whose traffic others
- * there can read.
+ * of a network of containers it is on. Another address of a home or an office network is a machine whose traffic
+ * others there can read.
  */
-export function staysHere(
-    address: string,
-    own: Networks = Object.values(networkInterfaces()).flatMap((of) => of ?? []),
-    inContainer = existsSync('/.dockerenv') || existsSync('/run/.containerenv'),
-): boolean {
+export function staysHere(address: string, own: Interfaces = networkInterfaces(), ofContainers: (name: string) => boolean = onABridge): boolean {
     const kind = (of: string): 'ipv4' | 'ipv6' => (isIP(of) === 6 ? 'ipv6' : 'ipv4');
     const here = new BlockList();
     here.addSubnet('127.0.0.0', 8, 'ipv4');
     here.addAddress('::1', 'ipv6');
-    for (const { address: mine, cidr } of own) {
-        here.addAddress(mine, kind(mine));
-        if (inContainer && cidr !== null) here.addSubnet(mine, Number(cidr.split('/')[1]), kind(mine));
+    for (const [name, of] of Object.entries(own)) {
+        for (const { address: mine, cidr } of of ?? []) {
+            here.addAddress(mine, kind(mine));
+            if (cidr !== null && ofContainers(name)) here.addSubnet(mine, Number(cidr.split('/')[1]), kind(mine));
+        }
     }
 
     return isIP(address) !== 0 && here.check(address, kind(address));
