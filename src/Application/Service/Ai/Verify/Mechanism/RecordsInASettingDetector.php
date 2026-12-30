@@ -59,15 +59,23 @@ final class RecordsInASettingDetector implements MechanismDetectorInterface
         $findings = [];
         foreach (SettingWrites::in($code) as ['line' => $line, 'method' => $method, 'kept' => $kept]) {
             // Of one that nothing says what it is: each model the file imports.
-            $classes = array_merge(...array_map(static fn (string $class): array => $class === '' ? $imported : [$class], $kept->classes));
-            $models = array_filter(array_unique($classes), fn (string $class): bool => self::isAModel($class) && !($this->isKeptInATable)($class));
+            $said = [];
+            foreach ($kept->isList as $class => $isList) {
+                foreach ($class === '' ? $imported : [$class] as $one) {
+                    $said[$one] = ($said[$one] ?? false) || $isList;
+                }
+            }
+            $models = array_filter($said, fn (string $class): bool => self::isAModel($class) && !($this->isKeptInATable)($class), ARRAY_FILTER_USE_KEY);
             if ($models === []) {
                 continue;
             }
+            // Of a list and one object beside it the list is what is wrong.
+            $isList = in_array(true, $models, true);
+            $models = array_keys($models, $isList, true);
             $what = implode(' or ', array_map(static fn (string $class): string => substr((string) strrchr('\\' . $class, '\\'), 1), $models));
-            $findings[] = new MechanismFinding($file, $line, self::CAPABILITY, $kept->isList
+            $findings[] = new MechanismFinding($file, $line, self::CAPABILITY, $isList
                 ? "{$method}() at line {$line} keeps a list of {$what} in one setting, and no #[AsMapper] keeps that model in a table; the list is read and written whole, so two requests at once lose a record"
-                : "{$method}() at line {$line} keeps {$what} in a setting: right for a value somebody sets, but a record that is listed, looked up or changed by several belongs in a table", isRemark: !$kept->isList);
+                : "{$method}() at line {$line} keeps {$what} in a setting: right for a value somebody sets, but a record that is listed, looked up or changed by several belongs in a table", isRemark: !$isList);
         }
 
         return $findings;

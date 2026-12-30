@@ -44,6 +44,9 @@ final class RecordsInASettingDetectorTest extends TestCase
         yield 'written under a lock' => ['$rows[] = $incident->toArray(); $lock->run(function () use ($rows): void { $this->settings->set("guard", "incidents", $rows); });', 'ConnectionRecord or Incident'];
         yield 'made by a method of the class' => ['$this->settings->set("guard", "incidents", $this->rows($found)); } private function rows(array $found): array { return array_map(static fn (Incident $i): array => $i->toArray(), $found);', 'Incident'];
         yield 'of two' => ['$one = new Incident(id: 1); $other = new ConnectionRecord(ip: "::1"); $this->settings->set("guard", "incidents", [$one->toArray(), $other->toArray()]);', 'Incident or ConnectionRecord'];
+        yield 'beside one of another class' => ['$other = new ConnectionRecord(ip: "::1"); $this->settings->set("guard", "state", ["last" => $other->toArray(), "all" => array_map(static fn (Incident $i): array => $i->toArray(), $found)]);', 'Incident'];
+        yield 'beside one that is known' => ['$rows[] = $incident->toArray(); $rows["last"] = $this->last->toArray(); $this->settings->set("guard", "state", $rows);', 'ConnectionRecord or Incident'];
+        yield 'spread into another' => ['$rows = array_map(static fn (Incident $i): array => $i->toArray(), $found); $this->settings->set("guard", "incidents", [...$rows]);', 'Incident'];
         yield 'or one of them' => ['$rows = array_map(static fn (Incident $i): array => $i->toArray(), $found); if ($user->isNew()) { $rows = $this->last->toArray(); } $this->settings->set("guard", "incidents", $rows);', 'Incident'];
         yield 'filled otherwise' => ['if ($user->isNew()) { $rows = []; } else { $rows = array_map(static fn (Incident $i): array => $i->toArray(), $found); } $this->settings->set("guard", "incidents", $rows);', 'Incident'];
         yield 'made in a condition' => ['if (($rows = array_map(static fn (Incident $i): array => $i->toArray(), $found)) !== []) { $this->settings->set("guard", "incidents", $rows); }', 'Incident'];
@@ -86,6 +89,10 @@ final class RecordsInASettingDetectorTest extends TestCase
             '$this->settings->set("guard", "profile", ["now" => $profile->toArray(), "before" => $profile->toArray()]);',
             '$this->settings->set("guard", "profile", array_map("strval", $profile->toArray()));',
             '$row = array_map("strval", $profile->toArray()); $this->settings->set("guard", "profile", json_encode($row));',
+            '$this->settings->set("guard", "profile", [...$profile->toArray(), ...$found]);',
+            '$this->settings->set("guard", "profile", [...$profile->toArray(), "seen" => time()]);',
+            '$this->settings->set("guard", "profile", ["profile" => $profile->toArray(), "tags" => array_map(static fn (Summary $s): array => $s->toArray(), $found)]);',
+            '$this->settings->set("guard", "profile", ["profile" => $profile->toArray(), "tags" => [new Summary()]]);',
             '$row[self::PROFILE] = $profile->toArray(); $this->settings->set("guard", "profile", $row);',
             '$this->settings->set("guard", "profile", $isNew ? $profile->toArray() : null);',
         ] as $write) {
@@ -157,6 +164,19 @@ final class RecordsInASettingDetectorTest extends TestCase
         self::assertSame(['set() at line 4 keeps Draft (remark)'], $said('$this->store->set("a", "b", $this->toArray());'));
         self::assertSame(['set() at line 4 keeps a list of Draft'], $said('$this->store->set("a", "b", array_map(static fn (self $d): array => $d->toArray(), $all));'));
         self::assertSame(['set() at line 4 keeps Order (remark)'], $said('$this->store->set("a", "b", $one->toArray());'));
+    }
+
+    /** Loops in loops, and a write in the value of another: each is gone through as often as it says something new. */
+    #[Test]
+    public function what_is_nested_deep_does_not_take_long(): void
+    {
+        $loops = str_repeat('foreach ($found as $one) { $rows[] = $this->last->toArray(); ', 24) . '$this->settings->set("guard", "incidents", $rows);' . str_repeat(' }', 24);
+        $writes = str_repeat('$this->settings->set("guard", "incidents", ', 24) . '[$this->last->toArray()]' . str_repeat(')', 24) . ';';
+        $from = hrtime(true);
+
+        self::assertCount(1, self::detect($loops));
+        self::assertCount(1, self::detect($writes));
+        self::assertLessThan(5.0, (hrtime(true) - $from) / 1e9);
     }
 
     #[Test]

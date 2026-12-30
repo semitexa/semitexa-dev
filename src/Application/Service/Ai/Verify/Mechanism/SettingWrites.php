@@ -154,14 +154,15 @@ final class SettingWrites
         foreach ($loop instanceof Stmt\For_ ? [...$loop->init, ...$loop->cond, ...$loop->loop] : [$loop instanceof Stmt\Foreach_ ? $loop->expr : $loop->cond] as $head) {
             $each = $this->value($head, $now)?->element();
         }
-        // Twice, for what one round leaves to the next.
-        for ($round = 0; $round < 2; $round++) {
+        // Until a round leaves nothing new to the next.
+        do {
+            $before = $now;
             $inside = clone $now;
             if ($loop instanceof Stmt\Foreach_) {
                 $this->assign($loop->valueVar, $each, [''], $inside);
             }
             $now = VariablesSoFar::join($now, $this->run($loop->stmts, $inside)) ?? $now;
-        }
+        } while ($now != $before);
 
         return $now;
     }
@@ -241,26 +242,30 @@ final class SettingWrites
         return $key instanceof Node\Scalar\String_ || $key instanceof Expr\ClassConstFetch || $key instanceof Expr\ConstFetch;
     }
 
-    /** An array of nothing but objects, and of others spread into it, is a list of them. */
+    /** An array of nothing but objects, and of others spread into it, is a list of them; the fields of one spread into it are none. */
     private function writtenOut(Expr\Array_ $array, VariablesSoFar $now): ?Kept
     {
         $kept = null;
-        $isList = true;
+        $objects = 0;
+        $others = 0;
         foreach ($array->items as $item) {
             $this->value($item->key, $now);
             $one = $this->value($item->value, $now);
-            $isList = $isList && ($item->unpack || ($one !== null && !self::isWrittenOut($item->key)));
+            if (!$item->unpack) {
+                $one === null || self::isWrittenOut($item->key) ? $others++ : $objects++;
+            }
             $kept = Kept::join($kept, $one);
         }
 
-        return $isList ? $kept?->inAList() : $kept;
+        return $objects > 0 && $others === 0 ? $kept?->inAList() : $kept;
     }
 
     private function called(Expr\FuncCall $call, VariablesSoFar $now): ?Kept
     {
         $name = $call->name instanceof Node\Name ? strtolower($call->name->getLast()) : '';
-        $first = self::argument($call, 0, 'callback');
-        if ($name === 'array_map' && $first !== null) {
+        $first = $call->args[self::place($call, 0, 'callback') ?? -1] ?? null;
+        if ($name === 'array_map' && $first instanceof Node\Arg) {
+            $first = $first->value;
             $given = $this->given(array_slice($call->args, 1), $now);
             $isHere = $first instanceof Expr\Closure || $first instanceof Expr\ArrowFunction;
             $made = $isHere ? $this->returnedBy($first, array_map(static fn (?Kept $list): ?Kept => $list?->element(), $given), $now) : $this->value($first, $now);
@@ -270,7 +275,7 @@ final class SettingWrites
         }
         $given = $this->given($call->args, $now);
         if ($name === 'array_push' || $name === 'array_unshift') {
-            $this->assign(new Expr\ArrayDimFetch(self::argument($call, 0, 'array') ?? new Expr\Array_()), Kept::join(...array_slice($given, 1)), [''], $now);
+            $this->assign(new Expr\ArrayDimFetch(($call->args[0] ?? null) instanceof Node\Arg ? $call->args[0]->value : new Expr\Array_()), Kept::join(...array_slice($given, 1)), [''], $now);
         }
 
         return in_array($name, self::PASS_ON, true) ? Kept::join(...$given) : null;
@@ -284,10 +289,10 @@ final class SettingWrites
         $method = $call->name instanceof Node\Identifier ? $call->name->toString() : '';
         $types = $call instanceof Expr\StaticCall ? [] : $this->types($of, $now);
         if (strtolower($method) === 'toarray' && $types !== []) {
-            return new Kept($types);
+            return Kept::one($types);
         }
         if (in_array(strtolower($method), ['set', 'setforuser'], true) && array_filter($types, static fn (string $type): bool => str_ends_with('\\' . $type, '\\SettingsStoreInterface')) !== []) {
-            $written = $this->value(self::argument($call, 2, 'value'), $now);
+            $written = $given[self::place($call, 2, 'value') ?? -1] ?? null;
             if ($written !== null) {
                 $this->writes[spl_object_id($call)] = ['line' => $call->getStartLine(), 'method' => $method, 'kept' => Kept::join($this->writes[spl_object_id($call)]['kept'] ?? null, $written) ?? $written];
             }
@@ -317,11 +322,12 @@ final class SettingWrites
         return array_map(fn (Node $one): ?Kept => $one instanceof Node\Arg ? $this->value($one->value, $now) : null, array_values($arguments));
     }
 
-    private static function argument(Expr\CallLike $call, int $place, string $name): ?Expr
+    /** Where among the arguments the one is that has this place, or this name. */
+    private static function place(Expr\CallLike $call, int $place, string $name): ?int
     {
-        foreach ($call->getRawArgs() as $i => $argument) {
+        foreach (array_values($call->getRawArgs()) as $i => $argument) {
             if ($argument instanceof Node\Arg && !$argument->unpack && ($argument->name === null ? $i === $place : $argument->name->toString() === $name)) {
-                return $argument->value;
+                return $i;
             }
         }
 
