@@ -837,13 +837,16 @@ final class PageCheckVerificationTest extends TestCase
         self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/theme-demo', 'run-1', [$css])->status, 'loaded: judged');
         self::assertSame(VerificationResult::STATUS_FAIL, $this->check('/theme-demo', 'run-1', [$css, 'src/modules/ThemeDemo/x.html.twig'])->status, 'a template changed too: the page can show it');
 
-        // REGRESSION (review dev#216): loaded in light only is not loaded; another module's file of the same name is not this one.
+        // REGRESSION (review dev#216): loaded in one mode only is not loaded; another module's file of the same name is not this one.
         $platform = 'packages/semitexa-platform-ui/src/Application/Static/css/components.css';
         $this->seen('/both', ['light' => [200, []], 'dark' => [200, []]]);
         $both = json_decode((string) file_get_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/both')), true);
-        $both['modes']['light']['stylesheets'] = ['http://localhost/assets/platform-ui/css/components.css?v=1'];
-        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/both'), json_encode($both));
-        self::assertSame(VerificationResult::STATUS_INCOMPLETE, $this->check('/both', 'run-1', [$platform])->status, 'dark did not load it');
+        foreach (['light', 'dark'] as $mode) {
+            $one = $both;
+            $one['modes'][$mode]['stylesheets'] = ['http://localhost/assets/platform-ui/css/components.css?v=1'];
+            file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/both'), json_encode($one));
+            self::assertSame(VerificationResult::STATUS_INCOMPLETE, $this->check('/both', 'run-1', [$platform])->status, "only {$mode} loaded it");
+        }
         $this->seen('/other', ['light' => [200, []], 'dark' => [200, []]], ['http://localhost/assets/shop/components.css']);
         self::assertSame(VerificationResult::STATUS_INCOMPLETE, $this->check('/other', 'run-1', [$platform])->status, 'a components.css of another directory');
         $this->seen('/skin', ['light' => [200, []], 'dark' => [200, []]], ['http://localhost/assets/skins/default/tokens.css']);
