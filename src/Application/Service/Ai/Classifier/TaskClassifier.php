@@ -198,7 +198,11 @@ final class TaskClassifier
     private function askedFirst(array $written): ?string
     {
         $verbs = array_merge(...array_map(static fn (Recipe $recipe): array => $recipe->verbs, RecipeRegistry::all()));
-        foreach ($written as $word) {
+        foreach ($written as $i => $word) {
+            // What follows is what the thing asked for is about: "tests for the upgrade history" asks for no upgrade.
+            if ($i > 0 && in_array($word, ['for', 'of', 'about', 'that', 'which', 'with'], true)) {
+                break;
+            }
             foreach ($this->tokenize($word) as $token) {
                 // "documents" is a noun, though its singular is a verb too.
                 if (in_array($token, $verbs, true) && $word !== $token . 's') {

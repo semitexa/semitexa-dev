@@ -116,6 +116,10 @@ final class ShippedToolsTest extends TestCase
             'store documents in the database' => 'keep_records',
             'a database table of documents to keep' => 'keep_records',
             'keep a record of every upgrade in a table' => 'keep_records',
+            // What follows "for" is what it is about.
+            'unit tests for upgrade history' => 'add_test',
+            'phpunit tests of the migrate command' => 'add_test',
+            'for each handler document the phpunit unit tests' => 'document_or_explain',
             'write a unit test for the migration' => 'add_test',
         ] as $task => $recipe) {
             self::assertSame($recipe, (new TaskClassifier())->classify($task)->recipe->id, $task);
