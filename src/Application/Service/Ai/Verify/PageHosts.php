@@ -58,10 +58,24 @@ final class PageHosts
     public static function tenantOf(?string $host): ?string
     {
         $host ??= self::baseHost();
-        foreach (getenv() ?: [] as $name => $domains) {
-            if ($host !== '' && preg_match('/^TENANT_([A-Z0-9_]+?)_(?:PUBLIC_)?DOMAINS?$/', (string) $name, $m) === 1 && in_array($host, array_map(self::asCompared(...), explode(',', (string) $domains)), true)) {
-                return strtolower($m[1]);
+        $dotted = null;
+        foreach ($host === '' ? [] : (getenv() ?: []) as $name => $domains) {
+            if (preg_match('/^TENANT_([A-Z0-9_]+?)_(?:PUBLIC_)?DOMAINS?$/', (string) $name, $m) !== 1) {
+                continue;
             }
+            foreach (explode(',', (string) $domains) as $written) {
+                if (self::asCompared($written) !== $host) {
+                    continue;
+                }
+                // As DomainStrategy: of `shop.test` and `shop.test.` the one written plainly has the host.
+                if (!str_ends_with(explode(':', trim($written), 2)[0], '.')) {
+                    return strtolower($m[1]);
+                }
+                $dotted ??= strtolower($m[1]);
+            }
+        }
+        if ($dotted !== null) {
+            return $dotted;
         }
         $under = self::asCompared((string) getenv('TENANCY_BASE_DOMAIN'));
         if ($under !== '' && str_ends_with($host, '.' . $under)) {

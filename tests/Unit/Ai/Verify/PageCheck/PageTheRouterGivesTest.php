@@ -70,6 +70,8 @@ final class PageTheRouterGivesTest extends TestCase implements ServedPerSiteInte
         yield 'one of several of a tenant' => ['club-two.test', 'club'];
         yield 'one that is written with its port' => ['club-three.test', 'club'];
         yield 'one that is written to its end' => ['club-four.test', 'club'];
+        yield 'one that another writes to its end' => ['shop.test', 'shop'];
+        yield 'and the other way round' => ['both.test', 'club'];
         yield 'under the base domain' => ['club.sites.test', 'club'];
         yield 'two labels under it' => ['a.club.sites.test', null];
         yield 'the base domain itself' => ['sites.test', ''];
@@ -82,10 +84,12 @@ final class PageTheRouterGivesTest extends TestCase implements ServedPerSiteInte
     #[DataProvider('hosts')]
     public function a_host_is_whose_the_environment_says(?string $host, ?string $tenant): void
     {
-        putenv('TENANT_CLUB_DOMAINS=club-one.test, Club-Two.test, club-three.test:9502,club-four.test.');
+        putenv('TENANT_SHOP_DOMAINS=both.test.:9502');
+        putenv('TENANT_CLUB_DOMAINS=club-one.test, Club-Two.test, club-three.test:9502,club-four.test.,shop.test.,both.test');
         try {
             self::assertSame($tenant, PageHosts::tenantOf($host));
         } finally {
+            putenv('TENANT_SHOP_DOMAINS');
             putenv('TENANT_CLUB_DOMAINS');
         }
     }
