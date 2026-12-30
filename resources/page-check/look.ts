@@ -57,6 +57,7 @@ export async function look(page: Page): Promise<string[]> {
         };
         // A rule that names a token is not yet a page drawn with it: the rule may be for print, or another one may win.
         // So the same rule is put after it with one value and then with another, and where that is seen, it is drawn.
+        // Two values may be seen as one, such as widths below a min-width: what is there without them is looked at too.
         const PAIRS = [['7px', '9px'], ['rgb(1, 2, 3)', 'rgb(4, 5, 6)'], ['0.3', '0.6'], ['3', '5'], ['serif', 'monospace'], ['dotted', 'dashed'], ['1px 2px 3px rgb(1, 2, 3)', '4px 5px 6px rgb(1, 2, 3)'],
             ['none', 'linear-gradient(rgb(1, 2, 3), rgb(4, 5, 6))'], ['scale(0.3)', 'scale(0.6)'], ['blur(3px)', 'blur(5px)'], ['"a"', '"b"'], ['block', 'flex'], ['underline', 'overline'], ['uppercase', 'lowercase'], ['left', 'right']];
         const pairs = new Map<string, string[] | undefined>();
@@ -75,8 +76,8 @@ export async function look(page: Page): Promise<string[]> {
             if (open.every(({ at }) => at.length === 0)) return;
             const parent = (rule.parentRule ?? rule.parentStyleSheet) as CSSGroupingRule;
             const after = Array.from(parent.cssRules).indexOf(rule) + 1;
-            const seen = [0, 1].map((which) => {
-                const values = uses.flatMap(({ longhands }) => longhands).filter((longhand) => pairOf(longhand) !== undefined)
+            const seen = [-1, 0, 1].map((which) => {
+                const values = (which < 0 ? [] : uses).flatMap(({ longhands }) => longhands).filter((longhand) => pairOf(longhand) !== undefined)
                     .map((longhand) => `${longhand}:${pairOf(longhand)?.[which]}${rule.style.getPropertyPriority(longhand) === '' ? '' : '!important'}`);
                 parent.insertRule(`${rule.selectorText}{${values.join(';')}}`, after);
                 try {
@@ -86,7 +87,7 @@ export async function look(page: Page): Promise<string[]> {
                 }
             });
             open.forEach(({ at }, use) => at.forEach(({ missing }, i) => {
-                if (seen[0][use][i] !== seen[1][use][i]) missing.forEach((token) => unset.add(token));
+                if (new Set(seen.map((as) => as[use][i])).size > 1) missing.forEach((token) => unset.add(token));
             }));
         };
         for (const sheet of Array.from(document.styleSheets)) {

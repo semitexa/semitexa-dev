@@ -69,6 +69,7 @@ for (const [what, css, said] of [
     ['a token in a declaration another one overrides', ':root{--ui-surface-page:#fff}.card{padding:var(--ui-gap)}.card{padding:16px}', []],
     ['a token in one that overrides another', ':root{--ui-surface-page:#fff}.card{padding:16px}.card{padding:var(--ui-gap)}', SAYS(1, '--ui-gap')],
     ['a token in a part of a shorthand that stays', ':root{--ui-surface-page:#fff}.card{padding:var(--ui-gap)}.card{padding-left:16px}', SAYS(1, '--ui-gap')],
+    ['a width below the least one', ':root{--ui-surface-page:#fff}.card{min-width:100px;width:var(--ui-width)}', SAYS(1, '--ui-width')],
     ['two tokens in one declaration', ':root{--ui-surface-page:#fff}.card{padding:var(--ui-a) var(--ui-b)}', SAYS(2, '--ui-a')],
     ['two of two kinds', ':root{--ui-surface-page:#fff}.card{border:var(--ui-width) solid var(--ui-colour)}', SAYS(2, '--ui-colour')],
     ['two in one that is overridden', ':root{--ui-surface-page:#fff}.card{padding:var(--ui-a) var(--ui-b)}main .card{padding:16px}', []],
