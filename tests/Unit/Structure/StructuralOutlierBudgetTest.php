@@ -136,7 +136,9 @@ final class StructuralOutlierBudgetTest extends TestCase
         // shared one body, now comparison(), which also marks a LikePattern's
         // clause for its ESCAPE '!' (SQLite has no default LIKE escape, so an
         // escaped search matched nothing).
-        'semitexa-orm/src/Query/ResourceModelQuery.php' => [60, 1187],
+        // 1187 -> 1124 on 2026-12-30: how a condition and an ORDER BY are written for
+        // the database is Query/ColumnSql, which a text search on SQLite needed.
+        'semitexa-orm/src/Query/ResourceModelQuery.php' => [60, 1124],
         // 917 -> 934 on 2026-09-26, NO NEW METHOD: the connect circuit breaker
         // (fail fast while the database is down) is wired through here, and
         // shutdown() now resets it so the next connect is a real attempt.
@@ -423,21 +425,6 @@ final class StructuralOutlierBudgetTest extends TestCase
         // CatalogPromptDeclarations was already cut along that line.
         'semitexa-dev/src/Application/Service/Ai/Verify/Mechanism/HeredocPromptDetector.php' => [20, 715],
         'semitexa-dev/src/Application/Service/Ai/Verify/Structure/ModuleStructureValidator.php' => [22, 1092],
-        // 865 -> 882 on 2026-09-18, seventeen lines, NO new method: the
-        // SqlIdentifier sweep, which costs most here because the DDL builders
-        // interpolate several identifiers per statement AND carry a dialect —
-        // SqlIdentifier::quote($name, $q) with the ANSI quote on the SQLite
-        // branch. A "CREATE TABLE `%s`" that was one interpolated string is now
-        // a quote call and a concatenation.
-        //
-        // The last two of the seventeen came from a self-review, and are the
-        // reason this number was recorded twice: the sweep left four
-        // "ALTER TABLE {$q}{$name}{$q}" behind, and the rule guarding it
-        // reported the tree clean because it only read String_ nodes. An
-        // interpolated string is a different node, and one that carries no
-        // literal backtick at all when the quote character lives in $q.
-        // 20/817 -> 18/767 on 2026-12-29: ForeignKeyPlan plans the foreign keys.
-        'semitexa-orm/src/Application/Service/Sync/SyncEngine.php' => [18, 767],
         // 912 -> 915 on 2026-09-06: the `?cursor=` parameter became conditional
         // on the route's declared pagination modes, and turning one unconditional
         // statement into an if costs two lines that no wording can remove. No new
