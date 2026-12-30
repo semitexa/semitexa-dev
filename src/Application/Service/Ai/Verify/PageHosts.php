@@ -59,11 +59,11 @@ final class PageHosts
     {
         $host ??= self::baseHost();
         foreach (getenv() ?: [] as $name => $domains) {
-            if ($host !== '' && preg_match('/^TENANT_([A-Z0-9_]+?)_(?:PUBLIC_)?DOMAINS?$/', (string) $name, $m) === 1 && in_array($host, array_map(static fn (string $domain): string => strtolower(trim($domain)), explode(',', (string) $domains)), true)) {
+            if ($host !== '' && preg_match('/^TENANT_([A-Z0-9_]+?)_(?:PUBLIC_)?DOMAINS?$/', (string) $name, $m) === 1 && in_array($host, array_map(self::asCompared(...), explode(',', (string) $domains)), true)) {
                 return strtolower($m[1]);
             }
         }
-        $under = strtolower(trim((string) getenv('TENANCY_BASE_DOMAIN')));
+        $under = self::asCompared((string) getenv('TENANCY_BASE_DOMAIN'));
         if ($under !== '' && str_ends_with($host, '.' . $under)) {
             $tenant = substr($host, 0, -strlen($under) - 1);
 
@@ -71,6 +71,12 @@ final class PageHosts
         }
 
         return $host !== '' && ($host === $under || !str_contains($host, '.') || self::ipv4Literal($host)) ? '' : null;
+    }
+
+    /** A configured host as the running site compares it: without its port, and without the dot that says it is complete. */
+    private static function asCompared(string $host): string
+    {
+        return rtrim(explode(':', strtolower(trim($host)), 2)[0], '.');
     }
 
     /**

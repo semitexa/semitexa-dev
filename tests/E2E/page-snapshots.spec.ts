@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compare } from '../../resources/page-check/compare';
 import { hasAccount } from '../../resources/page-check/sign-in';
-import { directoryOf, file, take, type Compared } from '../../resources/page-check/snapshots';
+import { directoryOf, file, inWords, take, type Compared } from '../../resources/page-check/snapshots';
 
 /** The pictures of a change (resources/page-check/snapshots.ts), of a site that this file serves by itself. */
 const PARAGRAPH = '<p style="height:60px;margin:0 0 20px">A room by the sea, from Monday to Friday.</p>';
@@ -128,6 +128,42 @@ test('where something was taken away there is a line', async ({ browser }) => {
     expect(seen.light.areas?.[0].y).toBeLessThanOrEqual(100);
 });
 
+test('content that ended where the window did is no empty end of the longer page', async ({ browser }) => {
+    const seen = await change(browser, '<div style="height:900px;background:#c00"></div>', '<div style="height:800px;background:#c00"></div>');
+
+    expect(seen.light).toMatchObject({ changed: true });
+    expect(seen.light.areas).toHaveLength(1);
+    expect(seen.light.areas?.[0].height).toBe(0);
+});
+
+test('a page that got shorter than its window, or longer, has not changed at its empty end', async ({ browser }) => {
+    const empty = '<div style="height:40px"></div>';
+    const [end, few, many] = [PARAGRAPH.replace('sea', 'lake') + empty, BUTTON('#246'), BUTTON('#246').repeat(12)];
+    const shorter = await change(browser, PARAGRAPH.repeat(3) + many + end, PARAGRAPH.repeat(3) + few + end);
+    const longer = await change(browser, PARAGRAPH.repeat(3) + few + end, PARAGRAPH.repeat(3) + many + end);
+
+    expect(shorter.light.areas).toHaveLength(1);
+    expect(shorter.light.areas?.[0]).toMatchObject({ x: 0, width: 1280, height: 0 });
+    expect(shorter.light.areas?.[0].y, 'above the last paragraph').toBeLessThanOrEqual(240 + 48);
+    expect(longer.light.areas).toHaveLength(1);
+    expect(longer.light.areas?.[0]).toMatchObject({ x: 0, width: 1280 });
+    expect((longer.light.areas?.[0].y ?? 0) + (longer.light.areas?.[0].height ?? 0), 'above the last paragraph').toBeLessThanOrEqual(240 + 12 * 48 + 8);
+});
+
+test('what was taken away beside a shade nobody sees has its line', async ({ browser }) => {
+    const strip = (colour: string) => `<div style="height:80px;background:${colour}"></div>`;
+    const seen = await change(browser, PARAGRAPH + strip('rgb(100,100,100)') + strip('#c00') + PARAGRAPH, PARAGRAPH + strip('rgb(101,100,100)') + PARAGRAPH);
+
+    expect(seen.light).toMatchObject({ changed: true, areas: [{ x: 0, y: 160, width: 1280, height: 0 }] });
+});
+
+test('a page that no longer goes past the right edge has a line there', async ({ browser }) => {
+    const half = (width: number) => `<div style="width:${width}px;height:100px;background:linear-gradient(90deg,#246 1280px,#c00 1280px)"></div>`;
+    const seen = await change(browser, half(1600), half(1280));
+
+    expect(seen.light).toMatchObject({ changed: true, areas: [{ x: 1280, y: 0, width: 0, height: 800 }] });
+});
+
 test('a page that tells the time has not changed by it', async ({ browser }) => {
     const clock = '<p id="now"></p><script>now.textContent = new Date().toISOString() + " " + Date.now()</script>';
     const seen = await change(browser, PARAGRAPH + clock, PARAGRAPH + clock);
@@ -173,6 +209,18 @@ test('a page that breaks, one that is none and one that is not reached are each 
     expect(nobody.dark.picture).toBeUndefined();
     expect(nobody.dark.note).toContain('ERR_');
     expect((await file(browser, { path: '/shop', host: '' }, out)).dark).toMatchObject({ note: 'not compared: there is no picture of one side' });
+});
+
+test('two pictures of a sign-in page do not say that the page behind it is the same', async ({ browser }) => {
+    test.skip(hasAccount, 'an account would be sent, and refused');
+    answer = ({ url }) => (url === '/login' ? { body: page('<form method="post" action="/login"><input type="password" name="password"></form>') } : { status: 302, headers: { location: '/login' } });
+    const desk = { path: '/desk', host: '' };
+    for (const side of ['before', 'after'] as const) await take(browser, desk, side, base, out);
+    const seen = await file(browser, desk, out);
+
+    expect(seen.light.changed).toBeUndefined();
+    expect(inWords(seen)).toContain('/desk: light not compared: the page asks for a sign-in');
+    expect(existsSync(join(out, seen.light.after?.picture ?? 'none')), 'the picture stays, to see why').toBe(true);
 });
 
 test('a site is signed in to once', async ({ browser }) => {

@@ -3,7 +3,9 @@ import { lookup as resolve } from 'node:dns';
 import { lookup } from 'node:dns/promises';
 import { request as http } from 'node:http';
 import { request as https } from 'node:https';
-import { isIP } from 'node:net';
+import { existsSync } from 'node:fs';
+import { BlockList, isIP } from 'node:net';
+import { networkInterfaces } from 'node:os';
 
 // A page behind a sign-in is opened as this account: the one the E2E specs use. Without it a change
 // that only such a page shows never got a verdict (tk-verify-pages-behind-a-sign-in).
@@ -27,6 +29,30 @@ export function scrubUrl(url: string, asked = ''): string {
     return query === -1 ? url : url.slice(0, query) + scrub(url.slice(query));
 }
 
+type Networks = { address: string; cidr: string | null }[];
+
+/**
+ * Whether the way to an address goes through nothing but this machine: it is one of its own, or, in a container, one
+ * of a network the container is on. Another address of a home or an office network is a machine whose traffic others
+ * there can read.
+ */
+export function staysHere(
+    address: string,
+    own: Networks = Object.values(networkInterfaces()).flatMap((of) => of ?? []),
+    inContainer = existsSync('/.dockerenv') || existsSync('/run/.containerenv'),
+): boolean {
+    const kind = (of: string): 'ipv4' | 'ipv6' => (isIP(of) === 6 ? 'ipv6' : 'ipv4');
+    const here = new BlockList();
+    here.addSubnet('127.0.0.0', 8, 'ipv4');
+    here.addAddress('::1', 'ipv6');
+    for (const { address: mine, cidr } of own) {
+        here.addAddress(mine, kind(mine));
+        if (inContainer && cidr !== null) here.addSubnet(mine, Number(cidr.split('/')[1]), kind(mine));
+    }
+
+    return isIP(address) !== 0 && here.check(address, kind(address));
+}
+
 /**
  * Whether what is typed there stays unread on the way: https, or plain http to an address of this
  * machine or its containers' network. A tenant's host is the base URL's server too (hostRules()).
@@ -34,7 +60,7 @@ export function scrubUrl(url: string, asked = ''): string {
 async function privateWay(opened: URL, base: string): Promise<boolean> {
     if (opened.protocol === 'https:') return true;
     const found = await lookup(new URL(base).hostname.replace(/^\[|\]$/g, ''), { all: true }).catch(() => []);
-    return found.length > 0 && found.every(({ address }) => /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address) || address === '::1' || /^f[cd]/i.test(address));
+    return found.length > 0 && found.every(({ address }) => staysHere(address));
 }
 
 /** The form that asks for a password, as the browser would send it, with nothing typed into it. */

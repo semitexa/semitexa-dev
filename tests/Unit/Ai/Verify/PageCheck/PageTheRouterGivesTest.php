@@ -68,6 +68,8 @@ final class PageTheRouterGivesTest extends TestCase implements ServedPerSiteInte
     {
         yield 'the domain of a tenant' => ['shop.test', 'shop'];
         yield 'one of several of a tenant' => ['club-two.test', 'club'];
+        yield 'one that is written with its port' => ['club-three.test', 'club'];
+        yield 'one that is written to its end' => ['club-four.test', 'club'];
         yield 'under the base domain' => ['club.sites.test', 'club'];
         yield 'two labels under it' => ['a.club.sites.test', null];
         yield 'the base domain itself' => ['sites.test', ''];
@@ -80,7 +82,7 @@ final class PageTheRouterGivesTest extends TestCase implements ServedPerSiteInte
     #[DataProvider('hosts')]
     public function a_host_is_whose_the_environment_says(?string $host, ?string $tenant): void
     {
-        putenv('TENANT_CLUB_DOMAINS=club-one.test, Club-Two.test');
+        putenv('TENANT_CLUB_DOMAINS=club-one.test, Club-Two.test, club-three.test:9502,club-four.test.');
         try {
             self::assertSame($tenant, PageHosts::tenantOf($host));
         } finally {
@@ -141,13 +143,29 @@ final class PageTheRouterGivesTest extends TestCase implements ServedPerSiteInte
         self::assertSame(['/connect was NOT opened: it would show page.css, but its payload is not served on this site (isServedOn())'], $this->unopened($routes, self::class));
     }
 
-    /** No record named for it would open it: the address of every record is another route's. */
+    /** @return iterable<string, array{array<string, string>, array<string, string>, bool}> what the slug has to be: of the route in front, of the one behind it, and whether the one behind is never reached */
+    public static function parameters(): iterable
+    {
+        yield 'any and any' => [[], [], true];
+        yield 'any and a number' => [[], ['slug' => '\\d+'], true];
+        yield 'the same' => [['slug' => '\\d+'], ['slug' => '\\d+'], true];
+        yield 'a number, and any' => [['slug' => '\\d+'], [], false];
+        yield 'a number, and a word' => [['slug' => '\\d+'], ['slug' => '[a-z]+'], false];
+    }
+
+    /**
+     * No record named for it would open it where the address of every record is another route's.
+     *
+     * @param array<string, string> $front
+     * @param array<string, string> $behind
+     */
     #[Test]
-    public function a_page_with_a_parameter_that_nobody_gets_asks_for_no_record(): void
+    #[DataProvider('parameters')]
+    public function a_page_with_a_parameter_that_nobody_gets_asks_for_no_record(array $front, array $behind, bool $isHidden): void
     {
         $root = sys_get_temp_dir() . '/page-given-' . bin2hex(random_bytes(4));
         $template = static fn (string $module): string => "src/modules/{$module}/src/Application/View/templates/pages/one.html.twig";
-        $routes = array_map(static fn (array $route): array => ['template' => "@project-layouts-{$route['module']}/pages/one.html.twig"] + $route, $this->listed([self::route('Site', '/news/{slug}'), self::route('Blog', '/news/{slug}')]));
+        $routes = array_map(static fn (array $route): array => ['template' => "@project-layouts-{$route['module']}/pages/one.html.twig"] + $route, $this->listed([['requirements' => $front] + self::route('Site', '/news/{slug}'), ['requirements' => $behind] + self::route('Blog', '/news/{slug}')]));
         $said = static fn (string $module): array => array_map(static fn (VerificationTarget $t): mixed => $t->commandInput['unopened'] ?? null, PageCheckTargets::of([new ChangedFile($template($module), ChangedFile::KIND_TEMPLATE)], VerificationPlan::SCOPE_STANDARD, $routes, new PageUsers($root, $routes)));
         try {
             foreach (['Site', 'Blog'] as $module) {
@@ -155,8 +173,9 @@ final class PageTheRouterGivesTest extends TestCase implements ServedPerSiteInte
                 file_put_contents("{$root}/{$template($module)}", '<b></b>');
             }
 
-            self::assertSame(['/news/{slug} was NOT opened: it renders one.html.twig, and its address needs a record. Name one that exists here in ' . NamedPages::SETTING], $said('Site'));
-            self::assertSame(['/news/{slug} was NOT opened: it would show one.html.twig, but the router gives that address to Site'], $said('Blog'));
+            $asksForOne = ['/news/{slug} was NOT opened: it renders one.html.twig, and its address needs a record. Name one that exists here in ' . NamedPages::SETTING];
+            self::assertSame($asksForOne, $said('Site'));
+            self::assertSame($isHidden ? ['/news/{slug} was NOT opened: it would show one.html.twig, but the router gives that address to Site'] : $asksForOne, $said('Blog'));
         } finally {
             exec('rm -rf ' . escapeshellarg($root));
         }
@@ -171,6 +190,37 @@ final class PageTheRouterGivesTest extends TestCase implements ServedPerSiteInte
 
         self::assertSame(['page:/'], array_map(static fn (VerificationTarget $t): string => $t->id, $targets));
         self::assertTrue(PageCheckTargets::isOpened($targets[0]));
+    }
+
+    /** A package's page that nobody gets stood for the pages that use the package, and none was opened. */
+    #[Test]
+    public function a_packages_page_that_nobody_gets_stands_for_no_page_that_uses_it(): void
+    {
+        $root = sys_get_temp_dir() . '/page-kit-' . bin2hex(random_bytes(4));
+        $css = 'packages/semitexa-kit/src/Application/Static/css/kit.css';
+        $files = [
+            'packages/semitexa-kit/composer.json' => '{"name": "semitexa/kit", "extra": {"semitexa-module": {"template_alias": "kit"}}}',
+            'packages/semitexa-kit/src/Application/View/templates/layout.html.twig' => '<b></b>',
+            'src/modules/Site/src/Application/View/templates/pages/gallery.html.twig' => '{% extends "@kit/layout.html.twig" %}',
+        ];
+        $targets = function (bool $usesIt) use ($root, $css): array {
+            $gallery = $usesIt ? '@project-layouts-Site/pages/gallery.html.twig' : '';
+            $routes = array_map(static fn (array $r): array => $r['path'] === '/gallery' ? ['template' => $gallery] + $r : $r, $this->listed([self::route('Site', '/'), self::route('semitexa-kit', '/'), self::route('Site', '/gallery')]));
+
+            return array_map(static fn (VerificationTarget $t): mixed => $t->commandInput['unopened'] ?? $t->id, PageCheckTargets::of([new ChangedFile($css, ChangedFile::KIND_STYLESHEET)], VerificationPlan::SCOPE_STANDARD, $routes, new PageUsers($root, $routes)));
+        };
+        $told = '/ was NOT opened: it would show kit.css, but the router gives that address to Site';
+        try {
+            foreach ($files as $file => $text) {
+                is_dir(\dirname("{$root}/{$file}")) || mkdir(\dirname("{$root}/{$file}"), 0777, true);
+                file_put_contents("{$root}/{$file}", $text);
+            }
+
+            self::assertSame(['page:/gallery', $told], $targets(true), 'the page on its layout');
+            self::assertSame(['page:/', 'page:/gallery', $told], $targets(false), 'no page is known to use it: the project\'s own');
+        } finally {
+            exec('rm -rf ' . escapeshellarg($root));
+        }
     }
 
     /**

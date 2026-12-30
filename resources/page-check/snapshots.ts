@@ -101,6 +101,12 @@ async function compared(browser: Browser, entry: Entry, out: string): Promise<Co
             if (before !== undefined && after !== undefined) seen.note = 'not compared: there is no picture of one side';
             continue;
         }
+        // Two pictures of the sign-in page say nothing of the page behind it.
+        const unseen = is.note ?? was.note;
+        if (unseen !== undefined) {
+            seen.note = `not compared: ${unseen}`;
+            continue;
+        }
         const pictures = [readFileSync(join(out, was.picture)), readFileSync(join(out, is.picture))] as const;
         const context = await browser.newContext();
         try {

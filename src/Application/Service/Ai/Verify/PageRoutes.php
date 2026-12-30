@@ -124,13 +124,34 @@ final class PageRoutes
      */
     private static function hiddenBy(array $route, string $path, array $all, ?ModuleRegistry $modules): array
     {
-        $taken = self::takenOn(PageHosts::forModule(self::moduleOf($route, $modules)), NamedPages::answering($path, $all), $route);
+        $there = NamedPages::answering($path, $all);
+        if (str_contains($path, '{')) {
+            // Another route of this very address is in front of this one only where it takes every value this one takes.
+            $there = array_values(array_filter($there, static fn (array $other): bool => array_diff_assoc(self::asksOf($other), self::asksOf($route)) === []));
+        }
+        $taken = self::takenOn(PageHosts::forModule(self::moduleOf($route, $modules)), $there, $route);
         if ($taken === null) {
             return ['hidden' => self::nobodyOpens($route)];
         }
         $class = is_string($taken['class'] ?? null) ? $taken['class'] : '';
 
         return $class === ($route['class'] ?? '') ? [] : ['hidden' => 'the router gives that address to ' . ($class !== '' ? $class : 'another route')];
+    }
+
+    /**
+     * @param array<string, mixed> $route
+     * @return array<string, string> parameter => what its value has to look like
+     */
+    private static function asksOf(array $route): array
+    {
+        $asks = [];
+        foreach (is_array($route['requirements'] ?? null) ? $route['requirements'] : [] as $name => $pattern) {
+            if (is_string($pattern)) {
+                $asks[(string) $name] = $pattern;
+            }
+        }
+
+        return $asks;
     }
 
     /** @param array<string, mixed> $route */

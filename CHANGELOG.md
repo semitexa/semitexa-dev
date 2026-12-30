@@ -16,6 +16,7 @@ It begins with 2026.12.30.0435; what earlier releases changed is in their tags a
 ### Fixed
 - `ai:verify` said that it had opened a page in light and dark although an account's theme, or one kept by the browser, had shown it in one of them both times. The page is now held in the mode it is checked in. A site with one mode names it in its HTML, `<html data-skin-mode="light">`; the result then says that only this mode was seen.
 - Where two routes have one address, as with several tenants, `ai:verify` could open the page of the other route and pass a change that nobody had looked at. It asks which page the router gives there now. A changed page that visitors do not get at its address is reported as not opened, with the reason and, for a tenant without a known domain, the variable to set.
+- The page check sent the account of `CMS_E2E_EMAIL` over plain http to any private address, so also to another machine of an office network. Plain http is for this machine and, where the check runs in a container, for its containers' network. **Check** `PLAYWRIGHT_BASE_URL`: a site on another machine needs https now, or its pages behind a sign-in are reported as not checked.
 
 ## 2026.12.30.0435 — 2026-12-30
 

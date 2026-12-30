@@ -781,6 +781,8 @@ final class PageCheckVerificationTest extends TestCase
         yield 'each in its turn' => [['shown' => 'light', 'chosen' => null], ['shown' => 'dark', 'chosen' => 'light'], [], '/os opened in light and dark: no contrast, label or skin finding'];
         yield 'a page that names no mode' => [['shown' => null], ['shown' => null], [], '/os opened in light and dark: no contrast, label or skin finding'];
         yield 'a site of one mode' => [['shown' => 'dark', 'chosen' => null], ['shown' => 'dark', 'chosen' => null], [], '/os opened in light and dark, and showed its dark mode both times: no contrast, label or skin finding'];
+        yield 'a site of one mode with a finding' => [['shown' => 'dark', 'chosen' => null], ['shown' => 'dark', 'chosen' => null], ['color-contrast x3'], '/os — light: color-contrast x3 (it showed its dark mode both times)'];
+        yield 'a script that goes against the browser' => [['shown' => 'light', 'chosen' => 'dark'], ['shown' => 'dark', 'chosen' => 'light'], ['color-contrast x3'], '/os — light: color-contrast x3 (in light its script had chosen dark, and in dark its script had chosen light)'];
         yield 'a finding in the mode nobody had chosen' => [['shown' => 'light', 'chosen' => 'dark'], ['shown' => 'dark', 'chosen' => null], ['color-contrast x3'], '/os — light: color-contrast x3 (in light its script had chosen dark; a site with that mode alone names it in the page: <html data-skin-mode="dark">)'];
         yield 'neither is a mode' => [['shown' => ['x'], 'chosen' => 'sepia'], ['shown' => ['x'], 'chosen' => 3], ['color-contrast x3'], '/os — light: color-contrast x3'];
     }

@@ -116,7 +116,7 @@ final class PageUsers
      */
     public function builtOnRoutes(string $file): array
     {
-        if (preg_match('#^((?:packages/semitexa-|vendor/semitexa/)([^/]+))/#', $file, $m) !== 1 || in_array('semitexa-' . $m[2], array_column(array_filter($this->routes, static fn (array $r): bool => !isset($r['problem']) && !str_contains($r['path'], '{')), 'module'), true)) {
+        if (preg_match('#^((?:packages/semitexa-|vendor/semitexa/)([^/]+))/#', $file, $m) !== 1 || in_array('semitexa-' . $m[2], array_column(array_filter($this->routes, static fn (array $r): bool => !isset($r['problem']) && !isset($r['hidden']) && !str_contains($r['path'], '{')), 'module'), true)) {
             return [];
         }
         [$aliases, $assetModules] = $this->namesOf($this->projectRoot . '/' . $m[1]);

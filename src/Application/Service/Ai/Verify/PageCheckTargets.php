@@ -190,17 +190,22 @@ final class PageCheckTargets
         $package = preg_match('#^(?:packages/semitexa-|vendor/semitexa/)([^/]+)/#', $file, $p) === 1 ? 'semitexa-' . $p[1] : null;
         $module = preg_match('#^src/modules/([^/]+)/#', $file, $m) === 1 ? $m[1] : null;
         // Its own pages first: six other modules' pages passing said nothing about a demo template (review dev#216).
-        $mine = $of($module ?? $package);
+        $own = $of($module ?? $package);
         // The pages whose templates hold the changed one, or use its package when that has no route:
         // a package's eight shortest paths were its blog, which answers from another site.
         // PageUsers names the routes themselves, so of two tenants' routes on one path only the
         // one whose chain matched is opened (review, dev#392).
         $in = static fn (array $matched): array => array_values(array_filter($usable, static fn (array $r): bool => in_array($r, $matched, true)));
         $rendering = $users !== null ? $in($users->renderingRoutes($file)) : [];
-        $chosen = $rendering !== [] || $users === null ? $rendering : $in($users->builtOnRoutes($file));
-        $mine = $chosen !== [] ? $chosen : $mine;
+        $using = $rendering !== [] || $users === null ? [] : $in($users->builtOnRoutes($file));
+        $chosen = $rendering !== [] ? $rendering : self::given($using);
+        $mine = $chosen !== [] ? $chosen : self::given($own);
         if ($mine === [] && $module === null) {
-            $mine = array_values(array_filter($usable, static fn (array $r): bool => !str_starts_with($r['module'], 'semitexa-') && !isset($r['hidden'])));
+            $mine = self::given(array_values(array_filter($usable, static fn (array $r): bool => !str_starts_with($r['module'], 'semitexa-'))));
+        }
+        if ($rendering === []) {
+            // A page nobody gets is told of, and stands for none that somebody does.
+            array_push($mine, ...array_filter([...$own, ...$using], static fn (array $r): bool => isset($r['hidden'])));
         }
         // One route per path and module; the shortest paths first: a section's front page shows more of its layout than a leaf.
         $unique = [];
@@ -213,6 +218,17 @@ final class PageCheckTargets
         usort($mine, static fn (array $a, array $b): int => [substr_count($a['path'], '/'), strlen($a['path']), $a['path'], $a['module']] <=> [substr_count($b['path'], '/'), strlen($b['path']), $b['path'], $b['module']]);
 
         return [$mine, $chosen !== []];
+    }
+
+    /**
+     * Those that a visitor gets at their address.
+     *
+     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, hidden?: string, problem?: string, blocks?: bool}> $routes
+     * @return list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, hidden?: string, problem?: string, blocks?: bool}>
+     */
+    private static function given(array $routes): array
+    {
+        return array_values(array_filter($routes, static fn (array $r): bool => !isset($r['hidden'])));
     }
 
     /** A page a browser can open as it is: no parameter, not a dev surface, not an API. */

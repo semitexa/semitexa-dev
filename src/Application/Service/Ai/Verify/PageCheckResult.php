@@ -264,7 +264,7 @@ final readonly class PageCheckResult
             target:   $target,
             status:   VerificationResult::STATUS_FAIL,
             exitCode: 1,
-            signal:   SignalText::compress("{$path} — " . implode('; ', array_slice($found, 0, 6)) . (count($found) > 6 ? sprintf('; and %d more', count($found) - 6) : '') . PageModes::notChosen($seen['modes'])),
+            signal:   SignalText::compress("{$path} — " . implode('; ', array_slice($found, 0, 6)) . (count($found) > 6 ? sprintf('; and %d more', count($found) - 6) : '') . PageModes::besideFindings($seen['modes'])),
         );
     }
 

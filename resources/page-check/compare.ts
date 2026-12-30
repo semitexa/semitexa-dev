@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-/** What changed, in the picture taken after it. A height of 0 is where something was taken away. */
+/** What changed, in the picture taken after it. A height or a width of 0 is where something was taken away. */
 export type Area = { x: number; y: number; width: number; height: number };
 
 /**
@@ -10,7 +10,8 @@ export type Area = { x: number; y: number; width: number; height: number };
  *
  * Rows of the two pictures are paired first, as a diff pairs the lines of a text. A banner put on top moves
  * everything under it, and a comparison place by place would mark the whole page. A page shorter than the $window
- * it was seen in has an empty end that is nobody's: it grows as the page gets shorter, and is no change.
+ * it was seen in has an empty end that is nobody's: it grows as the page gets shorter, and is no change. The end of
+ * a longer page may look the same and be its own, so no more of it is left out than the shorter one had.
  */
 export async function compare(page: Page, before: Buffer, after: Buffer, window: number): Promise<{ areas: Area[]; marked: Buffer; small: Buffer }> {
     const { areas, marked, small } = await page.evaluate(async ([wasPng, isPng, window]) => {
@@ -42,7 +43,11 @@ export async function compare(page: Page, before: Buffer, after: Buffer, window:
         const [was, is] = [await read(wasPng), await read(isPng)];
         const last = is.rows[is.height - 1];
         if ((was.height <= window || is.height <= window) && was.rows[was.height - 1] === last) {
-            for (const picture of [was, is]) while (picture.height > 0 && picture.rows[picture.height - 1] === last) picture.height--;
+            const [wasEnd, isEnd] = [was, is].map(({ rows, height }) => height - 1 - rows.findLastIndex((row) => row !== last));
+            [was.height, is.height] = [
+                was.height - (was.height <= window ? wasEnd : Math.min(wasEnd, isEnd)),
+                is.height - (is.height <= window ? isEnd : Math.min(wasEnd, isEnd)),
+            ];
         }
 
         // A row found once in each picture is the same row, and so are the equal ones next to it. Of those, the longest
@@ -90,20 +95,27 @@ export async function compare(page: Page, before: Buffer, after: Buffer, window:
         let [y, due] = [0, 0]; // the row looked at, and the row of before that should stand there
         for (;;) {
             const start = y;
+            let marked = false;
             while (y < is.height && from[y] === -1) y++;
             // What stood between the same two rows before.
             const end = y === is.height ? was.height : from[y];
             for (let at = start; at < y; at++) {
                 const b = due + at - start;
                 for (let x = 0; x < is.width; x++) {
-                    if (b >= end || differs(at, b, x)) tiles[Math.floor(at / TILE) * across + Math.floor(x / TILE)] = 1;
+                    if (b < end && !differs(at, b, x)) continue;
+                    tiles[Math.floor(at / TILE) * across + Math.floor(x / TILE)] = 1;
+                    marked = true;
                 }
             }
-            if (start === y && due < end) gone.push({ x: 0, y, width: is.width, height: 0 });
+            // More stood there before, and what stands there now does not show it.
+            if (!marked && due + y - start < end) gone.push({ x: 0, y, width: is.width, height: 0 });
             if (y === is.height) break;
             due = from[y] + 1;
             y++;
         }
+
+        // A page that no longer reaches past the window: what stood on its right is gone.
+        if (is.width < was.width) gone.push({ x: is.width, y: 0, width: 0, height: is.height });
 
         // Tiles near each other are one area, and so are areas that lie over one another.
         const boxes: [number, number, number, number][] = [];
@@ -143,7 +155,7 @@ export async function compare(page: Page, before: Buffer, after: Buffer, window:
             for (const [colour, line] of [['#ffffff', 5], ['#e6006d', 3]] as const) {
                 is.context.strokeStyle = colour;
                 is.context.lineWidth = line;
-                is.context.strokeRect(x + 2.5, Math.min(Math.max(y, 2.5), is.canvas.height - 2.5), Math.max(width - 5, 0), Math.max(height - 5, 0));
+                is.context.strokeRect(Math.min(x + 2.5, is.canvas.width - 2.5), Math.min(Math.max(y, 2.5), is.canvas.height - 2.5), Math.max(width - 5, 0), Math.max(height - 5, 0));
             }
         }
         const png = (canvas: HTMLCanvasElement): string => canvas.toDataURL('image/png').split(',')[1];
