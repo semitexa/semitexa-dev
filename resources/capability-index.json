@@ -1,8 +1,8 @@
 {
     "artifact": "semitexa.dev.capability-index/v1",
-    "generated_at": "2026-12-29T21:15:18+00:00",
-    "source_version": "dev-master@f2123f4",
-    "count": 90,
+    "generated_at": "2026-12-30T08:16:40+00:00",
+    "source_version": "dev-master@0ce0a64",
+    "count": 91,
     "packages": [
         "semitexa/api",
         "semitexa/assistant",
@@ -29,6 +29,7 @@
         "semitexa/notifications",
         "semitexa/orm",
         "semitexa/os",
+        "semitexa/os-apps",
         "semitexa/platform-settings",
         "semitexa/platform-ui",
         "semitexa/platform-user",
@@ -56,7 +57,7 @@
     "not_packages": {
         "semitexa-companion": "browser extension"
     },
-    "content_hash": "826325fa0831c4e6109d75fd03a72f48b1949e5c31546dcc967b36d78ba0ba2d",
+    "content_hash": "1851e6179fede9e22617cdd59f72e0309ca8d5d5acf5c728a7d8cb4b3069cf38",
     "capabilities": [
         {
             "id": "api.external",
@@ -603,6 +604,22 @@
             "declared_by": "Semitexa\\Os\\Capabilities",
             "declared_by_short": "Capabilities",
             "package": "semitexa/os"
+        },
+        {
+            "id": "os.apps",
+            "summary": "An app of Semitexa OS that says who opens which app: on, off or restricted on a site, granted to people and to groups, and the groups themselves.",
+            "use_when": "A site needs to give an app of the console to some of its people only, to switch one off, or to keep groups that apps are granted to, without the command line.",
+            "avoid_when": "It is about what somebody may do inside an app, or about a route of your own: that is a permission or a policy, not access to an app.",
+            "replaces": [
+                "a hand-made settings page with a list of who may open what",
+                "an array of allowed emails in a handler"
+            ],
+            "usage": "",
+            "see_also": "",
+            "kind": "package",
+            "declared_by": "Semitexa\\OsApps\\Capabilities",
+            "declared_by_short": "Capabilities",
+            "package": "semitexa/os-apps"
         },
         {
             "id": "os.music",
