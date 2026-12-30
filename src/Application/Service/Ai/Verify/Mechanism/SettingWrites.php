@@ -178,13 +178,13 @@ final class SettingWrites
     {
         return match (true) {
             $of === null => null,
-            // A function that is only kept for later has not changed what it takes by reference.
-            $of instanceof Expr\Assign, $of instanceof Expr\AssignRef => $this->assign($of->var, $this->value($of->expr, $of->expr instanceof Expr\Closure ? clone $now : $now), $this->types($of->expr, $now), $now),
+            $of instanceof Expr\Assign, $of instanceof Expr\AssignRef => $this->assign($of->var, $this->value($of->expr, $now), $this->types($of->expr, $now), $now),
             $of instanceof Expr\AssignOp => $this->assign($of->var, Kept::join($this->value($of->var, $now), $this->value($of->expr, $now)), ['', ...$this->types($of->var, $now)], $now),
             $of instanceof Expr\Variable, $of instanceof Expr\PropertyFetch, $of instanceof Expr\NullsafePropertyFetch => $now->held[VariablesSoFar::nameOf($of) ?? ''] ?? $this->parts($of, $now),
             $of instanceof Expr\Array_ => $this->writtenOut($of, $now),
             $of instanceof Expr\ArrayDimFetch => [$this->value($of->dim, $now), $this->value($of->var, $now)?->element()][1],
-            $of instanceof Expr\Closure, $of instanceof Expr\ArrowFunction => $this->returnedBy($of, [], $now),
+            // Not called yet: it has changed nothing it takes by reference.
+            $of instanceof Expr\Closure, $of instanceof Expr\ArrowFunction => $this->returnedBy($of, [], clone $now),
             $of instanceof Expr\FuncCall => $this->called($of, $now),
             $of instanceof Expr\MethodCall, $of instanceof Expr\NullsafeMethodCall, $of instanceof Expr\StaticCall => $this->asked($of, $now),
             $of instanceof Expr\Ternary => Kept::join($this->value($of->if ?? $of->cond, $now), $this->value($of->else, $now), $of->if === null ? null : $this->parts($of->cond, $now)),
@@ -321,12 +321,18 @@ final class SettingWrites
     }
 
     /**
+     * What is in the arguments of a call. A function among them is called there.
+     *
      * @param array<Node\Arg|Node\VariadicPlaceholder> $arguments
      * @return list<Kept|null>
      */
     private function given(array $arguments, VariablesSoFar $now): array
     {
-        return array_map(fn (Node $one): ?Kept => $one instanceof Node\Arg ? $this->value($one->value, $now) : null, array_values($arguments));
+        return array_map(fn (Node $one): ?Kept => match (true) {
+            !$one instanceof Node\Arg => null,
+            $one->value instanceof Expr\Closure => $this->returnedBy($one->value, [], $now),
+            default => $this->value($one->value, $now),
+        }, array_values($arguments));
     }
 
     /** Where among the arguments the one is that has this place, or this name. */

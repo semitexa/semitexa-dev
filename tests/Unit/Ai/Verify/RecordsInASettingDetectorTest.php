@@ -117,10 +117,11 @@ final class RecordsInASettingDetectorTest extends TestCase
         yield 'another object since' => ['$record = new Incident(id: 1); $record = new Summary(); $this->settings->set("guard", "rows", [$record->toArray()]);'];
         yield 'a list made where the method ends' => ['if ($found === []) { $rows[] = $incident->toArray(); return $rows; } $this->settings->set("guard", "rows", $rows);'];
         yield 'a list made where the method fails' => ['if ($found === []) { $rows[] = $incident->toArray(); throw new \Exception(json_encode($rows)); } $this->settings->set("guard", "incidents", $rows);'];
-        yield 'a list a closure made for itself' => ['$rows = []; $show = function (Incident $i) use ($rows): void { $rows[] = $i->toArray(); echo count($rows); }; $this->settings->set("guard", "incidents", $rows);'];
+        yield 'a list a closure made for itself' => ['$rows = []; array_walk($found, function (Incident $i) use ($rows): void { $rows[] = $i->toArray(); echo count($rows); }); $this->settings->set("guard", "incidents", $rows);'];
         yield 'numbers, after a list was given back' => ['if ($found === []) { return [$this->last->toArray()]; } $this->settings->set("guard", "ports", array_map(static function (object $one): int { return $one->port; }, $found));'];
         yield 'a list that a loop empties at least once' => ['$rows[] = $incident->toArray(); do { $rows = []; } while ($user->next()); $this->settings->set("guard", "incidents", $rows);'];
         yield 'a list a function kept for later would fill' => ['$rows = []; $later = function () use (&$rows): void { $rows[] = $this->last->toArray(); }; $this->settings->set("guard", "incidents", $rows); return $later;'];
+        yield 'a list functions in an array would fill' => ['$rows = []; $handlers = ["fill" => function () use (&$rows): void { $rows[] = $this->last->toArray(); }]; $this->settings->set("guard", "incidents", $rows); return $handlers;'];
         yield 'a list that is gone' => ['$rows[] = $incident->toArray(); unset($rows); $this->settings->set("guard", "incidents", $rows);'];
         yield 'a list taken from elsewhere since' => ['$rows[] = $incident->toArray(); [$rows, $n] = $user->rows(); $this->settings->set("guard", "incidents", $rows);'];
         yield 'the settings of another object' => ['$rows[] = $incident->toArray(); $user->settings->set("guard", "incidents", $rows);'];
