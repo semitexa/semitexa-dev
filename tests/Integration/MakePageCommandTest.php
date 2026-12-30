@@ -170,6 +170,40 @@ class MakePageCommandTest extends TestCase
         }
     }
 
+    /** tk-guard-sensitive-path-public: a profile page was made public by hand, and nothing objected. */
+    public function test_a_public_page_on_a_path_that_sounds_private_is_asked_why(): void
+    {
+        $asked = '/guard/profile is public, and "profile" sounds like something for signed-in visitors.';
+
+        $this->assertStringStartsWith($asked, $this->nextSteps('/guard/profile', 'public')[0]);
+        $this->assertStringContainsString($asked, (string) preg_replace('/\s+/', ' ', $this->dryRun('/guard/profile', 'public', [])));
+
+        $silent = ['Re-run with --write to create files'];
+        $this->assertSame($silent, $this->nextSteps('/guard/profile', 'protected'));
+        $this->assertSame($silent, $this->nextSteps('/pricing', 'public'));
+        $shown = $this->dryRun('/pricing', 'public', []);
+        $this->assertStringContainsString('Dry Run', $shown);
+        $this->assertStringNotContainsString('is public, and', $shown);
+    }
+
+    /** @return list<string> */
+    private function nextSteps(string $path, string $access): array
+    {
+        /** @var array{result: array{next_steps: list<string>}} $envelope */
+        $envelope = json_decode(trim($this->dryRun($path, $access, ['--json' => true])), true, 512, JSON_THROW_ON_ERROR);
+
+        return $envelope['result']['next_steps'];
+    }
+
+    /** @param array<string, bool> $as */
+    private function dryRun(string $path, string $access, array $as): string
+    {
+        $tester = new CommandTester(new MakePageCommand());
+        $this->assertSame(0, $tester->execute(['--module' => 'UiPlayground', '--name' => 'AskedProbe', '--path' => $path, '--access' => $access, '--dry-run' => true] + $as), $tester->getDisplay());
+
+        return $tester->getDisplay();
+    }
+
     private function pageTemplate(?string $uiTree): string
     {
         $params = [

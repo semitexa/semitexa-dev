@@ -90,8 +90,13 @@ final class LintRunner
             return $this->incomplete($target, "command {$commandName} is not registered");
         }
 
+        $commandInput = $target->commandInput;
+        if (isset(self::PACKAGE_LINTS[$commandName])) {
+            // The sibling may be a release older than an option of its lint; it is run without, as it always was.
+            $commandInput = array_filter($commandInput, static fn (string $option): bool => $command->getDefinition()->hasOption(ltrim($option, '-')), ARRAY_FILTER_USE_KEY);
+        }
         $buffer = new BufferedOutput();
-        $input = new ArrayInput(['command' => $commandName] + $target->commandInput);
+        $input = new ArrayInput(['command' => $commandName] + $commandInput);
         $input->setInteractive(false);
 
         try {
@@ -115,7 +120,7 @@ final class LintRunner
         // reads vendor/semitexa/docs and lists findings that are not the
         // agent's (Guard run 2026-11-08), so the fix pointed at the wrong pages.
         $omitted = [];
-        $command = self::commandLine($commandName, $target->commandInput, $omitted);
+        $command = self::commandLine($commandName, $commandInput, $omitted);
         // The count stays outside the command, so what follows "Run" can be
         // pasted into a shell as it is.
         $fix = 'Run ' . $command

@@ -32,6 +32,9 @@ final class LintTargetInput
             // The packages the changed files belong to; a broad run reads every package.
             // A manifest change reads every package: a new, longer namespace prefix moves an unchanged file's edge to it (review, dev#355).
             'lint:dependencies' => $broad || array_filter($triggeredBy, static fn (string $file): bool => basename($file) === 'composer.json') !== [] ? [] : ['--file' => $triggeredBy],
+            // A changed page that is public on a path that sounds private is asked why (tk-guard-sensitive-path-public);
+            // one that was there before is only listed, and so is every one on a broad run.
+            'lint:access' => $broad ? [] : ['--path' => $triggeredBy],
             default => [],
         };
     }

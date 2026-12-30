@@ -55,6 +55,21 @@ class VerificationPlannerTest extends TestCase
         $this->assertSame([], $whole[0]->commandInput);
     }
 
+    /** tk-guard-sensitive-path-public: who changes a public page on /profile says why it is public; a page nobody touched is only listed. */
+    public function test_the_access_lint_is_told_which_payloads_changed(): void
+    {
+        $changed = 'src/modules/Foo/src/Application/Payload/Request/ProfilePayload.php';
+        $given = function (string $scope) use ($changed): array {
+            $plan = $this->planner()->plan([new ChangedFile($changed, ChangedFile::KIND_PAYLOAD)], $scope);
+            $lint = array_values(array_filter($this->targetsOfType($plan, VerificationTarget::TYPE_LINT), static fn (VerificationTarget $t): bool => $t->commandName === 'lint:access'));
+
+            return $lint[0]->commandInput;
+        };
+
+        $this->assertSame(['--path' => [$changed]], $given(VerificationPlan::SCOPE_STANDARD));
+        $this->assertSame([], $given(VerificationPlan::SCOPE_BROAD));
+    }
+
     public function test_payload_change_adds_responses_lint(): void
     {
         $planner = $this->planner();
