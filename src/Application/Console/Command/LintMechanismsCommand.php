@@ -18,6 +18,7 @@ use Semitexa\Dev\Application\Service\Ai\Verify\Mechanism\InlineEventHandlerDetec
 use Semitexa\Dev\Application\Service\Ai\Verify\Mechanism\MechanismDetectorInterface;
 use Semitexa\Dev\Application\Service\Ai\Verify\Mechanism\MechanismFinding;
 use Semitexa\Dev\Application\Service\Ai\Verify\Mechanism\PublicPageReadsIdentityDetector;
+use Semitexa\Dev\Application\Service\Ai\Verify\Mechanism\RecordsInASettingDetector;
 use Semitexa\Dev\Application\Service\Ai\Verify\Mechanism\RequiredOnNonNullableStringDetector;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -146,9 +147,10 @@ final class LintMechanismsCommand extends BaseCommand
         $installed = static fn (MechanismFinding $f): bool
             => $catalog === null || array_key_exists($f->capabilityId, $catalog);
         $counts = self::partitionByInstalled(
-            array_map(static fn (MechanismFinding $f): string => $f->capabilityId, $findings),
+            array_values(array_map(static fn (MechanismFinding $f): string => $f->capabilityId, array_filter($findings, static fn (MechanismFinding $f): bool => !$f->isRemark))),
             $catalog,
         );
+        $remarks = array_values(array_filter($findings, static fn (MechanismFinding $f): bool => $f->isRemark));
 
         if ((bool) $input->getOption('json')) {
             $output->writeln((string) json_encode([
@@ -157,9 +159,11 @@ final class LintMechanismsCommand extends BaseCommand
                 'count' => count($findings),
                 'actionable' => $counts['actionable'],
                 'notes' => $counts['notes'],
+                'remarks' => count($remarks),
                 'findings' => array_map(
                     fn (MechanismFinding $f): array => self::describe($f, $catalog) + [
                         'installed' => $installed($f),
+                        'remark' => $f->isRemark,
                     ],
                     $findings,
                 ),
@@ -183,6 +187,12 @@ final class LintMechanismsCommand extends BaseCommand
             $output->writeln(sprintf('<comment>%s:%d</comment>', $finding->file, $finding->line));
             $output->writeln('  ' . $described['evidence']);
 
+            if ($finding->isRemark) {
+                $output->writeln(sprintf('  <info>A remark, nothing fails.</info> bin/semitexa ai:ask mechanisms --id=%s', $finding->capabilityId));
+                $output->writeln('');
+                continue;
+            }
+
             if (!$isInstalled) {
                 // Named, not demanded: the package this pattern belongs to is
                 // not installed here, and this command never tells a project to
@@ -205,6 +215,18 @@ final class LintMechanismsCommand extends BaseCommand
             }
             $output->writeln(sprintf('  <info>Details:</info> bin/semitexa ai:ask mechanisms --id=%s', $finding->capabilityId));
             $output->writeln('');
+        }
+
+        // ai:verify shows the last line of a lint that passed: a remark has to be in it to be read.
+        if ($counts['actionable'] === 0 && $remarks !== []) {
+            $output->writeln(sprintf(
+                '<info>[OK]</info> Nothing fails; %d remark(s), the first: %s: %s',
+                count($remarks),
+                $remarks[0]->file,
+                $remarks[0]->evidence,
+            ));
+
+            return Command::SUCCESS;
         }
 
         if ($counts['actionable'] === 0) {
@@ -365,6 +387,7 @@ final class LintMechanismsCommand extends BaseCommand
             new HeredocPromptDetector(),
             new PublicPageReadsIdentityDetector(),
             new RequiredOnNonNullableStringDetector(),
+            new RecordsInASettingDetector(),
         ];
     }
 

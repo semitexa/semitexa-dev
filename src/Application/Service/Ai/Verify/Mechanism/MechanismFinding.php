@@ -21,6 +21,8 @@ final readonly class MechanismFinding
         public int $line,
         public string $capabilityId,
         public string $evidence,
+        /** Told, and nothing fails: the pattern is as often right as wrong, and only a person can tell. */
+        public bool $isRemark = false,
     ) {
     }
 }
