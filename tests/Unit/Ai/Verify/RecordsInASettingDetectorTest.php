@@ -54,6 +54,7 @@ final class RecordsInASettingDetectorTest extends TestCase
         yield 'put over one by one' => ['$all = array_map(static fn (Incident $i): array => $i->toArray(), $found); foreach ($all as $row) { $rows[] = $row; } $this->settings->set("guard", "incidents", $rows);', 'Incident'];
         yield 'of what the loop gives under a name of before' => ['$i = new Incident(id: 1); foreach ($found as $i) { $rows[] = $i->toArray(); } $this->settings->set("guard", "incidents", $rows);', 'ConnectionRecord or Incident'];
         yield 'filled in a for' => ['for ($n = 0; $n < 9; $n++) { $this->settings->set("guard", "incidents", $rows); $rows[] = $this->last->toArray(); }', 'Incident'];
+        yield 'filled in a do' => ['do { $this->settings->set("guard", "incidents", $rows); $rows[] = $this->last->toArray(); } while ($user->next());', 'Incident'];
         yield 'filled in a while' => ['while ($user->next()) { $this->settings->set("guard", "incidents", $rows); $rows[] = $this->last->toArray(); }', 'Incident'];
         yield 'emptied in a loop that may not run' => ['$rows = array_map(static fn (Incident $i): array => $i->toArray(), $found); foreach ($found as $one) { $rows = []; } $this->settings->set("guard", "incidents", $rows);', 'Incident'];
         yield 'with one more after them' => ['$rows = array_map(static fn (Incident $i): array => $i->toArray(), $found); $rows += ["at" => time()]; $rows["last"] = $this->last->toArray(); $this->settings->set("guard", "incidents", $rows);', 'Incident'];
@@ -118,6 +119,8 @@ final class RecordsInASettingDetectorTest extends TestCase
         yield 'a list made where the method fails' => ['if ($found === []) { $rows[] = $incident->toArray(); throw new \Exception(json_encode($rows)); } $this->settings->set("guard", "incidents", $rows);'];
         yield 'a list a closure made for itself' => ['$rows = []; $show = function (Incident $i) use ($rows): void { $rows[] = $i->toArray(); echo count($rows); }; $this->settings->set("guard", "incidents", $rows);'];
         yield 'numbers, after a list was given back' => ['if ($found === []) { return [$this->last->toArray()]; } $this->settings->set("guard", "ports", array_map(static function (object $one): int { return $one->port; }, $found));'];
+        yield 'a list that a loop empties at least once' => ['$rows[] = $incident->toArray(); do { $rows = []; } while ($user->next()); $this->settings->set("guard", "incidents", $rows);'];
+        yield 'a list a function kept for later would fill' => ['$rows = []; $later = function () use (&$rows): void { $rows[] = $this->last->toArray(); }; $this->settings->set("guard", "incidents", $rows); return $later;'];
         yield 'a list that is gone' => ['$rows[] = $incident->toArray(); unset($rows); $this->settings->set("guard", "incidents", $rows);'];
         yield 'a list taken from elsewhere since' => ['$rows[] = $incident->toArray(); [$rows, $n] = $user->rows(); $this->settings->set("guard", "incidents", $rows);'];
         yield 'the settings of another object' => ['$rows[] = $incident->toArray(); $user->settings->set("guard", "incidents", $rows);'];

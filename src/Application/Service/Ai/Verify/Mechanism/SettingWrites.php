@@ -13,7 +13,8 @@ use PhpParser\NodeFinder;
  * What a class writes with SettingsStoreInterface::set() and setForUser(): the objects whose toArray() is in the value.
  *
  * Each method is gone through in the order PHP runs it, by every way of a branch, with what its variables hold by then.
- * Only what is seen is said: what went through a function that is not known here holds nothing.
+ * Only what is seen is said: what went through a function that is not known here holds nothing, and neither does a
+ * variable by a way that is not followed (what a `finally` finds after a `return`, a branch inside an expression).
  */
 final class SettingWrites
 {
@@ -148,8 +149,13 @@ final class SettingWrites
         }
     }
 
-    private function loop(Stmt\Foreach_|Stmt\For_|Stmt\While_|Stmt\Do_ $loop, VariablesSoFar $now): VariablesSoFar
+    private function loop(Stmt\Foreach_|Stmt\For_|Stmt\While_|Stmt\Do_ $loop, VariablesSoFar $now): ?VariablesSoFar
     {
+        // Its body runs once for certain.
+        $now = $loop instanceof Stmt\Do_ ? $this->run($loop->stmts, $now) : $now;
+        if ($now === null) {
+            return null;
+        }
         $each = null;
         foreach ($loop instanceof Stmt\For_ ? [...$loop->init, ...$loop->cond, ...$loop->loop] : [$loop instanceof Stmt\Foreach_ ? $loop->expr : $loop->cond] as $head) {
             $each = $this->value($head, $now)?->element();
@@ -172,7 +178,8 @@ final class SettingWrites
     {
         return match (true) {
             $of === null => null,
-            $of instanceof Expr\Assign, $of instanceof Expr\AssignRef => $this->assign($of->var, $this->value($of->expr, $now), $this->types($of->expr, $now), $now),
+            // A function that is only kept for later has not changed what it takes by reference.
+            $of instanceof Expr\Assign, $of instanceof Expr\AssignRef => $this->assign($of->var, $this->value($of->expr, $of->expr instanceof Expr\Closure ? clone $now : $now), $this->types($of->expr, $now), $now),
             $of instanceof Expr\AssignOp => $this->assign($of->var, Kept::join($this->value($of->var, $now), $this->value($of->expr, $now)), ['', ...$this->types($of->var, $now)], $now),
             $of instanceof Expr\Variable, $of instanceof Expr\PropertyFetch, $of instanceof Expr\NullsafePropertyFetch => $now->held[VariablesSoFar::nameOf($of) ?? ''] ?? $this->parts($of, $now),
             $of instanceof Expr\Array_ => $this->writtenOut($of, $now),
