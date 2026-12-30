@@ -30,6 +30,34 @@ final class RecordsInASettingDetectorTest extends TestCase
         yield 'emptied where it may not have been' => ['$rows = []; $rows[] = $incident->toArray(); if ($user->isNew()) { $rows = []; } $this->settings->set("guard", "incidents", $rows);', 'ConnectionRecord or Incident'];
         yield 'through a name of its own' => ['$settings = $this->settings; $rows[] = $incident->toArray(); $settings->set("guard", "incidents", $rows);', 'ConnectionRecord or Incident'];
         yield 'of a class named in full' => ['$this->settings->set("guard", "incidents", array_map(static fn (\App\Modules\Shop\Domain\Model\Order|null $o): array => $o->toArray(), $found));', 'Order'];
+        yield 'of another object since' => ['$record = new Summary(); $record = new Incident(id: 1); $this->settings->set("guard", "incidents", [$record->toArray()]);', 'Incident'];
+        yield 'of one of two' => ['$record = new Incident(id: 1); if ($user->isNew()) { $record = new Summary(); } $this->settings->set("guard", "incidents", [$record->toArray()]);', 'Incident'];
+        yield 'made before the variable became another' => ['$record = new Incident(id: 1); $rows[] = $record->toArray(); $record = new Summary(); $this->settings->set("guard", "incidents", $rows);', 'Incident'];
+        yield 'beside a function whose parameter has that name' => ['$ids = array_map(static fn (Summary $i): array => $i->toArray(), $found); $i = new Incident(id: 1); $this->settings->set("guard", "incidents", [$i->toArray()]);', 'Incident'];
+        yield 'of a property' => ['$this->settings->set("guard", "incidents", [$this->last->toArray()]);', 'Incident'];
+        yield 'with more in each' => ['$rows = array_map(static fn (Incident $i): array => $i->toArray(), $found); $this->settings->set("guard", "incidents", array_map(static fn (array $row): array => $row + ["seen" => 1], $rows));', 'Incident'];
+        yield 'by a function with a name' => ['$toRow = static function (Incident $i): array { return $i->toArray(); }; $this->settings->set("guard", "incidents", array_map($toRow, $found));', 'Incident'];
+        yield 'filled by reference' => ['$rows = []; array_walk($found, function (Incident $i) use (&$rows): void { $rows[] = $i->toArray(); }); $this->settings->set("guard", "incidents", $rows);', 'Incident'];
+        yield 'filled after it, for the next round' => ['foreach ($found as $one) { $this->settings->set("guard", "incidents", $rows); $rows[] = $incident->toArray(); }', 'ConnectionRecord or Incident'];
+        yield 'filled in one of the cases' => ['switch ($user->id) { case 1: $rows[] = $incident->toArray(); break; default: $rows = []; } $this->settings->set("guard", "incidents", $rows);', 'ConnectionRecord or Incident'];
+        yield 'written whatever happens' => ['try { $rows[] = $incident->toArray(); } finally { $this->settings->set("guard", "incidents", $rows); }', 'ConnectionRecord or Incident'];
+        yield 'written under a lock' => ['$rows[] = $incident->toArray(); $lock->run(function () use ($rows): void { $this->settings->set("guard", "incidents", $rows); });', 'ConnectionRecord or Incident'];
+        yield 'made by a method of the class' => ['$this->settings->set("guard", "incidents", $this->rows($found)); } private function rows(array $found): array { return array_map(static fn (Incident $i): array => $i->toArray(), $found);', 'Incident'];
+        yield 'of two' => ['$one = new Incident(id: 1); $other = new ConnectionRecord(ip: "::1"); $this->settings->set("guard", "incidents", [$one->toArray(), $other->toArray()]);', 'Incident or ConnectionRecord'];
+        yield 'or one of them' => ['$rows = array_map(static fn (Incident $i): array => $i->toArray(), $found); if ($user->isNew()) { $rows = $this->last->toArray(); } $this->settings->set("guard", "incidents", $rows);', 'Incident'];
+        yield 'filled otherwise' => ['if ($user->isNew()) { $rows = []; } else { $rows = array_map(static fn (Incident $i): array => $i->toArray(), $found); } $this->settings->set("guard", "incidents", $rows);', 'Incident'];
+        yield 'made in a condition' => ['if (($rows = array_map(static fn (Incident $i): array => $i->toArray(), $found)) !== []) { $this->settings->set("guard", "incidents", $rows); }', 'Incident'];
+        yield 'filled when that failed' => ['try { $rows = $user->rows(); } catch (\Exception) { $rows = array_map(static fn (Incident $i): array => $i->toArray(), $found); } $this->settings->set("guard", "incidents", $rows);', 'Incident'];
+        yield 'put over one by one' => ['$all = array_map(static fn (Incident $i): array => $i->toArray(), $found); foreach ($all as $row) { $rows[] = $row; } $this->settings->set("guard", "incidents", $rows);', 'Incident'];
+        yield 'of what the loop gives under a name of before' => ['$i = new Incident(id: 1); foreach ($found as $i) { $rows[] = $i->toArray(); } $this->settings->set("guard", "incidents", $rows);', 'ConnectionRecord or Incident'];
+        yield 'filled in a for' => ['for ($n = 0; $n < 9; $n++) { $this->settings->set("guard", "incidents", $rows); $rows[] = $this->last->toArray(); }', 'Incident'];
+        yield 'filled in a while' => ['while ($user->next()) { $this->settings->set("guard", "incidents", $rows); $rows[] = $this->last->toArray(); }', 'Incident'];
+        yield 'emptied in a loop that may not run' => ['$rows = array_map(static fn (Incident $i): array => $i->toArray(), $found); foreach ($found as $one) { $rows = []; } $this->settings->set("guard", "incidents", $rows);', 'Incident'];
+        yield 'with one more after them' => ['$rows = array_map(static fn (Incident $i): array => $i->toArray(), $found); $rows += ["at" => time()]; $rows["last"] = $this->last->toArray(); $this->settings->set("guard", "incidents", $rows);', 'Incident'];
+        yield 'by the case' => ['$this->settings->set("guard", "incidents", match ($user->id) { 1 => [], default => array_map(static fn (Incident $i): array => $i->toArray(), $found) });', 'Incident'];
+        yield 'asked whether it was written' => ['$rows = array_map(static fn (Incident $i): array => $i->toArray(), $found); $failed = !$this->settings->set("guard", "incidents", $rows);', 'Incident'];
+        yield 'made by a static method of the class' => ['$this->settings->set("guard", "incidents", self::rows($found)); } private static function rows(array $found): array { return array_map(static fn (Incident $i): array => $i->toArray(), $found);', 'Incident'];
+        yield 'made by a method that asks itself' => ['$this->settings->set("guard", "incidents", $this->rows($found)); } private function rows(array $found): array { return $found === [] ? $this->rows([1]) : array_map(static fn (Incident $i): array => $i->toArray(), $found);', 'Incident'];
         yield 'under its own key' => ['$rows[$incident->id] = $incident->toArray(); $this->settings->set(key: "incidents", value: $rows, moduleKey: "guard");', 'ConnectionRecord or Incident'];
     }
 
@@ -43,7 +71,7 @@ final class RecordsInASettingDetectorTest extends TestCase
         self::assertFalse($found[0]->isRemark);
         self::assertSame('orm.persistence', $found[0]->capabilityId);
         self::assertStringContainsString("keeps a list of {$model} in one setting", $found[0]->evidence);
-        self::assertSame(19, $found[0]->line);
+        self::assertSame(21, $found[0]->line);
     }
 
     #[Test]
@@ -56,7 +84,10 @@ final class RecordsInASettingDetectorTest extends TestCase
             '$row = ["seen" => 1]; $row["profile"] = $profile->toArray(); $this->settings->set("guard", "profile", $row);',
             '$this->settings->set("guard", "profile", [$profile->toArray(), time()]);',
             '$this->settings->set("guard", "profile", ["now" => $profile->toArray(), "before" => $profile->toArray()]);',
-            '$this->settings->set("guard", "profile", $names[$profile->toArray()["name"]]);',
+            '$this->settings->set("guard", "profile", array_map("strval", $profile->toArray()));',
+            '$row = array_map("strval", $profile->toArray()); $this->settings->set("guard", "profile", json_encode($row));',
+            '$row[self::PROFILE] = $profile->toArray(); $this->settings->set("guard", "profile", $row);',
+            '$this->settings->set("guard", "profile", $isNew ? $profile->toArray() : null);',
         ] as $write) {
             $found = self::detect('$profile = new Incident(id: 1); ' . $write);
 
@@ -69,6 +100,22 @@ final class RecordsInASettingDetectorTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function others(): iterable
     {
+        yield 'how many there are' => ['$record = new Incident(id: 1); $this->settings->set("guard", "n", count([$record->toArray()]));'];
+        yield 'whether there are any' => ['$record = new Incident(id: 1); $this->settings->set("guard", "any", [$record->toArray()] !== []);'];
+        yield 'a field of one' => ['$record = new Incident(id: 1); $this->settings->set("guard", "ip", $record->toArray()["ip"]);'];
+        yield 'one field of each' => ['$rows = array_map(static fn (Incident $i): array => $i->toArray(), $found); $this->settings->set("guard", "ips", array_map(static fn (array $row): string => $row["ip"], $rows));'];
+        yield 'a field of each, put to a list' => ['foreach ($found as $incident) { $ips[] = $incident->toArray()["ip"]; } $this->settings->set("guard", "ips", $ips);'];
+        yield 'what another object made of it' => ['$record = new Incident(id: 1); $this->settings->set("guard", "last", $this->journal->add($record->toArray()));'];
+        yield 'another object since' => ['$record = new Incident(id: 1); $record = new Summary(); $this->settings->set("guard", "rows", [$record->toArray()]);'];
+        yield 'a list made where the method ends' => ['if ($found === []) { $rows[] = $incident->toArray(); return $rows; } $this->settings->set("guard", "rows", $rows);'];
+        yield 'a list made where the method fails' => ['if ($found === []) { $rows[] = $incident->toArray(); throw new \Exception(json_encode($rows)); } $this->settings->set("guard", "incidents", $rows);'];
+        yield 'a list a closure made for itself' => ['$rows = []; $show = function (Incident $i) use ($rows): void { $rows[] = $i->toArray(); echo count($rows); }; $this->settings->set("guard", "incidents", $rows);'];
+        yield 'numbers, after a list was given back' => ['if ($found === []) { return [$this->last->toArray()]; } $this->settings->set("guard", "ports", array_map(static function (object $one): int { return $one->port; }, $found));'];
+        yield 'a list that is gone' => ['$rows[] = $incident->toArray(); unset($rows); $this->settings->set("guard", "incidents", $rows);'];
+        yield 'a list taken from elsewhere since' => ['$rows[] = $incident->toArray(); [$rows, $n] = $user->rows(); $this->settings->set("guard", "incidents", $rows);'];
+        yield 'the settings of another object' => ['$rows[] = $incident->toArray(); $user->settings->set("guard", "incidents", $rows);'];
+        yield 'a method of another object' => ['$this->settings->set("guard", "incidents", $user->rows($found)); } private function rows(array $found): array { return array_map(static fn (Incident $i): array => $i->toArray(), $found);'];
+        yield 'how many a method counts' => ['$this->settings->set("guard", "incidents", $this->rows($found)); } private function rows(array $found): int { $toRow = static function (Incident $i): array { return $i->toArray(); }; return count(array_map($toRow, $found));'];
         yield 'a plain value' => ['$this->settings->set("guard", "limit", 50);'];
         yield 'a list of words' => ['$this->settings->set("guard", "hosts", array_map("trim", $hosts));'];
         yield 'a model turned into an array for something else' => ['$out = $incident->toArray(); $this->settings->set("guard", "seen", $now); return $out;'];
@@ -86,6 +133,38 @@ final class RecordsInASettingDetectorTest extends TestCase
     public function what_is_no_record_in_a_setting_is_left_alone(string $body): void
     {
         self::assertSame([], self::detect($body));
+    }
+
+    /** A method that only writes what it is given is found by the call that gives it a list. */
+    #[Test]
+    public function a_list_given_to_the_method_that_writes_is_found_there(): void
+    {
+        $found = self::detect("\$this->write(array_map(static fn (Incident \$i): array => \$i->toArray(), \$found)); \$this->write(\$this->last->toArray());\n}\nprivate function write(array \$rows): void {\n\$this->settings->set('guard', 'incidents', \$rows);");
+
+        self::assertCount(1, $found);
+        self::assertFalse($found[0]->isRemark);
+        self::assertSame(24, $found[0]->line);
+    }
+
+    /** A model may write itself, through a store its constructor is given, and import others by the group. */
+    #[Test]
+    public function the_class_itself_and_a_group_of_imports_are_read(): void
+    {
+        $class = static fn (string $body): array => explode("\n", "<?php namespace App\\Domain\\Model; use App\\Domain\\{Dto\\Row, Model\\Order as Sale};\nfinal class Draft {\npublic function __construct(private readonly ?SettingsStoreInterface \$store) {}\npublic function save(array \$all, \$one): void { {$body} } }");
+        $detector = new RecordsInASettingDetector(static fn (): bool => false);
+        $said = static fn (string $body): array => array_map(static fn (MechanismFinding $found): string => strstr($found->evidence, ' in ', true) . ($found->isRemark ? ' (remark)' : ''), $detector->detect('Draft.php', $class($body)));
+
+        self::assertSame(['set() at line 4 keeps Draft (remark)'], $said('$this->store->set("a", "b", $this->toArray());'));
+        self::assertSame(['set() at line 4 keeps a list of Draft'], $said('$this->store->set("a", "b", array_map(static fn (self $d): array => $d->toArray(), $all));'));
+        self::assertSame(['set() at line 4 keeps Order (remark)'], $said('$this->store->set("a", "b", $one->toArray());'));
+    }
+
+    #[Test]
+    public function code_that_does_not_parse_is_not_cleared(): void
+    {
+        $this->expectExceptionMessage('cannot read History.php: Syntax error');
+
+        self::detect('$rows = [$incident->toArray(;');
     }
 
     /** The write another method makes sees only its own code. */
@@ -118,12 +197,21 @@ final class RecordsInASettingDetectorTest extends TestCase
         try {
             self::assertCount(1, (new RecordsInASettingDetector())->detect('S.php', $lines));
 
+            // Of one that nothing says what it is, an imported model without a toArray() is none.
+            $unknown = str_replace("fn ({$name} \$m)", 'fn ($m)', $lines);
+            self::assertCount(1, (new RecordsInASettingDetector())->detect('S.php', $unknown));
+            $bare = 'B' . $name;
+            file_put_contents("{$module}/Domain/Model/{$bare}.php", "<?php\nnamespace Probe\\Domain\\Model;\nfinal class {$bare} {}\n");
+            require_once "{$module}/Domain/Model/{$bare}.php";
+            self::assertSame([], (new RecordsInASettingDetector())->detect('S.php', str_replace("Model\\{$name};", "Model\\{$bare};", $unknown)));
+
             $mapper = "{$module}/Application/Db/MySQL/Mapper/{$name}Mapper.php";
             $use = "use Probe\\Domain\\Model\\{$name}";
             foreach ([
                 'of another model' => "{$use};\n#[AsMapper(resourceModel: {$name}Row::class, domainModel: Other::class)]\nfinal class M {} // {$name}::class",
                 'of another model of that name' => "use Elsewhere\\Domain\\Model\\{$name};\n#[AsMapper(resourceModel: Row::class, domainModel: {$name}::class)]\nfinal class M {}",
                 'that keeps it as its row' => "{$use};\n#[AsMapper(resourceModel: {$name}::class, domainModel: Other::class)]\nfinal class M {}",
+                'in another attribute' => "{$use};\n#[AsMapper(Row::class, Other::class), Shows(Row::class, {$name}::class)]\nfinal class M {}",
                 'that is commented out' => "{$use};\n// #[AsMapper(resourceModel: Row::class, domainModel: {$name}::class)]\nfinal class M {}",
             ] as $what => $code) {
                 file_put_contents($mapper, "<?php\n{$code}\n");
@@ -172,6 +260,8 @@ final class RecordsInASettingDetectorTest extends TestCase
             {
                 #[InjectAsReadonly]
                 protected SettingsStoreInterface \$settings;
+
+                private Incident \$last;
 
                 /** Two lines,
                  *  blanked and still counted. */
