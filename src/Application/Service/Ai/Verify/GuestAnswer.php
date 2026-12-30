@@ -63,26 +63,28 @@ final class GuestAnswer
      * What the browser says of one opening, null when a part of it is missing.
      *
      * @param array<mixed> $view
-     * @return array{status: int, html: bool, empty: bool, trace: bool, sent: string, landed: string}|null
+     * @return array{status: int, ended: int, html: bool, empty: bool, trace: bool, sent: string, landed: string}|null
      */
     private static function read(array $view): ?array
     {
-        [$status, $html, $empty, $trace, $sent, $landed] = array_map(static fn (string $key): mixed => $view[$key] ?? null, ['status', 'html', 'empty', 'trace', 'sent', 'landed']);
+        [$status, $ended, $html, $empty, $trace, $sent, $landed] = array_map(static fn (string $key): mixed => $view[$key] ?? null, ['status', 'ended', 'html', 'empty', 'trace', 'sent', 'landed']);
 
-        return is_int($status) && is_bool($html) && is_bool($empty) && is_bool($trace) && is_string($sent) && is_string($landed)
-            ? ['status' => $status, 'html' => $html, 'empty' => $empty, 'trace' => $trace, 'sent' => $sent, 'landed' => $landed]
+        return is_int($status) && is_int($ended) && is_bool($html) && is_bool($empty) && is_bool($trace) && is_string($sent) && is_string($landed)
+            ? ['status' => $status, 'ended' => $ended, 'html' => $html, 'empty' => $empty, 'trace' => $trace, 'sent' => $sent, 'landed' => $landed]
             : null;
     }
 
     /**
      * What a guest should not have got, null when they were met as they should be.
      *
-     * @param array{status: int, html: bool, empty: bool, trace: bool, sent: string, landed: string} $view
+     * @param array{status: int, ended: int, html: bool, empty: bool, trace: bool, sent: string, landed: string} $view
      */
     private static function wrong(string $path, array $view): ?string
     {
         $status = $view['status'];
         $sent = PageAddress::same($path, $view['sent']) ? null : $view['sent'];
+        // A refusal may send them on by a script of its page: what counts then is where that ended.
+        $sentOn = PageAddress::same($view['sent'], $view['landed']) ? null : $view['landed'];
 
         return match (true) {
             $view['trace'] => "HTTP {$status} that shows a file and a line of the server's code",
@@ -91,7 +93,8 @@ final class GuestAnswer
                 ? "HTTP {$status}: they got the page itself"
                 : "HTTP {$status}: they got the page, and only its script sent them to {$view['landed']}",
             $sent === null && !in_array($status, self::REFUSED, true) => "HTTP {$status}",
-            !$view['html'] || $view['empty'] => $sent !== null ? "sent to {$sent}, where there is no page to read" : "a bare HTTP {$status}, no page a person can read",
+            $sentOn !== null && $view['ended'] >= 400 => "HTTP {$status}, whose script sent them to {$sentOn}, which answers HTTP {$view['ended']}",
+            !$view['html'] || $view['empty'] => ($sentOn ?? $sent) !== null ? 'sent to ' . ($sentOn ?? $sent) . ', where there is no page to read' : "a bare HTTP {$status}, no page a person can read",
             default => null,
         };
     }

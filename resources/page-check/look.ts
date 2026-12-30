@@ -25,27 +25,64 @@ export async function look(page: Page): Promise<string[]> {
             return tokens;
         };
         let usesTokens = false;
-        const unset = new Set<string>();
+        type Place = { el: Element; pseudo: string | null; properties: string[] };
+        const drawn = (place: Place): string => {
+            const style = getComputedStyle(place.el, place.pseudo);
+            // A ::before with no content is not made, whatever else it says.
+            return /^::?(before|after)$/.test(place.pseudo ?? '') && style.content === 'none' ? '' : place.properties.map((property) => style.getPropertyValue(property)).join('\n');
+        };
+        const places = new Map<string, Place[]>();
         const read = (rules: CSSRuleList): void => {
             for (const rule of Array.from(rules) as (CSSStyleRule & CSSGroupingRule)[]) {
                 usesTokens ||= rule.cssText.includes('var(--ui-');
                 // A token made of another is drawn with once something uses it.
                 const drawnWith = (rule.selectorText === undefined ? '' : rule.style.cssText).split(';').filter((declaration) => !declaration.trim().startsWith('--'));
-                for (const token of needed(drawnWith.join(';'))) {
-                    if (unset.has(token) || isSet(everywhere, token)) continue;
-                    let drawn: Element[] = [];
+                for (const token of new Set(needed(drawnWith.join(';')))) {
+                    if (isSet(everywhere, token)) continue;
+                    // What a shorthand with a token in it sets has no value of its own there.
+                    const properties = Array.from(rule.style).filter((property) => !property.startsWith('--') && /^$|var\(/.test(rule.style.getPropertyValue(property)));
+                    const pseudos = [null, ...(rule.selectorText.match(/::[\w-]+(\([^)]*\))?/g) ?? [])];
+                    let matched: Element[] = [];
                     try {
-                        drawn = Array.from(document.querySelectorAll(rule.selectorText.replace(/::[\w-]+(\([^)]*\))?/g, '')));
+                        matched = Array.from(document.querySelectorAll(rule.selectorText.replace(/::[\w-]+(\([^)]*\))?/g, '')));
                     } catch { /* a selector with nothing before its pseudo-element */ }
-                    if (drawn.some((el) => el.getClientRects().length > 0 && !isSet(getComputedStyle(el), token))) unset.add(token);
+                    const found = places.get(token) ?? [];
+                    for (const el of matched) {
+                        if (el.getClientRects().length === 0) continue;
+                        for (const pseudo of pseudos) if (!isSet(getComputedStyle(el, pseudo), token)) found.push({ el, pseudo, properties });
+                    }
+                    places.set(token, found);
                 }
                 if (rule.cssRules !== undefined && rule.cssRules.length > 0) read(rule.cssRules);
             }
+        };
+        // A rule that names a token is not yet a page drawn with it: the rule may be for print, or another one may win.
+        // So each token is given a value, one of every kind, and what is drawn otherwise then needs it.
+        const KINDS = ['7px', 'rgb(1, 2, 3)', '1, 2, 3', '3', '0.37', 'serif', 'dotted', '1px dotted rgb(1, 2, 3)', '1px 2px 3px rgb(1, 2, 3)', 'italic 700 17px serif', 'linear-gradient(rgb(1, 2, 3), rgb(4, 5, 6))', 'scale(0.37)', 'blur(7px)'];
+        // A transition would show the old value first, and go on after the value is taken back.
+        const STILL = '*,*::before,*::after{transition:none!important}';
+        const isDrawnWith = (token: string, at: Place[], tried: CSSStyleSheet): boolean => {
+            tried.replaceSync(STILL);
+            const without = at.map(drawn);
+            return KINDS.some((value) => {
+                tried.replaceSync(`${STILL}*{${token}:${value}!important}`);
+                return at.some((place, i) => drawn(place) !== without[i]);
+            });
         };
         for (const sheet of Array.from(document.styleSheets)) {
             try {
                 read(sheet.cssRules);
             } catch { /* a sheet from another origin cannot be read */ }
+        }
+        const unset = new Set<string>();
+        const tried = new CSSStyleSheet();
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, tried];
+        try {
+            for (const [token, at] of places) if (at.length > 0 && isDrawnWith(token, at, tried)) unset.add(token);
+        } finally {
+            tried.replaceSync(STILL);
+            document.documentElement.getBoundingClientRect();
+            document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== tried);
         }
         if (usesTokens && !isSet(everywhere, '--ui-surface-page')) unset.add('--ui-surface-page');
         if (unset.size > 0) {

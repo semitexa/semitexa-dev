@@ -28,18 +28,24 @@ test.afterAll(async () => {
     await new Promise((closed) => server.close(closed));
 });
 
-const MET = { status: 401, html: true, empty: false, trace: false, sent: '/account', landed: '/account', findings: [], stylesheets: [] };
+const MET = { status: 401, ended: 401, html: true, empty: false, trace: false, sent: '/account', landed: '/account', findings: [], stylesheets: [] };
 for (const [what, given, seen] of [
     ['a sign-in in place', { '/account': { status: 401, body: SIGN_IN } }, MET],
-    ['a redirect to the sign-in', { '/account': { to: '/sign-in?back=/account' }, '/sign-in': { body: SIGN_IN } }, { ...MET, status: 200, sent: '/sign-in', landed: '/sign-in' }],
-    ['a redirect to one that is not there', { '/account': { to: '/sign-in' } }, { ...MET, status: 404, sent: '/sign-in', landed: '/sign-in' }],
+    ['a redirect to the sign-in', { '/account': { to: '/sign-in?back=/account' }, '/sign-in': { body: SIGN_IN } }, { ...MET, status: 200, ended: 200, sent: '/sign-in', landed: '/sign-in' }],
+    ['a redirect to one that is not there', { '/account': { to: '/sign-in' } }, { ...MET, status: 404, ended: 404, sent: '/sign-in', landed: '/sign-in' }],
     ['a stack trace', { '/account': { status: 401, body: TRACE } }, { ...MET, trace: true }],
-    ['a stack trace after a redirect', { '/account': { to: '/sign-in' }, '/sign-in': { status: 500, body: TRACE } }, { ...MET, status: 500, sent: '/sign-in', landed: '/sign-in', trace: true }],
-    ['the page itself', { '/account': { body: page('Your orders') } }, { ...MET, status: 200 }],
-    ['the page, and a script that sends them on', { '/account': { body: page('Your orders<script>location.replace("/sign-in")</script>') }, '/sign-in': { body: SIGN_IN } }, { ...MET, status: 200, landed: '/sign-in' }],
-    ['a refusal whose script sends them on', { '/account': { status: 401, body: page('<script>location.replace("/sign-in")</script>') }, '/sign-in': { body: SIGN_IN } }, { ...MET, landed: '/sign-in' }],
+    ['a stack trace after a redirect', { '/account': { to: '/sign-in' }, '/sign-in': { status: 500, body: TRACE } }, { ...MET, status: 500, ended: 500, sent: '/sign-in', landed: '/sign-in', trace: true }],
+    ['the page itself', { '/account': { body: page('Your orders') } }, { ...MET, status: 200, ended: 200 }],
+    ['the page, and a script that sends them on', { '/account': { body: page('Your orders<script>location.replace("/sign-in")</script>') }, '/sign-in': { body: SIGN_IN } }, { ...MET, status: 200, ended: 200, landed: '/sign-in' }],
+    ['a refusal whose script sends them on', { '/account': { status: 401, body: page('<script>location.replace("/sign-in")</script>') }, '/sign-in': { body: SIGN_IN } }, { ...MET, ended: 200, landed: '/sign-in' }],
+    ['a refusal whose script sends them to an error', { '/account': { status: 401, body: page('<script>location.replace("/sign-in")</script>') }, '/sign-in': { status: 500, body: page('Something went wrong') } }, { ...MET, ended: 500, landed: '/sign-in' }],
+    ['a refusal whose script sends them to one that redirects', { '/account': { status: 401, body: page('<script>location.replace("/go")</script>') }, '/go': { to: '/sign-in' }, '/sign-in': { body: SIGN_IN } }, { ...MET, ended: 200, landed: '/sign-in' }],
+    ['a refusal whose script writes another address', { '/account': { status: 401, body: page('Sign in<script>history.replaceState(null, "", "/sign-in")</script>') } }, MET],
     ['a refusal for a machine', { '/account': { status: 401, type: 'application/json', body: '{"error":"Unauthorized"}' } }, { ...MET, html: false }],
     ['a refusal with nothing in it', { '/account': { status: 401, body: ' ' } }, { ...MET, empty: true }],
+    ['a page with nothing on it', { '/account': { status: 401, body: page('<img alt="" src="data:,"><input type="hidden" name="back">') } }, { ...MET, empty: true }],
+    ['a page nobody sees', { '/account': { status: 401, body: page('<style>body{display:none}</style>Sign in') } }, { ...MET, empty: true }],
+    ['a page with a picture to press', { '/account': { status: 401, body: page('<a href="/sign-in"><img width="9" height="9" alt="" src="data:,"></a>') } }, MET],
 ] as [string, Record<string, Answer>, object][]) {
     test(`a guest is given ${what}`, async ({ page: tab }) => {
         answers = given;

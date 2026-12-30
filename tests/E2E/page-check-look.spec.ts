@@ -64,9 +64,27 @@ for (const [what, css, said] of [
     ['a token made of one that is not there', ':root{--ui-surface-page:#fff;--ui-a:var(--ui-b)}.card{padding:16px}', []],
     ['a token used in a media query and a layer', `:root{--ui-surface-page:#fff}@layer ui{@media (min-width:1px){${CARD}}}`, SAYS(2, '--ui-space-4')],
     ['a token of a pseudo-element', ':root{--ui-surface-page:#fff}.card::before{content:"";color:var(--ui-text-muted)}', SAYS(1, '--ui-text-muted')],
+    ['a token a pseudo-element sets for itself', ':root{--ui-surface-page:#fff}.card::before{--ui-ink:#111;content:"x";color:var(--ui-ink)}', []],
+    ['a token of a pseudo-element with no content', ':root{--ui-surface-page:#fff}.card::before{color:var(--ui-text-muted)}', []],
+    ['a token in a declaration another one overrides', ':root{--ui-surface-page:#fff}.card{padding:var(--ui-gap)}.card{padding:16px}', []],
+    ['a token in one that overrides another', ':root{--ui-surface-page:#fff}.card{padding:16px}.card{padding:var(--ui-gap)}', SAYS(1, '--ui-gap')],
+    ['a token in a part of a shorthand that stays', ':root{--ui-surface-page:#fff}.card{padding:var(--ui-gap)}.card{padding-left:16px}', SAYS(1, '--ui-gap')],
+    ['a token for print alone', ':root{--ui-surface-page:#fff}@media print{:root{--ui-gap:1cm}.card{padding:var(--ui-gap)}}', []],
+    ['a token for a browser that is not this one', ':root{--ui-surface-page:#fff}@supports (nothing: such){.card{padding:var(--ui-gap)}}', []],
+    ['a token under a pointer alone', ':root{--ui-surface-page:#fff}.card:hover{color:var(--ui-accent)}', []],
+    ['a token of what changes slowly', ':root{--ui-surface-page:#fff}.card{transition:all 9s;color:var(--ui-ink)}', SAYS(1, '--ui-ink')],
+    ...[['a colour', 'background:var(--ui-x)'], ['a border', 'border:var(--ui-x)'], ['the colour of a border', 'border:1px solid var(--ui-x)'], ['a style of a border', 'border-style:var(--ui-x)'], ['a corner', 'border-radius:var(--ui-x)'],
+        ['a shadow', 'box-shadow:var(--ui-x)'], ['a font', 'font-family:var(--ui-x)'], ['a font with its size', 'font:var(--ui-x)'], ['a weight', 'font-weight:var(--ui-x)'], ['a height of a line', 'line-height:var(--ui-x)'],
+        ['a layer', 'position:relative;z-index:var(--ui-x)'], ['an opacity', 'opacity:var(--ui-x)'], ['parts of a colour', 'color:rgba(var(--ui-x), .5)'], ['a part of a sum', 'padding:calc(var(--ui-x) * 2)'], ['a picture', 'background-image:var(--ui-x)'],
+        ['a turn', 'transform:var(--ui-x)'], ['a blur', 'filter:var(--ui-x)'], ['columns', 'display:grid;grid-template-columns:var(--ui-x) 1fr'], ['a mixed colour', 'background:color-mix(in srgb, var(--ui-x) 40%, white)']]
+        .map(([kind, css]) => [`a token for ${kind}`, `:root{--ui-surface-page:#fff}.card{${css}}`, SAYS(1, '--ui-x')]),
 ] as [string, string, string[]][]) {
     test(`a page styled with ${what}`, async ({ page }) => {
         await page.setContent(`<!doctype html><title>Skin</title><style>${css}</style><main style="padding:24px"><div class="card">Card</div><div class="menu" hidden>Menu</div></main>`);
+        const before = await page.locator('.card').evaluate((card) => getComputedStyle(card).color + getComputedStyle(card).padding);
         expect(await look(page)).toEqual(said);
+        // What it tried is gone from the page.
+        expect(await page.locator('.card').evaluate((card) => getComputedStyle(card).color + getComputedStyle(card).padding)).toBe(before);
+        expect(await page.evaluate(() => document.adoptedStyleSheets.length)).toBe(0);
     });
 }

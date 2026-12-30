@@ -28,8 +28,8 @@ final class GuestOfAProtectedPageTest extends TestCase
     use AmbientTenants;
 
     private const RUN = '/var/run/verify-e2e/run-1';
-    private const REFUSED = ['status' => 401, 'html' => true, 'empty' => false, 'trace' => false, 'sent' => '/account', 'landed' => '/account', 'findings' => [], 'stylesheets' => []];
-    private const SENT = ['status' => 200, 'sent' => '/sign-in', 'landed' => '/sign-in'] + self::REFUSED;
+    private const REFUSED = ['status' => 401, 'ended' => 401, 'html' => true, 'empty' => false, 'trace' => false, 'sent' => '/account', 'landed' => '/account', 'findings' => [], 'stylesheets' => []];
+    private const SENT = ['status' => 200, 'ended' => 200, 'sent' => '/sign-in', 'landed' => '/sign-in'] + self::REFUSED;
 
     private string $root;
 
@@ -142,7 +142,9 @@ final class GuestOfAProtectedPageTest extends TestCase
         yield 'its sign-in, in place' => [self::REFUSED, VerificationResult::STATUS_PASS, $guest . 'HTTP 401 with a page). The change itself was NOT seen: set CMS_E2E_EMAIL and CMS_E2E_PASSWORD'];
         yield 'sent to the sign-in' => [self::SENT, VerificationResult::STATUS_PASS, $guest . 'sent to /sign-in). The change itself was NOT seen'];
         yield 'sent to the sign-in of another site' => [['sent' => 'https://id.example.test/login', 'landed' => 'https://id.example.test/login/start'] + self::SENT, VerificationResult::STATUS_PASS, $guest . 'sent to https://id.example.test/login)'];
-        yield 'its refusal, whose script sends them on' => [['landed' => '/sign-in'] + self::REFUSED, VerificationResult::STATUS_PASS, $guest . 'HTTP 401 with a page)'];
+        yield 'its refusal, whose script sends them on' => [['landed' => '/sign-in', 'ended' => 200] + self::REFUSED, VerificationResult::STATUS_PASS, $guest . 'HTTP 401 with a page)'];
+        yield 'its refusal, whose script sends them to an error' => [['landed' => '/sign-in', 'ended' => 500] + self::REFUSED, VerificationResult::STATUS_FAIL, $wrong . 'HTTP 401, whose script sent them to /sign-in, which answers HTTP 500'];
+        yield 'its refusal, whose script sends them to nothing' => [['landed' => '/sign-in', 'ended' => 200, 'empty' => true] + self::REFUSED, VerificationResult::STATUS_FAIL, $wrong . 'sent to /sign-in, where there is no page to read'];
         yield 'refused by a gate of its own' => [['status' => 403] + self::REFUSED, VerificationResult::STATUS_PASS, $guest . 'HTTP 403 with a page)'];
         yield 'a stack trace' => [['trace' => true] + self::REFUSED, VerificationResult::STATUS_FAIL, $wrong . "HTTP 401 that shows a file and a line of the server's code"];
         yield 'a stack trace where they were sent' => [['trace' => true] + self::SENT, VerificationResult::STATUS_FAIL, $wrong . "HTTP 200 that shows a file and a line of the server's code"];
@@ -157,7 +159,7 @@ final class GuestOfAProtectedPageTest extends TestCase
         yield 'no such page' => [['status' => 404] + self::REFUSED, VerificationResult::STATUS_FAIL, $wrong . 'HTTP 404'];
         yield 'no answer' => [['status' => 0, 'error' => 'net::ERR_CONNECTION_REFUSED'], VerificationResult::STATUS_INCOMPLETE, '/account was NOT checked as a guest: could not be reached in light: net::ERR_CONNECTION_REFUSED; could not be reached in dark'];
         yield 'nothing filed' => [null, VerificationResult::STATUS_INCOMPLETE, '/account was NOT checked as a guest: not opened in light; not opened in dark'];
-        foreach (['status', 'html', 'empty', 'trace', 'sent', 'landed'] as $key) {
+        foreach (['status', 'ended', 'html', 'empty', 'trace', 'sent', 'landed'] as $key) {
             yield "a result with no {$key}" => [array_diff_key(self::REFUSED, [$key => 1]), VerificationResult::STATUS_INCOMPLETE, '/account was NOT checked as a guest: a malformed result in light; a malformed result in dark'];
         }
     }
