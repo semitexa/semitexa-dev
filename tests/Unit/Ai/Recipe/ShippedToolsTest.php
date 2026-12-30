@@ -120,6 +120,7 @@ final class ShippedToolsTest extends TestCase
             'unit tests for upgrade history' => 'add_test',
             'phpunit tests of the migrate command' => 'add_test',
             'for each handler document the phpunit unit tests' => 'document_or_explain',
+            'for each of the handlers document the phpunit unit tests' => 'document_or_explain',
             'write a unit test for the migration' => 'add_test',
         ] as $task => $recipe) {
             self::assertSame($recipe, (new TaskClassifier())->classify($task)->recipe->id, $task);

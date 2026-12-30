@@ -199,9 +199,12 @@ final class TaskClassifier
     private function askedFirst(array $written): ?string
     {
         $verbs = array_merge(...array_map(static fn (Recipe $recipe): array => $recipe->verbs, RecipeRegistry::all()));
-        foreach ($written as $i => $word) {
-            // What follows is what the thing asked for is about: "tests for the upgrade history" asks for no upgrade.
-            if ($i > 0 && in_array($word, ['for', 'of', 'about', 'that', 'which', 'with'], true)) {
+        // What follows is what the thing asked for is about: "tests for the upgrade history" asks for no upgrade. A task
+        // that begins with one of them, "for each of the handlers …", comes to what it asks for later.
+        $about = ['for', 'of', 'about', 'that', 'which', 'with'];
+        $about = in_array($written[0] ?? '', $about, true) ? [] : $about;
+        foreach ($written as $word) {
+            if (in_array($word, $about, true)) {
                 break;
             }
             foreach ($this->tokenize($word) as $token) {
