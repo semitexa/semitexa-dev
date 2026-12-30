@@ -24,6 +24,8 @@ final class InlineStyleCrowd
     /**
      * @param list<string> $files relative to the project; those that are no page template are passed over
      * @return array<string, int> file => how many, the most crowded first
+     *
+     * @throws \RuntimeException a template that is there and cannot be read: nothing is said of it, so it must not pass
      */
     public static function in(string $projectRoot, array $files): array
     {
@@ -33,7 +35,11 @@ final class InlineStyleCrowd
             if (!str_ends_with($file, '.html.twig') || preg_match('#/e?mails?/#i', $file) === 1 || !is_file($projectRoot . '/' . $file)) {
                 continue;
             }
-            preg_match_all(self::STYLES, (string) file_get_contents($projectRoot . '/' . $file), $found, PREG_SET_ORDER);
+            $content = @file_get_contents($projectRoot . '/' . $file);
+            if ($content === false) {
+                throw new \RuntimeException('cannot read ' . $file);
+            }
+            preg_match_all(self::STYLES, $content, $found, PREG_SET_ORDER);
             $written = array_filter($found, static function (array $m): bool {
                 $style = ($m[1] ?? '') . ($m[2] ?? '');
 

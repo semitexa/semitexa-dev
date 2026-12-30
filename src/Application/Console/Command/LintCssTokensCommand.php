@@ -35,6 +35,7 @@ final class LintCssTokensCommand extends BaseCommand
     {
         try {
             $unknown = CssTokenScan::unknown($this->getProjectRoot());
+            $crowded = InlineStyleCrowd::in($this->getProjectRoot(), array_values(array_filter((array) $input->getOption('path'), is_string(...))));
         } catch (\RuntimeException $e) {
             $output->writeln((bool) $input->getOption('json')
                 ? (string) json_encode(['ok' => false, 'error' => $e->getMessage()], JSON_UNESCAPED_SLASHES)
@@ -42,8 +43,6 @@ final class LintCssTokensCommand extends BaseCommand
 
             return self::FAILURE;
         }
-
-        $crowded = InlineStyleCrowd::in($this->getProjectRoot(), array_values(array_filter((array) $input->getOption('path'), is_string(...))));
 
         if ((bool) $input->getOption('json')) {
             $output->writeln((string) json_encode(['ok' => $unknown === [], 'unknown' => $unknown, 'inline_styles' => (object) $crowded], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);

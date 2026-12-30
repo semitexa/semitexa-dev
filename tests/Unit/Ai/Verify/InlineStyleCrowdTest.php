@@ -54,6 +54,25 @@ final class InlineStyleCrowdTest extends TestCase
         self::assertSame([], InlineStyleCrowd::in($this->root, $files));
     }
 
+    /** A template nobody could read says nothing of its styles. */
+    #[Test]
+    public function one_that_cannot_be_read_fails_the_lint(): void
+    {
+        // Where the tokens are not looked for: that scan fails by itself on what it cannot read.
+        $file = 'templates/locked.html.twig';
+        mkdir($this->root . '/templates');
+        file_put_contents($this->root . '/' . $file, '<p>x</p>');
+        chmod($this->root . '/' . $file, 0o000);
+        if (is_readable($this->root . '/' . $file)) {
+            self::assertSame(0, posix_geteuid(), 'root alone reads a file of mode 000');
+
+            return;
+        }
+
+        self::assertStringContainsString("lint:css-tokens → cannot read {$file}: nothing was checked", $this->lint(['--path' => [$file]], 1));
+        self::assertStringContainsString("{\"ok\":false,\"error\":\"cannot read {$file}\"}", $this->lint(['--path' => [$file], '--json' => true], 1));
+    }
+
     #[Test]
     public function the_lint_passes_and_its_last_line_says_so(): void
     {
@@ -68,21 +87,23 @@ final class InlineStyleCrowdTest extends TestCase
     }
 
     /** @param array<string, mixed> $input */
-    private function lint(array $input): string
+    private function lint(array $input, int $exit = 0): string
     {
         $was = getcwd();
         self::assertIsString($was);
+        $cached = new \ReflectionProperty(ProjectRoot::class, 'root');
+        $rootBefore = $cached->getValue();
         file_put_contents($this->root . '/composer.json', '{}');
         try {
             chdir($this->root);
             ProjectRoot::reset();
             $run = new CommandTester(new LintCssTokensCommand());
-            self::assertSame(0, $run->execute($input));
+            self::assertSame($exit, $run->execute($input));
 
             return $run->getDisplay();
         } finally {
             chdir($was);
-            ProjectRoot::reset();
+            $cached->setValue(null, $rootBefore);
         }
     }
 
