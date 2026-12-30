@@ -25,64 +25,83 @@ export async function look(page: Page): Promise<string[]> {
             return tokens;
         };
         let usesTokens = false;
-        type Place = { el: Element; pseudo: string | null; properties: string[] };
-        const drawn = (place: Place): string => {
-            const style = getComputedStyle(place.el, place.pseudo);
-            // A ::before with no content is not made, whatever else it says.
-            return /^::?(before|after)$/.test(place.pseudo ?? '') && style.content === 'none' ? '' : place.properties.map((property) => style.getPropertyValue(property)).join('\n');
+        type Place = { el: Element; pseudo: string | null };
+        type Use = { tokens: string[]; longhands: string[] };
+        const asked: { rule: CSSStyleRule; uses: Use[]; places: Place[] }[] = [];
+        const blank = document.createElement('i').style;
+        const longhandsOf = (property: string): string[] => {
+            blank.cssText = `${property}:initial`;
+            return Array.from(blank);
         };
-        const places = new Map<string, Place[]>();
         const read = (rules: CSSRuleList): void => {
             for (const rule of Array.from(rules) as (CSSStyleRule & CSSGroupingRule)[]) {
                 usesTokens ||= rule.cssText.includes('var(--ui-');
+                const uses: Use[] = [];
                 // A token made of another is drawn with once something uses it.
-                const drawnWith = (rule.selectorText === undefined ? '' : rule.style.cssText).split(';').filter((declaration) => !declaration.trim().startsWith('--'));
-                for (const token of new Set(needed(drawnWith.join(';')))) {
-                    if (isSet(everywhere, token)) continue;
-                    // What a shorthand with a token in it sets has no value of its own there.
-                    const properties = Array.from(rule.style).filter((property) => !property.startsWith('--') && /^$|var\(/.test(rule.style.getPropertyValue(property)));
+                for (const [, property, value] of (rule.selectorText === undefined ? '' : rule.style.cssText).matchAll(/(?<=^|;)\s*(?!--)([\w-]+)\s*:((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|url\([^)"']*\)|[^;"'])*)/g)) {
+                    const tokens = needed(value).filter((token) => !isSet(everywhere, token));
+                    // Not seen: a shorthand of which the same rule sets one side again. The browser gives it back without the token's name.
+                    if (tokens.length > 0) uses.push({ tokens, longhands: longhandsOf(property) });
+                }
+                if (uses.length > 0) {
                     const pseudos = [null, ...(rule.selectorText.match(/::[\w-]+(\([^)]*\))?/g) ?? [])];
                     let matched: Element[] = [];
                     try {
                         matched = Array.from(document.querySelectorAll(rule.selectorText.replace(/::[\w-]+(\([^)]*\))?/g, '')));
                     } catch { /* a selector with nothing before its pseudo-element */ }
-                    const found = places.get(token) ?? [];
-                    for (const el of matched) {
-                        if (el.getClientRects().length === 0) continue;
-                        for (const pseudo of pseudos) if (!isSet(getComputedStyle(el, pseudo), token)) found.push({ el, pseudo, properties });
-                    }
-                    places.set(token, found);
+                    asked.push({ rule, uses, places: matched.filter((el) => el.getClientRects().length > 0).flatMap((el) => pseudos.map((pseudo) => ({ el, pseudo }))) });
                 }
                 if (rule.cssRules !== undefined && rule.cssRules.length > 0) read(rule.cssRules);
             }
         };
         // A rule that names a token is not yet a page drawn with it: the rule may be for print, or another one may win.
-        // So each token is given a value, one of every kind, and what is drawn otherwise then needs it.
-        const KINDS = ['7px', 'rgb(1, 2, 3)', '1, 2, 3', '3', '0.37', 'serif', 'dotted', '1px dotted rgb(1, 2, 3)', '1px 2px 3px rgb(1, 2, 3)', 'italic 700 17px serif', 'linear-gradient(rgb(1, 2, 3), rgb(4, 5, 6))', 'scale(0.37)', 'blur(7px)'];
-        // A transition would show the old value first, and go on after the value is taken back.
-        const STILL = '*,*::before,*::after{transition:none!important}';
-        const isDrawnWith = (token: string, at: Place[], tried: CSSStyleSheet): boolean => {
-            tried.replaceSync(STILL);
-            const without = at.map(drawn);
-            return KINDS.some((value) => {
-                tried.replaceSync(`${STILL}*{${token}:${value}!important}`);
-                return at.some((place, i) => drawn(place) !== without[i]);
+        // So the same rule is put after it with one value and then with another, and where that is seen, it is drawn.
+        const PAIRS = [['7px', '9px'], ['rgb(1, 2, 3)', 'rgb(4, 5, 6)'], ['0.3', '0.6'], ['3', '5'], ['serif', 'monospace'], ['dotted', 'dashed'], ['1px 2px 3px rgb(1, 2, 3)', '4px 5px 6px rgb(1, 2, 3)'],
+            ['none', 'linear-gradient(rgb(1, 2, 3), rgb(4, 5, 6))'], ['scale(0.3)', 'scale(0.6)'], ['blur(3px)', 'blur(5px)'], ['"a"', '"b"'], ['block', 'flex'], ['underline', 'overline'], ['uppercase', 'lowercase'], ['left', 'right']];
+        const pairs = new Map<string, string[] | undefined>();
+        const pairOf = (longhand: string): string[] | undefined => {
+            if (!pairs.has(longhand)) pairs.set(longhand, PAIRS.find((pair) => pair.every((value) => CSS.supports(longhand, value))));
+            return pairs.get(longhand);
+        };
+        const drawn = ({ el, pseudo }: Place, longhands: string[]): string => {
+            const style = getComputedStyle(el, pseudo);
+            // A ::before with no content is not made, whatever else it says.
+            return /^::(before|after)$/.test(pseudo ?? '') && style.content === 'none' ? '' : longhands.map((longhand) => style.getPropertyValue(longhand)).join('\n');
+        };
+        const unset = new Set<string>();
+        const ask = ({ rule, uses, places }: (typeof asked)[number]): void => {
+            const open = uses.map(({ tokens, longhands }) => ({ longhands, at: places.map((place) => ({ place, missing: tokens.filter((token) => !isSet(getComputedStyle(place.el, place.pseudo), token)) })).filter(({ missing }) => missing.length > 0) }));
+            if (open.every(({ at }) => at.length === 0)) return;
+            const parent = (rule.parentRule ?? rule.parentStyleSheet) as CSSGroupingRule;
+            const after = Array.from(parent.cssRules).indexOf(rule) + 1;
+            const seen = [0, 1].map((which) => {
+                const values = uses.flatMap(({ longhands }) => longhands).filter((longhand) => pairOf(longhand) !== undefined)
+                    .map((longhand) => `${longhand}:${pairOf(longhand)?.[which]}${rule.style.getPropertyPriority(longhand) === '' ? '' : '!important'}`);
+                parent.insertRule(`${rule.selectorText}{${values.join(';')}}`, after);
+                try {
+                    return open.map(({ longhands, at }) => at.map(({ place }) => drawn(place, longhands)));
+                } finally {
+                    parent.deleteRule(after);
+                }
             });
+            open.forEach(({ at }, use) => at.forEach(({ missing }, i) => {
+                if (seen[0][use][i] !== seen[1][use][i]) missing.forEach((token) => unset.add(token));
+            }));
         };
         for (const sheet of Array.from(document.styleSheets)) {
             try {
                 read(sheet.cssRules);
             } catch { /* a sheet from another origin cannot be read */ }
         }
-        const unset = new Set<string>();
-        const tried = new CSSStyleSheet();
-        document.adoptedStyleSheets = [...document.adoptedStyleSheets, tried];
+        // A transition would show the old value first, and go on after the rule is gone.
+        const still = new CSSStyleSheet();
+        still.replaceSync('*,*::before,*::after{transition:none!important}');
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
         try {
-            for (const [token, at] of places) if (at.length > 0 && isDrawnWith(token, at, tried)) unset.add(token);
+            asked.forEach(ask);
         } finally {
-            tried.replaceSync(STILL);
             document.documentElement.getBoundingClientRect();
-            document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== tried);
+            document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== still);
         }
         if (usesTokens && !isSet(everywhere, '--ui-surface-page')) unset.add('--ui-surface-page');
         if (unset.size > 0) {

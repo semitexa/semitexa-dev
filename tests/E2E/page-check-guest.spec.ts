@@ -5,7 +5,7 @@ import { meetGuest, namesCodeOfTheServer } from '../../resources/page-check/gues
 import { pagesOf } from '../../resources/page-check/pages';
 
 /** How a guest is met at a page behind a sign-in (resources/page-check/guest.ts), of a site that this file serves by itself. */
-type Answer = { status?: number; type?: string; to?: string; body?: string };
+type Answer = { status?: number; type?: string; to?: string; body?: string; again?: Answer };
 const page = (body: string) => `<!doctype html><html lang="en"><title>Shop</title><main>${body}</main></html>`;
 const SIGN_IN = page('<form method="post"><input name="email"><input type="password" name="password"><button>Sign in</button></form>');
 const TRACE = page('<h1>401 Unauthorized</h1><pre><code>#0 /var/www/html/vendor/semitexa/core/src/Pipeline/AuthCheck.php(41): refuse()\n#1 {main}</code></pre>');
@@ -16,7 +16,9 @@ let base = '';
 
 test.beforeAll(async () => {
     server = createServer((request, response) => {
-        const { status = 200, type = 'text/html; charset=utf-8', to, body = '' } = answers[(request.url ?? '').split('?')[0]] ?? { status: 404, body: page('Nothing here') };
+        const path = (request.url ?? '').split('?')[0];
+        const { status = 200, type = 'text/html; charset=utf-8', to, body = '', again } = answers[path] ?? { status: 404, body: page('Nothing here') };
+        if (again !== undefined) answers = { ...answers, [path]: again };
         request.resume();
         response.writeHead(to === undefined ? status : 302, { 'content-type': type, ...(to === undefined ? {} : { location: to }) }).end(body);
     });
@@ -40,6 +42,8 @@ for (const [what, given, seen] of [
     ['a refusal whose script sends them on', { '/account': { status: 401, body: page('<script>location.replace("/sign-in")</script>') }, '/sign-in': { body: SIGN_IN } }, { ...MET, ended: 200, landed: '/sign-in' }],
     ['a refusal whose script sends them to an error', { '/account': { status: 401, body: page('<script>location.replace("/sign-in")</script>') }, '/sign-in': { status: 500, body: page('Something went wrong') } }, { ...MET, ended: 500, landed: '/sign-in' }],
     ['a refusal whose script sends them to one that redirects', { '/account': { status: 401, body: page('<script>location.replace("/go")</script>') }, '/go': { to: '/sign-in' }, '/sign-in': { body: SIGN_IN } }, { ...MET, ended: 200, landed: '/sign-in' }],
+    ['a refusal that loads itself again and is an error', { '/account': { status: 401, body: page('<script>location.reload()</script>'), again: { status: 500, body: page('Something went wrong') } } }, { ...MET, ended: 500 }],
+    ['a refusal that loads itself again and is the page', { '/account': { status: 401, body: page('<script>location.reload()</script>'), again: { body: page('Your orders') } } }, { ...MET, ended: 200 }],
     ['a refusal whose script writes another address', { '/account': { status: 401, body: page('Sign in<script>history.replaceState(null, "", "/sign-in")</script>') } }, MET],
     ['a refusal for a machine', { '/account': { status: 401, type: 'application/json', body: '{"error":"Unauthorized"}' } }, { ...MET, html: false }],
     ['a refusal with nothing in it', { '/account': { status: 401, body: ' ' } }, { ...MET, empty: true }],

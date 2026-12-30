@@ -93,7 +93,8 @@ final class GuestAnswer
                 ? "HTTP {$status}: they got the page itself"
                 : "HTTP {$status}: they got the page, and only its script sent them to {$view['landed']}",
             $sent === null && !in_array($status, self::REFUSED, true) => "HTTP {$status}",
-            $sentOn !== null && $view['ended'] >= 400 => "HTTP {$status}, whose script sent them to {$sentOn}, which answers HTTP {$view['ended']}",
+            $view['ended'] < 300 && PageAddress::same($path, $view['landed']) => "HTTP {$status}, whose script brought them to the page itself",
+            $view['ended'] >= 400 && ($sent !== null || $sentOn !== null || !in_array($view['ended'], self::REFUSED, true)) => "HTTP {$status}, whose script " . ($sentOn === null ? 'loaded it again' : "sent them to {$sentOn}") . ", which answers HTTP {$view['ended']}",
             !$view['html'] || $view['empty'] => ($sentOn ?? $sent) !== null ? 'sent to ' . ($sentOn ?? $sent) . ', where there is no page to read' : "a bare HTTP {$status}, no page a person can read",
             default => null,
         };

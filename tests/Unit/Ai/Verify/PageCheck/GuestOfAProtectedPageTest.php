@@ -145,6 +145,12 @@ final class GuestOfAProtectedPageTest extends TestCase
         yield 'its refusal, whose script sends them on' => [['landed' => '/sign-in', 'ended' => 200] + self::REFUSED, VerificationResult::STATUS_PASS, $guest . 'HTTP 401 with a page)'];
         yield 'its refusal, whose script sends them to an error' => [['landed' => '/sign-in', 'ended' => 500] + self::REFUSED, VerificationResult::STATUS_FAIL, $wrong . 'HTTP 401, whose script sent them to /sign-in, which answers HTTP 500'];
         yield 'its refusal, whose script sends them to nothing' => [['landed' => '/sign-in', 'ended' => 200, 'empty' => true] + self::REFUSED, VerificationResult::STATUS_FAIL, $wrong . 'sent to /sign-in, where there is no page to read'];
+        yield 'its refusal, which loads itself again and is an error' => [['ended' => 500] + self::REFUSED, VerificationResult::STATUS_FAIL, $wrong . 'HTTP 401, whose script loaded it again, which answers HTTP 500'];
+        yield 'its refusal, which loads itself again and is the page' => [['ended' => 200] + self::REFUSED, VerificationResult::STATUS_FAIL, $wrong . 'HTTP 401, whose script brought them to the page itself'];
+        yield 'its refusal, which loads itself again and is another one' => [['ended' => 403] + self::REFUSED, VerificationResult::STATUS_PASS, $guest . 'HTTP 401 with a page)'];
+        yield 'sent to a sign-in that brings them back to the page' => [['landed' => '/account'] + self::SENT, VerificationResult::STATUS_FAIL, $wrong . 'HTTP 200, whose script brought them to the page itself'];
+        yield 'sent to a sign-in that brings them back to a refusal' => [['landed' => '/account', 'ended' => 401] + self::SENT, VerificationResult::STATUS_FAIL, $wrong . 'HTTP 200, whose script sent them to /account, which answers HTTP 401'];
+        yield 'sent to a sign-in that loads itself again and is an error' => [['ended' => 500] + self::SENT, VerificationResult::STATUS_FAIL, $wrong . 'HTTP 200, whose script loaded it again, which answers HTTP 500'];
         yield 'refused by a gate of its own' => [['status' => 403] + self::REFUSED, VerificationResult::STATUS_PASS, $guest . 'HTTP 403 with a page)'];
         yield 'a stack trace' => [['trace' => true] + self::REFUSED, VerificationResult::STATUS_FAIL, $wrong . "HTTP 401 that shows a file and a line of the server's code"];
         yield 'a stack trace where they were sent' => [['trace' => true] + self::SENT, VerificationResult::STATUS_FAIL, $wrong . "HTTP 200 that shows a file and a line of the server's code"];

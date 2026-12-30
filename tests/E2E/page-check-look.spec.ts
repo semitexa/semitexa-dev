@@ -69,6 +69,14 @@ for (const [what, css, said] of [
     ['a token in a declaration another one overrides', ':root{--ui-surface-page:#fff}.card{padding:var(--ui-gap)}.card{padding:16px}', []],
     ['a token in one that overrides another', ':root{--ui-surface-page:#fff}.card{padding:16px}.card{padding:var(--ui-gap)}', SAYS(1, '--ui-gap')],
     ['a token in a part of a shorthand that stays', ':root{--ui-surface-page:#fff}.card{padding:var(--ui-gap)}.card{padding-left:16px}', SAYS(1, '--ui-gap')],
+    ['two tokens in one declaration', ':root{--ui-surface-page:#fff}.card{padding:var(--ui-a) var(--ui-b)}', SAYS(2, '--ui-a')],
+    ['two of two kinds', ':root{--ui-surface-page:#fff}.card{border:var(--ui-width) solid var(--ui-colour)}', SAYS(2, '--ui-colour')],
+    ['two in one that is overridden', ':root{--ui-surface-page:#fff}.card{padding:var(--ui-a) var(--ui-b)}main .card{padding:16px}', []],
+    ['two of which the skin has one', ':root{--ui-surface-page:#fff;--ui-a:4px}.card{padding:var(--ui-a) var(--ui-b)}', SAYS(1, '--ui-b')],
+    ['a font of four', ':root{--ui-surface-page:#fff}.card{font:var(--ui-w) var(--ui-s)/var(--ui-l) var(--ui-f)}', SAYS(4, '--ui-f')],
+    ['one overridden and one not in one rule', ':root{--ui-surface-page:#fff}.card{color:var(--ui-ink);padding:var(--ui-gap)}main .card{color:#111}', SAYS(1, '--ui-gap')],
+    ['one that wins as important', ':root{--ui-surface-page:#fff}.card{color:var(--ui-ink)!important}main .card{color:#111}', SAYS(1, '--ui-ink')],
+    ['one after a semicolon in a value', ':root{--ui-surface-page:#fff}.card{--a:";";background:url(data:image/gif;base64,R0lGODlhAQABAAAAACw=) var(--ui-x);color:#111}', SAYS(1, '--ui-x')],
     ['a token for print alone', ':root{--ui-surface-page:#fff}@media print{:root{--ui-gap:1cm}.card{padding:var(--ui-gap)}}', []],
     ['a token for a browser that is not this one', ':root{--ui-surface-page:#fff}@supports (nothing: such){.card{padding:var(--ui-gap)}}', []],
     ['a token under a pointer alone', ':root{--ui-surface-page:#fff}.card:hover{color:var(--ui-accent)}', []],
@@ -82,9 +90,11 @@ for (const [what, css, said] of [
     test(`a page styled with ${what}`, async ({ page }) => {
         await page.setContent(`<!doctype html><title>Skin</title><style>${css}</style><main style="padding:24px"><div class="card">Card</div><div class="menu" hidden>Menu</div></main>`);
         const before = await page.locator('.card').evaluate((card) => getComputedStyle(card).color + getComputedStyle(card).padding);
+        const rules = await page.evaluate(() => Array.from(document.styleSheets[0].cssRules).map((rule) => rule.cssText).join());
         expect(await look(page)).toEqual(said);
         // What it tried is gone from the page.
         expect(await page.locator('.card').evaluate((card) => getComputedStyle(card).color + getComputedStyle(card).padding)).toBe(before);
         expect(await page.evaluate(() => document.adoptedStyleSheets.length)).toBe(0);
+        expect(await page.evaluate(() => Array.from(document.styleSheets[0].cssRules).map((rule) => rule.cssText).join())).toBe(rules);
     });
 }
