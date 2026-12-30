@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { look } from './look';
+import { keepMode } from './mode';
 
 /**
  * Opens each page ai:verify named (PAGE_CHECK_PAGES, one path per line) in
@@ -67,7 +68,7 @@ function urlOf(path: string, host: string): URL {
 }
 const AXE_RULES = ['color-contrast', 'label', 'button-name', 'link-name', 'document-title', 'html-has-lang'];
 
-type View = { status: number; html: boolean; fragment?: boolean; noContent?: boolean; findings: string[]; stylesheets: string[]; landed?: string; firstStatus?: number; signIn?: 'needed' | 'refused' | 'unsafe' | 'done'; error?: string; screenshot?: string };
+type View = { status: number; html: boolean; fragment?: boolean; noContent?: boolean; findings: string[]; stylesheets: string[]; landed?: string; firstStatus?: number; signIn?: 'needed' | 'refused' | 'unsafe' | 'done'; error?: string; screenshot?: string; shown?: string | null; chosen?: string | null };
 
 // A page behind a sign-in is opened as this account: the one the E2E specs use. Without it a change
 // that only such a page shows never got a verdict (tk-verify-pages-behind-a-sign-in).
@@ -246,6 +247,7 @@ for (const { path, host } of entries) {
             // has no certificate for the tenant's name leaves that page incomplete, never passed, and
             // no other request of the page loses its check (review, dev#392).
             const context = await browser.newContext({ colorScheme: mode, viewport: { width: 1100, height: 800 } });
+            await context.addInitScript(keepMode, mode);
             const page = await context.newPage();
             const errors: string[] = [];
             page.on('console', (m) => { if (m.type() === 'error') errors.push(scrub(m.text()).slice(0, 120)); });
@@ -299,6 +301,11 @@ for (const { path, host } of entries) {
                     // Applied, not only linked: an alternate stylesheet has a sheet that is disabled.
                     .filter((l) => { const link = l as HTMLLinkElement; return link.sheet !== null && !link.sheet.disabled && (!link.media || matchMedia(link.media).matches); })
                     .map((l) => (l as HTMLLinkElement).href)).then((hrefs) => hrefs.map((href) => scrubUrl(href))) : [];
+                // The mode it names, and the one its script had chosen instead of the one it was opened for.
+                const { shown, chosen } = html ? await page.evaluate(() => ({
+                    shown: document.documentElement.getAttribute('data-skin-mode'),
+                    chosen: (window as unknown as { __chosenMode?: string }).__chosenMode ?? null,
+                })) : { shown: null, chosen: null };
                 // Where it ended: a redirect to a sign-in page shows that page, not this one. The query
                 // and the origin count too: /shop?view=other or another host is another page.
                 const end = new URL(page.url());
@@ -313,7 +320,7 @@ for (const { path, host } of entries) {
                 let first = response?.request() ?? null;
                 while (first?.redirectedFrom()) first = first.redirectedFrom();
                 const firstStatus = (await first?.response())?.status() ?? status;
-                modes[mode] = { status, html, fragment, findings, stylesheets, landed, firstStatus, signIn, screenshot: html ? screenshot : undefined };
+                modes[mode] = { status, html, fragment, findings, stylesheets, landed, firstStatus, signIn, screenshot: html ? screenshot : undefined, shown, chosen };
             } catch (e) {
                 // A 204 or 205 has no body to show, and Chromium aborts the navigation to one
                 // (net::ERR_ABORTED): asked again without a browser, it is an answer, not an

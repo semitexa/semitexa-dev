@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Semitexa\Dev\Tests\Unit\Ai\Verify;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
@@ -772,6 +773,35 @@ final class PageCheckVerificationTest extends TestCase
         self::assertStringContainsString('{ status: answered, html: false, noContent: true, findings: [], stylesheets: [] }', $spec);
     }
 
+    /** @return iterable<string, array{array{shown?: mixed, chosen?: mixed}, array{shown?: mixed, chosen?: mixed}, list<string>, string}> */
+    public static function modesOfItsOwn(): iterable
+    {
+        yield 'each in its turn' => [['shown' => 'light', 'chosen' => null], ['shown' => 'dark', 'chosen' => 'light'], [], '/os opened in light and dark: no contrast, label or skin finding'];
+        yield 'a page that names no mode' => [['shown' => null], ['shown' => null], [], '/os opened in light and dark: no contrast, label or skin finding'];
+        yield 'a site of one mode' => [['shown' => 'dark', 'chosen' => null], ['shown' => 'dark', 'chosen' => null], [], '/os opened in light and dark, and showed its dark mode both times: no contrast, label or skin finding'];
+        yield 'a finding in the mode nobody had chosen' => [['shown' => 'light', 'chosen' => 'dark'], ['shown' => 'dark', 'chosen' => null], ['color-contrast x3'], '/os — light: color-contrast x3 (in light its script had chosen dark; a site with that mode alone names it in the page: <html data-skin-mode="dark">)'];
+        yield 'neither is a mode' => [['shown' => ['x'], 'chosen' => 'sepia'], ['shown' => ['x'], 'chosen' => 3], ['color-contrast x3'], '/os — light: color-contrast x3'];
+    }
+
+    /**
+     * tk-verify-sees-one-mode-twice-with-an-account-theme: the account's saved theme, or the hour, chose one mode for
+     * both openings, and the result said "opened in light and dark". The spec holds the mode it asks for now
+     * (resources/page-check/mode.ts); a page whose own HTML names one keeps it, and that is said.
+     *
+     * @param array{shown?: mixed, chosen?: mixed} $light
+     * @param array{shown?: mixed, chosen?: mixed} $dark
+     * @param list<string> $found
+     */
+    #[Test]
+    #[DataProvider('modesOfItsOwn')]
+    public function a_page_seen_in_one_mode_twice_is_said_to_be_so(array $light, array $dark, array $found, string $says): void
+    {
+        $view = ['status' => 200, 'html' => true, 'stylesheets' => []];
+        file_put_contents($this->root . '/var/run/verify-e2e/run-1/pages/' . PageCheckResult::fileName('/os'), json_encode(['origin' => 'http://localhost:9502', 'path' => '/os', 'modes' => ['light' => ['findings' => $found] + $light + $view, 'dark' => ['findings' => []] + $dark + $view]]));
+
+        self::assertSame($says, $this->check('/os', 'run-1')->signal);
+    }
+
     /** Review, dev#256: /shop redirected to a fragment is not /shop checked. */
     #[Test]
     public function a_fragment_reached_by_a_redirect_is_not_the_page_asked_for(): void
@@ -857,6 +887,8 @@ final class PageCheckVerificationTest extends TestCase
         self::assertStringContainsString('`${file}.json`', $spec);
         self::assertStringContainsString("['light', 'dark']", $spec, 'both modes, as PageCheckResult::MODES');
         self::assertSame(['light', 'dark'], PageCheckResult::MODES);
+        self::assertMatchesRegularExpression('~addInitScript\(keepMode, mode\);\s+const page = await context\.newPage\(\);~', $spec, 'before the first page of the context');
+        self::assertStringContainsString('screenshot: html ? screenshot : undefined, shown, chosen };', $spec, 'what PageModes reads');
         foreach (['status', 'html', 'findings', 'stylesheets', 'landed'] as $key) {
             self::assertMatchesRegularExpression('/\b' . $key . '\b/', $spec, "the spec writes {$key}");
         }
