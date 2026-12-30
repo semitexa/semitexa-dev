@@ -26,6 +26,8 @@ use Semitexa\Ssr\Application\Service\Layout\LayoutSlotRegistry;
  * to, as routes:list names it ("semitexa-demo" for a package, the module's own
  * name for one under src/modules).
  *
+ * A protected page is listed when the check has no account too, marked `guest`: {@see GuestAnswer}.
+ *
  * A page with a parameter is listed with it, for {@see PageCheckTargets} to say that it was not opened, and once more at
  * each address the project names for it ({@see NamedPages}). A named address no page answers at is listed with the reason.
  */
@@ -36,7 +38,7 @@ final class PageRoutes
 
     /**
      * @param list<string> $named the addresses the project names, {@see NamedPages::of()}
-     * @return list<array{path: string, module: string, file: string, template: string, slots: list<string>, sources: list<string>, named?: true, hidden?: string, problem?: string, blocks?: bool}>
+     * @return list<array{path: string, module: string, file: string, template: string, slots: list<string>, sources: list<string>, named?: true, hidden?: string, guest?: true, problem?: string, blocks?: bool}>
      */
     public static function of(?AttributeDiscovery $discovery, ?ModuleRegistry $modules, bool $signedIn = false, array $named = []): array
     {
@@ -51,6 +53,9 @@ final class PageRoutes
             $path = is_string($route['path'] ?? null) ? $route['path'] : '';
             if (self::isPage(['path' => (string) preg_replace('/\{[^}]*\}/', '1', $path)] + $route, $signedIn)) {
                 $routes[] = self::described($route, $path, $modules) + self::hiddenBy($route, $path, $all, $modules);
+            } elseif (self::isOpened($route, true) && self::hiddenBy($route, $path, $all, $modules) === []) {
+                // Behind a sign-in, and the check has no account: it can see how a guest is met there.
+                $routes[] = self::described($route, $path, $modules) + ['guest' => true];
             }
         }
         foreach ($named as $address) {

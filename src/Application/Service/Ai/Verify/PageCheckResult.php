@@ -94,6 +94,10 @@ final readonly class PageCheckResult
             return self::notRun($target, "{$path} was NOT opened: {$why}");
         }
 
+        if (($target->commandInput['guest'] ?? false) === true) {
+            return $this->staleServer($target, $path, $seen['modes']) ?? GuestAnswer::judge($target, $path, $seen['modes']);
+        }
+
         $deliberate = $this->deliberateRedirect($path, $seen['modes'], $target->triggeredBy);
         if ($deliberate !== null) {
             $signIn = self::behindSignIn($seen['modes']);
@@ -183,21 +187,8 @@ final readonly class PageCheckResult
             }
         }
 
-        // 404 in both modes for a route whose declaring file is newer than the
-        // running server: its workers cannot have loaded it, so the page is not
-        // broken, the server is behind (tk-page-check-stale-route; a Guard run
-        // read "HTTP 404" as its own bug). Without that evidence a 404 stays the
-        // failure it may be: an existing route that now answers 404 is one
-        // (review, dev#226).
-        $notFound = 0;
-        foreach (self::MODES as $mode) {
-            $notFound += (int) ((($seen['modes'][$mode] ?? null)['status'] ?? null) === 404);
-        }
-        if ($notFound === count(self::MODES) && $this->declaredSinceServerStart((string) ($target->commandInput['declared_in'] ?? ''))) {
-            // New or edited, the server answers from that file as it was when it
-            // started: its answer says nothing about this change (review, dev#226).
-            return self::notRun($target, "{$path} answered 404 from the running server, but the file that declares the route changed after it started: "
-                . 'the server answers from the code before that change, not this one. Restart it (bin/semitexa server:restart app) and verify again');
+        if (($stale = $this->staleServer($target, $path, $seen['modes'])) !== null) {
+            return $stale;
         }
 
         // 404 by design, said by the payload ({@see DeliberateNotFound}): judged as the page it shows.
@@ -212,7 +203,7 @@ final readonly class PageCheckResult
             return new VerificationResult(self::creditingNothing($target), VerificationResult::STATUS_PASS, 0, sprintf('%s answers 404 by design (%s), opened in light and dark: no contrast, label or skin finding; credits no changed file', $path, $byDesign));
         }
 
-        if ($notFound === count(self::MODES) && ($target->commandInput['named'] ?? false) === true) {
+        if (self::isNotFound($seen['modes']) && ($target->commandInput['named'] ?? false) === true) {
             // Another database has other records: this 404 is no verdict on the change, and no look at it either.
             return self::notRun($target, "{$path} answers 404: the record it names is not in this database, or the change took the page away (" . NamedPages::SETTING . ' names it)');
         }
@@ -459,9 +450,41 @@ final readonly class PageCheckResult
      * The target of a page's verdict that is no coverage: a declared 404 may render another template
      * than the changed one that chose the page, so it vouches for no changed file (review, dev#388).
      */
-    private static function creditingNothing(VerificationTarget $target): VerificationTarget
+    public static function creditingNothing(VerificationTarget $target): VerificationTarget
     {
         return new VerificationTarget($target->type, $target->id, $target->reason, [], $target->commandName, $target->commandInput, $target->filePath, $target->testFilter);
+    }
+
+    /** @param array<mixed> $modes */
+    private static function isNotFound(array $modes): bool
+    {
+        foreach (self::MODES as $mode) {
+            $view = $modes[$mode] ?? null;
+            if (!is_array($view) || ($view['status'] ?? null) !== 404) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * 404 in both modes for a route whose declaring file is newer than the running server: its workers
+     * cannot have loaded it, so the page is not broken, the server is behind (tk-page-check-stale-route; a
+     * Guard run read "HTTP 404" as its own bug). Without that evidence a 404 stays the failure it may be: an
+     * existing route that now answers 404 is one (review, dev#226).
+     *
+     * @param array<mixed> $modes
+     */
+    private function staleServer(VerificationTarget $target, string $path, array $modes): ?VerificationResult
+    {
+        // New or edited, the server answers from that file as it was when it started: nothing about this change (review, dev#226).
+        $declaredIn = $target->commandInput['declared_in'] ?? '';
+
+        return self::isNotFound($modes) && is_string($declaredIn) && $this->declaredSinceServerStart($declaredIn)
+            ? self::notRun($target, "{$path} answered 404 from the running server, but the file that declares the route changed after it started: "
+                . 'the server answers from the code before that change, not this one. Restart it (bin/semitexa server:restart app) and verify again')
+            : null;
     }
 
     /** Whether $file changed after the running server started (its pid file is written at start). */

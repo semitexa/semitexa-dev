@@ -23,6 +23,9 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify;
  * (the graph viewer's stylesheet) picks no page: {@see DevSurfaceAssets}. Capped: a browser is the dearest check there is, so not at
  * minimal scope either. The pages the project names are counted by themselves: they take no other page's place.
  *
+ * Pages behind a sign-in need an account (CMS_E2E_EMAIL, CMS_E2E_PASSWORD). Without one those a changed template shows on
+ * are opened as a guest, up to {@see GUEST_LIMIT}: what a guest is given there is judged, and the change is said to be unseen.
+ *
  * What the check does not open is said in its report ({@see unopened()}): a page with a parameter that renders a
  * changed template and has no named address, a named address no page answers at, and a page whose address the router
  * gives to another route, or to none, on the host it is opened on.
@@ -30,10 +33,11 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify;
 final class PageCheckTargets
 {
     public const LIMIT = 8;
+    public const GUEST_LIMIT = 3;
 
     /**
      * @param list<ChangedFile> $changedFiles
-     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, hidden?: string, problem?: string, blocks?: bool}> $routes the pages, as {@see PageRoutes::of()} lists them
+     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, hidden?: string, guest?: bool, problem?: string, blocks?: bool}> $routes the pages, as {@see PageRoutes::of()} lists them
      * @param PageUsers|null $users what the templates say about which pages to open: a choice, never proof that one showed the file
      *
      * @return list<VerificationTarget>
@@ -43,6 +47,10 @@ final class PageCheckTargets
         if ($effectiveScope === VerificationPlan::SCOPE_MINIMAL) {
             return [];
         }
+
+        // Opened as a guest, one of these shows nothing of the change: it stands for no other page and is no fallback.
+        $guests = array_values(array_filter($routes, static fn (array $route): bool => $route['guest'] ?? false));
+        $routes = array_values(array_filter($routes, static fn (array $route): bool => !($route['guest'] ?? false)));
 
         // A page is a path on a host: two tenants' '/' are two pages, each with its own route,
         // module and declaring file, never one target that stands for both (review, dev#392).
@@ -113,7 +121,42 @@ final class PageCheckTargets
         }
         $settingChanged = in_array('composer.json', array_map(static fn (ChangedFile $file): string => $file->path, $changedFiles), true);
 
-        return [...$targets, ...self::unopened($shown, $routes, $users, $settingChanged), ...DevSurfaceAssets::targets($devSurfaces)];
+        return [...$targets, ...self::asGuest($shown, $guests, $routes, $users), ...self::unopened($shown, $routes, $users, $settingChanged), ...DevSurfaceAssets::targets($devSurfaces)];
+    }
+
+    /**
+     * The pages behind a sign-in whose templates hold a changed one, when the check has no account to see them with: each is
+     * opened as a guest ({@see GuestAnswer}). One the project names says by itself that it needs an account.
+     *
+     * @param list<string> $shown the changed templates and stylesheets
+     * @param list<array{path: string, module: string, file?: string, guest?: bool}> $guests
+     * @param list<array{path: string, module: string, problem?: string}> $routes the others
+     * @return list<VerificationTarget>
+     */
+    private static function asGuest(array $shown, array $guests, array $routes, ?PageUsers $users): array
+    {
+        $said = array_column(array_filter($routes, static fn (array $route): bool => isset($route['problem'])), 'path');
+        $asked = [];
+        foreach ($guests !== [] ? $shown : [] as $file) {
+            foreach ($users?->renderingRoutes($file) ?? [] as $route) {
+                if (!in_array($route, $guests, true) || in_array($route['path'], $said, true)) {
+                    continue;
+                }
+                $host = PageHosts::forModule($route['module']) ?? '';
+                $asked["{$host}\t{$route['path']}"] ??= ['path' => $route['path'], 'host' => $host, 'declared_in' => $route['file'] ?? '', 'files' => []];
+                $asked["{$host}\t{$route['path']}"]['files'][] = $file;
+            }
+        }
+        // A site has one gate, and its pages are met there alike: the shortest paths stand for the rest.
+        uasort($asked, static fn (array $a, array $b): int => [substr_count($a['path'], '/'), $a['path']] <=> [substr_count($b['path'], '/'), $b['path']]);
+
+        return array_values(array_map(static fn (array $page): VerificationTarget => new VerificationTarget(
+            type: VerificationTarget::TYPE_PAGE,
+            id: "page:{$page['host']}{$page['path']}",
+            reason: 'a changed template shows here, behind a sign-in the check has no account for — opened as a guest in light and dark: it has to ask them to sign in',
+            triggeredBy: $page['files'],
+            commandInput: ['path' => $page['path'], 'declared_in' => $page['declared_in'], 'guest' => true] + ($page['host'] !== '' ? ['host' => $page['host']] : []),
+        ), array_slice($asked, 0, self::GUEST_LIMIT)));
     }
 
     /** Whether the browser is sent there; the other page targets only say why it is not. */
@@ -128,7 +171,7 @@ final class PageCheckTargets
      * no address named is said and blocks nobody, as before it could be named.
      *
      * @param list<string> $shown the changed templates and stylesheets
-     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, hidden?: string, problem?: string, blocks?: bool}> $routes
+     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, hidden?: string, guest?: bool, problem?: string, blocks?: bool}> $routes
      * @param bool $settingChanged composer.json is among the changed files: what it names is told at once
      * @return list<VerificationTarget>
      */
@@ -178,7 +221,7 @@ final class PageCheckTargets
     }
 
     /**
-     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, hidden?: string, problem?: string, blocks?: bool}> $routes
+     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, hidden?: string, guest?: bool, problem?: string, blocks?: bool}> $routes
      *
      * @return array{list<array{path: string, module: string, file?: string, named?: bool, known?: bool, hidden?: string}>, bool} the routes to open, and whether the
      *         templates chose them (a choice of what to open, never proof of what rendered)

@@ -3,6 +3,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { meetGuest } from './guest';
 import { look } from './look';
 import { keepMode } from './mode';
 import { hostRules, pagesOf, urlOf } from './pages';
@@ -48,9 +49,9 @@ test('the page check has pages to open', () => {
     expect(pages.length, 'PAGE_CHECK_PAGES names at least one page').toBeGreaterThan(0);
 });
 
-for (const { path, host } of entries) {
+for (const { path, host, guest } of entries) {
     const opened = urlOf(path, host, base);
-    test(`page ${path}${host !== '' ? ` on ${host}` : ''}`, async ({ browser }) => {
+    test(`page ${path}${host !== '' ? ` on ${host}` : ''}${guest === true ? ' as a guest' : ''}`, async ({ browser }) => {
         const modes: Record<string, View> = {};
         // One file per path, and per host for a tenant's page: PageCheckResult::fileName() (review, dev#392).
         const file = createHash('sha256').update(host !== '' ? `${host}\t${path}` : path).digest('hex');
@@ -67,6 +68,11 @@ for (const { path, host } of entries) {
             page.on('console', (m) => { if (m.type() === 'error') errors.push(scrub(m.text()).slice(0, 120)); });
             page.on('pageerror', (e) => errors.push(scrub(String(e)).slice(0, 120)));
             try {
+                // A page behind a sign-in, and no account: only how a guest is met there is judged (GuestAnswer).
+                if (guest) {
+                    modes[mode] = await meetGuest(page, opened);
+                    continue;
+                }
                 const { response, signIn } = await open(page, opened, base, () => { errors.length = 0; });
                 await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
                 const status = response?.status() ?? 0;
@@ -135,6 +141,9 @@ for (const { path, host } of entries) {
         }
         // The origin it opened: a 404 a payload declares is judged only on this workspace's own app (review, dev#388).
         writeFileSync(join(out, `${file}.json`), JSON.stringify({ path, origin: new URL(base).origin, host, openedAt, modes }, null, 1));
+
+        // What a guest was given is GuestAnswer's to judge, from what was filed: a refusal is no finding here.
+        if (guest) return;
 
         // A mode never reached is no pass either: PageCheckResult reads it as incomplete, and the log says so.
         const norm = (p: string) => { try { return decodeURIComponent(p).replace(/\/+$/, ''); } catch { return p.replace(/\/+$/, ''); } };

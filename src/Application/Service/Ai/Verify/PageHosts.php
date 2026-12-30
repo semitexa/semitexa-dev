@@ -146,7 +146,7 @@ final class PageHosts
         return preg_match('/\A(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\z/', $host) === 1;
     }
 
-    /** One line of ai:verify --list-pages: the path, and a tab and the host when it has one. */
+    /** One line of ai:verify --list-pages: the path, a tab and the host when it has one, and a tab and "guest" for a page opened as one. */
     public static function line(VerificationTarget $target): string
     {
         $path = $target->commandInput['path'] ?? '';
@@ -154,6 +154,10 @@ final class PageHosts
         $path = is_string($path) ? $path : '';
         $host = is_string($host) ? $host : '';
 
-        return $host === '' ? $path : "{$path}\t{$host}";
+        return match (true) {
+            ($target->commandInput['guest'] ?? false) === true => "{$path}\t{$host}\tguest",
+            $host === '' => $path,
+            default => "{$path}\t{$host}",
+        };
     }
 }
