@@ -775,7 +775,7 @@ parameters:
 			path: packages/semitexa-core/src/Resource/JsonResourceRenderer.php
 
 		-
-			message: '#^Constructor injection is not the DI channel on container\-managed Semitexa\\Core\\Resource\\Lifecycle\\WarmResourceMetadataListener\. Declare dependencies as protected properties with \#\[InjectAsReadonly\], \#\[InjectAsMutable\], or \#\[InjectAsFactory\] \(and \#\[Config\] for scalar configuration\) instead of constructor parameters\. Constructors themselves are not banned — an EMPTY parameterless __construct is still allowed here \(the container never calls it, so a body would not run\); initialization belongs in Semitexa\\Core\\Contract\\InitializesAfterInjectionInterface\:\:initialize\(\)\. Constructors are unrestricted on non\-container\-managed types \(DTOs, payloads, resources, value objects\)\.$#'
+			message: '#^Constructor injection is not the DI channel on container\-managed Semitexa\\Core\\Resource\\Lifecycle\\WarmResourceMetadataListener\. Declare dependencies as protected properties with \#\[InjectAsReadonly\], \#\[InjectAsMutable\], or \#\[InjectAsFactory\] \(and \#\[Config\] for scalar configuration\) instead of constructor parameters\. Constructors themselves are not banned — an EMPTY parameterless __construct is still allowed here \(the container never calls it, so a body would not run\); initialization belongs in Semitexa\\Core\\Contract\\InitializesAfterInjectionInterface\:\:initialize\(\)\. Constructors are unrestricted on non\-container\-managed types \(DTOs, payloads, resources, value objects\)\. A unit test needs none of this either\: createWithDependencies\(\) of semitexa/testing builds the class with your substitutes\.$#'
 			identifier: semitexa.injectionViaConstructor
 			count: 1
 			path: packages/semitexa-core/src/Resource/Lifecycle/WarmResourceMetadataListener.php
@@ -946,12 +946,6 @@ parameters:
 			message: '#^Cannot access offset ''__semitexa_swoole_ctx'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
 			count: 3
-			path: packages/semitexa-core/src/Server/SwooleBootstrap.php
-
-		-
-			message: '#^Parameter \#2 \$paths of method Composer\\Autoload\\ClassLoader\:\:addPsr4\(\) expects list\<string\>\|string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
 			path: packages/semitexa-core/src/Server/SwooleBootstrap.php
 
 		-
