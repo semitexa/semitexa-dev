@@ -114,27 +114,34 @@ final class LintMechanismsCommand extends BaseCommand
             }
             $sources[$file] = $contents;
         }
-        foreach ($only === [] ? [] : self::detectors() as $detector) {
-            foreach ($sources as $file => $contents) {
-                if (in_array(pathinfo($file, PATHINFO_EXTENSION), $detector->extensions(), true)) {
-                    array_push($findings, ...$detector->detect(self::relativise($file, $root), explode("\n", $contents)));
-                }
-            }
-        }
-        foreach ($only === [] ? $roots : [] as $relative) {
-            $dir = str_starts_with($relative, '/') ? $relative : $root . '/' . $relative;
-            foreach (self::detectors() as $detector) {
-                foreach (self::filesWithExtensions($dir, $detector->extensions()) as $file) {
-                    $contents = file_get_contents($file);
-                    if ($contents === false) {
-                        continue;
-                    }
-                    $lines = explode("\n", $contents);
-                    foreach ($detector->detect(self::relativise($file, $root), $lines) as $finding) {
-                        $findings[] = $finding;
+        try {
+            foreach ($only === [] ? [] : self::detectors() as $detector) {
+                foreach ($sources as $file => $contents) {
+                    if (in_array(pathinfo($file, PATHINFO_EXTENSION), $detector->extensions(), true)) {
+                        array_push($findings, ...$detector->detect(self::relativise($file, $root), explode("\n", $contents)));
                     }
                 }
             }
+            foreach ($only === [] ? $roots : [] as $relative) {
+                $dir = str_starts_with($relative, '/') ? $relative : $root . '/' . $relative;
+                foreach (self::detectors() as $detector) {
+                    foreach (self::filesWithExtensions($dir, $detector->extensions()) as $file) {
+                        $contents = @file_get_contents($file);
+                        if ($contents === false) {
+                            throw new \RuntimeException('cannot read ' . self::relativise($file, $root));
+                        }
+                        $lines = explode("\n", $contents);
+                        foreach ($detector->detect(self::relativise($file, $root), $lines) as $finding) {
+                            $findings[] = $finding;
+                        }
+                    }
+                }
+            }
+        } catch (\RuntimeException $e) {
+            // Of the file itself, or of one a detector asks about it (the mapper that may keep a model).
+            $output->writeln('lint:mechanisms → ' . $e->getMessage() . ': nothing was cleared', OutputInterface::OUTPUT_RAW);
+
+            return Command::FAILURE;
         }
 
         usort(

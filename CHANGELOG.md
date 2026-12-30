@@ -20,6 +20,7 @@ It begins with 2026.12.30.0435; what earlier releases changed is in their tags a
 
 ### Changed
 - The page check of `ai:verify` fails on a page drawn with any `--ui-*` token that is not set, and says how many there are and the first of them. It asked about `--ui-surface-page` alone before, so a page without a skin passed when it set that one by hand. Link the skin: extend a theme layout, or include `partials/head/base-head.html.twig`.
+- `lint:mechanisms` fails when a file it scans cannot be read. It passed over such a file before.
 
 ### Fixed
 - `ai:verify` said that it had opened a page in light and dark although an account's theme, or one kept by the browser, had shown it in one of them both times. The page is now held in the mode it is checked in. A site with one mode names it in its HTML, `<html data-skin-mode="light">`; the result then says that only this mode was seen.

@@ -91,7 +91,7 @@ final class PublicPageReadsIdentityDetector implements MechanismDetectorInterfac
         try {
             $route = ($this->routeOf)($payload);
         } catch (\Throwable $e) {
-            return [self::notCleared($file, $line, $name, self::shortName($payload), $e->getMessage())];
+            return [self::notCleared($file, $line, $name, ClassNames::short($payload), $e->getMessage())];
         }
 
         if ($route === null
@@ -106,7 +106,7 @@ final class PublicPageReadsIdentityDetector implements MechanismDetectorInterfac
             capabilityId: self::CAPABILITY,
             evidence: sprintf(
                 'the handler of public %s (%s) reads %s at line %d; a page for signed-in visitors only is #[AsProtectedPayload], a public one that must read it says why with reason: \'...\'',
-                self::shortName($payload),
+                ClassNames::short($payload),
                 $route->path ?? 'no path',
                 $name,
                 $line,
@@ -163,50 +163,8 @@ final class PublicPageReadsIdentityDetector implements MechanismDetectorInterfac
             && preg_match('/^\s*' . $class . '\s*(?:,|$)/', $arguments, $m) !== 1) {
             return null;
         }
-        $name = $m[1];
 
-        // PHP's own rules: a leading \ is fully qualified; otherwise the first
-        // segment is looked up in the imports, and failing that the name is
-        // relative to the file's namespace (Sub\P in App\X is App\X\Sub\P).
-        if (str_starts_with($name, '\\')) {
-            return ltrim($name, '\\');
-        }
-        $first = str_contains($name, '\\') ? (string) strstr($name, '\\', true) : $name;
-        $rest = str_contains($name, '\\') ? (string) strstr($name, '\\') : '';
-        $imports = self::imports($source);
-        if (isset($imports[$first])) {
-            return $imports[$first] . $rest;
-        }
-
-        return preg_match('/^\s*namespace\s+([\w\\\\]+)\s*;/m', $source, $ns) === 1 ? $ns[1] . '\\' . $name : $name;
-    }
-
-    /**
-     * Class imports of the file, plain and grouped (`use A\{B, C as D};`);
-     * `use function` and `use const` are not classes and are left out.
-     *
-     * @return array<string, string> alias => fully qualified name
-     */
-    private static function imports(string $source): array
-    {
-        $imports = [];
-        preg_match_all('/^\s*use\s+(?!function\b|const\b)([^;{]+?)(?:\{([^}]*)\})?\s*;/m', $source, $all, PREG_SET_ORDER);
-        foreach ($all as $use) {
-            $prefix = trim($use[1]);
-            $members = isset($use[2]) && $use[2] !== ''
-                ? array_map(static fn (string $member): string => rtrim($prefix, '\\') . '\\' . trim($member), explode(',', $use[2]))
-                : explode(',', $prefix);
-            foreach ($members as $member) {
-                if (preg_match('/^\\\\?([\w\\\\]+?)(?:\s+as\s+(\w+))?$/', trim($member), $parts) !== 1) {
-                    continue;
-                }
-                $fqcn = $parts[1];
-                $alias = ($parts[2] ?? '') !== '' ? $parts[2] : self::shortName($fqcn);
-                $imports[$alias] = $fqcn;
-            }
-        }
-
-        return $imports;
+        return ClassNames::of($source)->resolve($m[1]);
     }
 
     private static function notCleared(string $file, int $line, string $read, string $payload, string $why): MechanismFinding
@@ -223,11 +181,6 @@ final class PublicPageReadsIdentityDetector implements MechanismDetectorInterfac
                 $why,
             ),
         );
-    }
-
-    private static function shortName(string $class): string
-    {
-        return substr((string) strrchr('\\' . $class, '\\'), 1);
     }
 
     /**
