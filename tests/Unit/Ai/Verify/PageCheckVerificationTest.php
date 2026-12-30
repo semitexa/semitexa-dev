@@ -743,23 +743,25 @@ final class PageCheckVerificationTest extends TestCase
     #[Test]
     public function the_spec_types_the_account_only_after_it_has_checked_where_it_goes(): void
     {
-        $spec = (string) file_get_contents(dirname(__DIR__, 4) . '/resources/page-check/page-check.spec.ts');
-        self::assertStringContainsString('.filter((e) => new URL(e.path, base).origin === new URL(base).origin)', $spec, '//other.example/x is no page of this site');
+        // verify:accept-test-change the addresses and the sign-in are files of their own now, which the pictures of a change use too (tk-preview-visual-snapshots)
+        [$spec, $pages, $signIn] = array_map(static fn (string $file): string => (string) file_get_contents(dirname(__DIR__, 4) . "/resources/page-check/{$file}"), ['page-check.spec.ts', 'pages.ts', 'sign-in.ts']);
+        self::assertStringContainsString('await open(page, opened, base, ', $spec);
+        self::assertStringContainsString('.filter((e) => new URL(e.path, base).origin === new URL(base).origin)', $pages, '//other.example/x is no page of this site');
 
         $at = -1;
         foreach ([
-            "if (form.method !== 'post' || new URL(form.to).origin !== opened.origin || !await privateWay(opened)) return 'unsafe';",
+            "if (form.method !== 'post' || new URL(form.to).origin !== opened.origin || !await privateWay(opened, base)) return 'unsafe';",
             'form.fields[form.password][1] = PASSWORD;',
-            'await send(new URL(form.to), {',
+            'await send(new URL(form.to), base, {',
             "if (answer.status >= 400) return 'refused';",
             'await keepCookie(context, line, new URL(form.to));',
             "!from.hostname.endsWith('.' + site))) return;",
         ] as $step) {
-            self::assertSame(1, substr_count($spec, $step), $step);
-            self::assertGreaterThan($at, strpos($spec, $step), $step);
-            $at = (int) strpos($spec, $step);
+            self::assertSame(1, substr_count($signIn, $step), $step);
+            self::assertGreaterThan($at, strpos($signIn, $step), $step);
+            $at = (int) strpos($signIn, $step);
         }
-        self::assertSame(0, preg_match('~\.(fill|pressSequentially)\(|keyboard~', $spec), 'nothing is typed into a page: its own code could take it anywhere');
+        self::assertSame(0, preg_match('~\.(fill|pressSequentially)\(|keyboard~', $spec . $pages . $signIn), 'nothing is typed into a page: its own code could take it anywhere');
     }
 
     /** The spec's own fallback: only a 204 or 205 its request got is filed as No Content. */
@@ -877,6 +879,7 @@ final class PageCheckVerificationTest extends TestCase
         $package = dirname(__DIR__, 4);
         $spec = (string) file_get_contents($package . '/resources/page-check/page-check.spec.ts');
         $config = (string) file_get_contents($package . '/resources/page-check/playwright.config.ts');
+        $opens = (string) file_get_contents($package . '/resources/page-check/pages.ts') . (string) file_get_contents($package . '/resources/page-check/sign-in.ts');
 
         foreach (['PAGE_CHECK_PAGES', 'PAGE_CHECK_OUT'] as $env) {
             self::assertStringContainsString("process.env.{$env}", $spec);
@@ -896,11 +899,11 @@ final class PageCheckVerificationTest extends TestCase
         // tk-page-check-split-host-and-fragments: the public site when the project declares one, and fragments are no pages.
         self::assertStringContainsString("process.env.PLAYWRIGHT_PUBLIC_URL || process.env.PLAYWRIGHT_BASE_URL", $spec);
         // idea-verify-page-check-needs-tenant-origin: a tenant's page is opened on its host, which resolves to the base URL's server.
-        self::assertStringContainsString('page.goto(opened.href', $spec);
-        self::assertStringContainsString('const url = new URL(path, base);', $spec);
+        self::assertStringContainsString('page.goto(opened.href', $opens);
+        self::assertStringContainsString('const url = new URL(path, base);', $opens);
         // Only the checked endpoint, host and port, is mapped (review, dev#392).
-        self::assertStringContainsString("--host-resolver-rules=\${hosts.map((h) => `MAP \${h}:\${port} \${baseUrl.hostname}`).join(', ')}", $spec);
-        self::assertStringContainsString("const port = baseUrl.port !== '' ? baseUrl.port : (baseUrl.protocol === 'https:' ? '443' : '80');", $spec);
+        self::assertStringContainsString("--host-resolver-rules=\${hosts.map((h) => `MAP \${h}:\${port} \${baseUrl.hostname}`).join(', ')}", $opens);
+        self::assertStringContainsString("const port = baseUrl.port !== '' ? baseUrl.port : (baseUrl.protocol === 'https:' ? '443' : '80');", $opens);
         self::assertStringContainsString('modes[mode] = { status, html, fragment, findings, stylesheets, landed', $spec, 'the spec writes fragment into the result PageCheckResult reads (review, dev#256)');
         self::assertStringContainsString("findings.push('an empty HTML response')", $spec, 'an empty page is a finding, not a skip');
         self::assertStringNotContainsString('response!.text().catch', $spec, 'an unreadable body is an error, not a non-HTML answer');
