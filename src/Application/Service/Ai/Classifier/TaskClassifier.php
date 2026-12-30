@@ -70,17 +70,18 @@ final class TaskClassifier
             if ($recipe->id === self::UNKNOWN_RECIPE_ID) {
                 continue;
             }
-            $score = $this->score($recipe, $recipe->read_without === [] ? $tokens : $this->without($recipe->read_without, $written), $bigrams, $leadingVerb);
+            $read = $recipe->read_without === [] ? $tokens : $this->without($recipe->read_without, $written);
+            $score = $this->score($recipe, $read, $bigrams, $leadingVerb);
             if (array_intersect($recipe->excluded_by, $phrases) !== [] || in_array($asked, $recipe->not_for, true)) {
                 $ruledOut = max($ruledOut, $score);
                 $score = 0;
             }
-            $scored[] = ['recipe' => $recipe, 'score' => $score];
+            $scored[] = ['recipe' => $recipe, 'score' => $score, 'read' => $read];
         }
 
         usort($scored, static fn(array $a, array $b): int => $b['score'] <=> $a['score']);
 
-        /** @var array{recipe: Recipe, score: int} $top */
+        /** @var array{recipe: Recipe, score: int, read: list<string>} $top */
         $top = $scored[0];
 
         if ($top['score'] < self::NOISE_FLOOR) {
@@ -99,7 +100,7 @@ final class TaskClassifier
 
         $secondScore = max($scored[1]['score'] ?? 0, $ruledOut);
         $confidence = $this->confidence($top['score'], $secondScore);
-        $reason = $this->explain($top['recipe'], $tokens, $confidence);
+        $reason = $this->explain($top['recipe'], $top['read'], $confidence);
 
         $alternatives = [];
         for ($i = 1, $n = count($scored); $i < $n; $i++) {

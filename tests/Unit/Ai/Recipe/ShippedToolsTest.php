@@ -126,6 +126,16 @@ final class ShippedToolsTest extends TestCase
         }
     }
 
+    /** What is taken out before the recipe is scored is no reason for it. */
+    #[Test]
+    public function the_reason_names_only_the_words_that_counted(): void
+    {
+        $reason = (new TaskClassifier())->classify('the profile page is slow')->reason;
+
+        self::assertStringContainsString('slow', $reason);
+        self::assertStringNotContainsString('profile', $reason);
+    }
+
     #[Test]
     public function an_entry_the_catalog_does_not_have_is_left_out(): void
     {
