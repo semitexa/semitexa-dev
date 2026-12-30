@@ -29,11 +29,41 @@ final class ShippedTools
             $tools[] = [
                 'id' => $id,
                 'summary' => is_string($byId[$id]['summary'] ?? null) ? $byId[$id]['summary'] : '',
-                'call' => trim(array_values(array_filter($lines, static fn (string $line): bool => str_contains($line, $piece)))[0] ?? ''),
+                'call' => self::statement($lines, $piece),
                 'read' => "ai:ask mechanisms --id={$id}",
             ];
         }
 
         return $tools;
+    }
+
+    /**
+     * The first line with the piece in it, and those after it on which its brackets or its chain of calls go on, as one
+     * line without comments: what is copied has to be whole.
+     *
+     * @param list<string> $lines
+     */
+    private static function statement(array $lines, string $piece): string
+    {
+        $from = array_find_key($lines, static fn (string $line): bool => str_contains($line, $piece));
+        if ($from === null) {
+            return '';
+        }
+        $whole = '';
+        $depth = 0;
+        $tokens = array_values(array_filter(\PhpToken::tokenize('<?php ' . ltrim(implode("\n", array_slice($lines, $from)))), static fn (\PhpToken $token): bool => !$token->is(T_COMMENT)));
+        foreach (array_slice($tokens, 1) as $i => $token) {
+            $next = $tokens[$i + 2] ?? null;
+            if (!$token->is(T_WHITESPACE) || !str_contains($token->text, "\n")) {
+                $depth += in_array($token->text, ['(', '[', '{', '#['], true) ? 1 : (in_array($token->text, [')', ']', '}'], true) ? -1 : 0);
+                $whole .= $token->text;
+            } elseif ($depth <= 0 && $next?->is([T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR]) !== true) {
+                break;
+            } else {
+                $whole = rtrim($whole) . ($depth <= 0 || preg_match('/[(\[{]\s*$/', $whole) === 1 || in_array($next?->text, [')', ']', '}'], true) ? '' : ' ');
+            }
+        }
+
+        return trim($whole);
     }
 }

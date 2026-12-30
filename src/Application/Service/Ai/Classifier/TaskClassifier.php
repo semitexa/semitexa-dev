@@ -65,12 +65,13 @@ final class TaskClassifier
         // "in", so "behind sign-in that returns" had no "sign in" bigram (review, dev#240).
         $written = preg_split('/[^\p{L}\p{N}]+/u', $normalized, -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $phrases = [...$tokens, ...$this->bigrams($written)];
+        $asked = $this->askedFirst($written);
         foreach (RecipeRegistry::all() as $recipe) {
             if ($recipe->id === self::UNKNOWN_RECIPE_ID) {
                 continue;
             }
-            $score = $this->score($recipe, $tokens, $bigrams, $leadingVerb);
-            if (array_intersect($recipe->excluded_by, $phrases) !== []) {
+            $score = $this->score($recipe, $recipe->read_without === [] ? $tokens : $this->without($recipe->read_without, $written), $bigrams, $leadingVerb);
+            if (array_intersect($recipe->excluded_by, $phrases) !== [] || in_array($asked, $recipe->not_for, true)) {
                 $ruledOut = max($ruledOut, $score);
                 $score = 0;
             }
@@ -186,6 +187,39 @@ final class TaskClassifier
             }
         }
         return null;
+    }
+
+    /**
+     * What the task asks for before anything else: the first verb of any recipe in it. "keep the documents" keeps, and
+     * "document how records are kept" documents.
+     *
+     * @param list<string> $written the words of the task
+     */
+    private function askedFirst(array $written): ?string
+    {
+        $verbs = array_merge(...array_map(static fn (Recipe $recipe): array => $recipe->verbs, RecipeRegistry::all()));
+        foreach ($written as $word) {
+            foreach ($this->tokenize($word) as $token) {
+                // "documents" is a noun, though its singular is a verb too.
+                if (in_array($token, $verbs, true) && $word !== $token . 's') {
+                    return $token;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The tokens of the task with these phrases taken out of it.
+     *
+     * @param list<string> $phrases
+     * @param list<string> $written the words of the task
+     * @return list<string>
+     */
+    private function without(array $phrases, array $written): array
+    {
+        return $this->tokenize((string) preg_replace('/\b(?:' . implode('|', $phrases) . ')\b/u', ' ', implode(' ', $written)));
     }
 
     /**

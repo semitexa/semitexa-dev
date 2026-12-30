@@ -15,6 +15,8 @@ final class RecipeRegistry
     private const TESTED_BY = ['testing.container-managed' => 'createWithDependencies('];
     private const RECORDS = ['orm.persistence' => 'use OrmBackedStore;'];
     private const GUESTS = ['authorization.protected-page' => '#[AsProtectedPayload('];
+    /** What migrate_or_upgrade and document_or_explain are asked with. */
+    private const OTHER_WORK = ['migrate', 'upgrade', 'port', 'bump', 'document', 'explain', 'describe'];
     private const WORDS = ['locale.translations' => "<h1>{{ trans('"];
 
     /** @var list<Recipe>|null */
@@ -110,8 +112,7 @@ final class RecipeRegistry
                 summary: 'Profile, measure, and reduce latency / memory / CPU / IO. Change must be verified against a baseline.',
                 keywords: ['optimize', 'performance', 'perf', 'latency', 'slow', 'fast', 'memory', 'cpu', 'profile', 'benchmark', 'cache', 'throughput'],
                 verbs: ['optimize', 'profile', 'measure', 'benchmark', 'speed'],
-                // Somebody's profile is a page, not a measurement.
-                excluded_by: ['profile page', 'profile screen', 'profile form', 'user profile', 'their profile'],
+                read_without: ['profile page', 'profile screen', 'profile form', 'user profile', 'their profile'], // somebody's: no measurement
                 generator_chain: [],
                 context_signals: [],
                 arg_hints: [],
@@ -304,8 +305,9 @@ final class RecipeRegistry
                 context_signals: [],
                 arg_hints: [],
                 default_risk: 'low',
-                excluded_by: ['fix', 'failing', 'fails', 'flaky', 'broken', 'debug'],
+                excluded_by: ['fix', 'failing', 'fails', 'flaky', 'broken', 'debug', 'documentation', 'docs', 'readme'],
                 shipped: self::TESTED_BY + ['http.client' => '$http = (new FakeHttpClient())'],
+                not_for: self::OTHER_WORK,
             ),
             new Recipe(
                 id: 'call_http_api',
@@ -318,8 +320,9 @@ final class RecipeRegistry
                 context_signals: [],
                 arg_hints: [],
                 default_risk: 'medium',
-                excluded_by: ['endpoint', 'route', 'expose'],
+                excluded_by: ['endpoint', 'route', 'expose', 'documentation', 'docs', 'readme'],
                 shipped: ['http.client' => '$this->http->get('] + self::TESTED_BY,
+                not_for: self::OTHER_WORK,
             ),
             new Recipe(
                 id: 'keep_records',
@@ -334,6 +337,7 @@ final class RecipeRegistry
                 arg_hints: [],
                 default_risk: 'medium',
                 shipped: self::RECORDS,
+                not_for: self::OTHER_WORK,
             ),
             new Recipe(
                 id: 'add_event_listener',

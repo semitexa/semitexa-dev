@@ -100,6 +100,23 @@ final class ShippedToolsTest extends TestCase
             'add a phone field to the contact form' => 'add_form_field',
             'add an endpoint that returns the exchange rates as json' => 'add_json_route',
             'document how to test a handler' => 'document_or_explain',
+            'document phpunit unit tests' => 'document_or_explain',
+            'document how to call an external HTTP API' => 'document_or_explain',
+            'write documentation for the external http api client' => 'document_or_explain',
+            'write docs for the unit tests' => 'document_or_explain',
+            'explain how records are kept in the database' => 'document_or_explain',
+            'migrate records from mysql to sqlite' => 'migrate_or_upgrade',
+            'upgrade the http client' => 'migrate_or_upgrade',
+            'мігруй записи в таблицю' => 'migrate_or_upgrade',
+            'optimize the profile page performance' => 'optimize_performance',
+            'the profile page is slow' => 'optimize_performance',
+            'profile the profile page' => 'optimize_performance',
+            'add a user profile form' => 'add_form_field',
+            // The first verb is the one asked for, and "documents" is none.
+            'store documents in the database' => 'keep_records',
+            'a database table of documents to keep' => 'keep_records',
+            'keep a record of every upgrade in a table' => 'keep_records',
+            'write a unit test for the migration' => 'add_test',
         ] as $task => $recipe) {
             self::assertSame($recipe, (new TaskClassifier())->classify($task)->recipe->id, $task);
         }
@@ -108,11 +125,12 @@ final class ShippedToolsTest extends TestCase
     #[Test]
     public function an_entry_the_catalog_does_not_have_is_left_out(): void
     {
-        $recipe = new Recipe('x', 'X', '', [], [], [], [], [], shipped: ['a.gone' => 'nothing(', 'a.here' => 'call(', 'a.changed' => 'old(']);
-        $catalog = [['id' => 'a.here', 'summary' => 'Here.', 'usage' => "// first\n    \$a->call(1);\n\$b->call(2);"], ['id' => 'a.changed', 'summary' => 'Changed.', 'usage' => 'new()']];
+        $recipe = new Recipe('x', 'X', '', [], [], [], [], [], shipped: ['a.gone' => 'nothing(', 'a.here' => 'call(', 'a.long' => 'long(', 'a.changed' => 'old(']);
+        $catalog = [['id' => 'a.here', 'summary' => 'Here.', 'usage' => "// first\n    \$a->call(1);\n\$b->call(2);"], ['id' => 'a.long', 'summary' => 'Long.', 'usage' => "    \$a->long( // one (\n    'a (', [\n        \$b, // two\n        1,\n    ],\n)\n    ->then(3);\n\$b->call(2);"], ['id' => 'a.changed', 'summary' => 'Changed.', 'usage' => 'new()']];
 
         self::assertSame([
             ['id' => 'a.here', 'summary' => 'Here.', 'call' => '$a->call(1);', 'read' => 'ai:ask mechanisms --id=a.here'],
+            ['id' => 'a.long', 'summary' => 'Long.', 'call' => "\$a->long('a (', [\$b, 1,],)->then(3);", 'read' => 'ai:ask mechanisms --id=a.long'],
             ['id' => 'a.changed', 'summary' => 'Changed.', 'call' => '', 'read' => 'ai:ask mechanisms --id=a.changed'],
         ], ShippedTools::of($recipe, $catalog));
         self::assertSame([], ShippedTools::of($recipe, []));
@@ -153,6 +171,8 @@ final class ShippedToolsTest extends TestCase
     private function answer(Command $command, array $input, bool $interactive = false): string
     {
         $before = (string) getcwd();
+        $cached = new \ReflectionProperty(ProjectRoot::class, 'root');
+        $rootBefore = $cached->getValue();
         $root = sys_get_temp_dir() . '/shipped-tools-' . bin2hex(random_bytes(4));
         mkdir($root . '/src/modules', 0777, true);
         file_put_contents($root . '/composer.json', '{}');
@@ -166,7 +186,7 @@ final class ShippedToolsTest extends TestCase
             return $tester->getDisplay();
         } finally {
             chdir($before);
-            ProjectRoot::reset();
+            $cached->setValue(null, $rootBefore);
             exec('rm -rf ' . escapeshellarg($root));
         }
     }
