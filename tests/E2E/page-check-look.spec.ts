@@ -44,3 +44,29 @@ test('each field is told of by itself', async ({ page }) => {
     // Two in one frame of which neither is most: nothing shows where the one ends.
     expect(await look(page)).toEqual(['invisible control: input[from]', 'invisible control: input[to]', 'invisible control: textarea']);
 });
+
+const SAYS = (count: number, first: string): string[] => [`no skin: ${count} --ui token(s) this page is drawn with are not set, first ${first}. `
+    + 'Do not define them on the page, link the skin: extend a theme layout, or include partials/head/base-head.html.twig in the head'];
+const CARD = '.card{padding:var(--ui-space-4);color:var(--ui-text-primary)}';
+
+// tk-guard-layout-without-skin: a page linked no skin and set the one token the check named, by hand; every control on it stayed bare.
+for (const [what, css, said] of [
+    ['no token at all', '.card{padding:16px}', []],
+    ['tokens, and no skin', CARD, SAYS(3, '--ui-space-4')],
+    ['the token the check named, set by hand', `:root{--ui-surface-page:#fff}${CARD}`, SAYS(2, '--ui-space-4')],
+    ['a skin', `:root{--ui-surface-page:#fff;--ui-space-4:16px;--ui-text-primary:#111}${CARD}`, []],
+    ['a skin on the body', `body{--ui-space-4:16px;--ui-text-primary:#111}:root{--ui-surface-page:#fff}${CARD}`, []],
+    ['a token with a value to fall back to', ':root{--ui-surface-page:#fff}.card{padding:var(--ui-space-4, 16px);color:var(--ui-text-primary, var(--ui-ink))}', []],
+    ['a sum to fall back to, with a token in it', ':root{--ui-surface-page:#fff}.card{padding:var(--ui-space-4, calc(4px * (1 + 1) + var(--ui-gap)))}', []],
+    ['one after such', ':root{--ui-surface-page:#fff}.card{padding:var(--ui-space-4, calc(4px * 4)) var(--ui-space-6)}', SAYS(1, '--ui-space-6')],
+    ['a token in a rule for nothing on the page', ':root{--ui-surface-page:#fff}.table{padding:var(--ui-space-4)}', []],
+    ['a token in a rule for something hidden', ':root{--ui-surface-page:#fff}.menu{padding:var(--ui-space-4)}', []],
+    ['a token made of one that is not there', ':root{--ui-surface-page:#fff;--ui-a:var(--ui-b)}.card{padding:16px}', []],
+    ['a token used in a media query and a layer', `:root{--ui-surface-page:#fff}@layer ui{@media (min-width:1px){${CARD}}}`, SAYS(2, '--ui-space-4')],
+    ['a token of a pseudo-element', ':root{--ui-surface-page:#fff}.card::before{content:"";color:var(--ui-text-muted)}', SAYS(1, '--ui-text-muted')],
+] as [string, string, string[]][]) {
+    test(`a page styled with ${what}`, async ({ page }) => {
+        await page.setContent(`<!doctype html><title>Skin</title><style>${css}</style><main style="padding:24px"><div class="card">Card</div><div class="menu" hidden>Menu</div></main>`);
+        expect(await look(page)).toEqual(said);
+    });
+}

@@ -4,18 +4,53 @@ import type { Page } from '@playwright/test';
 export async function look(page: Page): Promise<string[]> {
     return page.evaluate(() => {
         const found: string[] = [];
-        // Only a page styled with the --ui tokens needs the skin that declares them.
+        // Only a page styled with the --ui tokens needs the skin that declares them. Asked of what is drawn with
+        // each, not of one token: a page that linked no skin and set --ui-surface-page by hand was let through,
+        // its controls with no padding, border or colour of theirs (guard, 2026-11-08).
+        const everywhere = getComputedStyle(document.documentElement);
+        const isSet = (style: CSSStyleDeclaration, token: string): boolean => style.getPropertyValue(token).trim() !== '';
+        // The tokens a value cannot do without: one with a fallback, and what stands in the fallback, is left out.
+        const needed = (value: string): string[] => {
+            const tokens: string[] = [];
+            const use = /var\(\s*(--[\w-]+)\s*([,)])/g;
+            for (let m = use.exec(value); m !== null; m = use.exec(value)) {
+                if (m[2] === ')') {
+                    if (m[1].startsWith('--ui-')) tokens.push(m[1]);
+                    continue;
+                }
+                for (let open = 1; open > 0 && use.lastIndex < value.length; use.lastIndex++) {
+                    open += value[use.lastIndex] === '(' ? 1 : value[use.lastIndex] === ')' ? -1 : 0;
+                }
+            }
+            return tokens;
+        };
         let usesTokens = false;
+        const unset = new Set<string>();
+        const read = (rules: CSSRuleList): void => {
+            for (const rule of Array.from(rules) as (CSSStyleRule & CSSGroupingRule)[]) {
+                usesTokens ||= rule.cssText.includes('var(--ui-');
+                // A token made of another is drawn with once something uses it.
+                const drawnWith = (rule.selectorText === undefined ? '' : rule.style.cssText).split(';').filter((declaration) => !declaration.trim().startsWith('--'));
+                for (const token of needed(drawnWith.join(';'))) {
+                    if (unset.has(token) || isSet(everywhere, token)) continue;
+                    let drawn: Element[] = [];
+                    try {
+                        drawn = Array.from(document.querySelectorAll(rule.selectorText.replace(/::[\w-]+(\([^)]*\))?/g, '')));
+                    } catch { /* a selector with nothing before its pseudo-element */ }
+                    if (drawn.some((el) => el.getClientRects().length > 0 && !isSet(getComputedStyle(el), token))) unset.add(token);
+                }
+                if (rule.cssRules !== undefined && rule.cssRules.length > 0) read(rule.cssRules);
+            }
+        };
         for (const sheet of Array.from(document.styleSheets)) {
             try {
-                for (const rule of Array.from(sheet.cssRules)) {
-                    if (rule.cssText.includes('var(--ui-')) { usesTokens = true; break; }
-                }
+                read(sheet.cssRules);
             } catch { /* a sheet from another origin cannot be read */ }
-            if (usesTokens) break;
         }
-        if (usesTokens && getComputedStyle(document.documentElement).getPropertyValue('--ui-surface-page').trim() === '') {
-            found.push('no skin: the page uses --ui tokens and --ui-surface-page is not set');
+        if (usesTokens && !isSet(everywhere, '--ui-surface-page')) unset.add('--ui-surface-page');
+        if (unset.size > 0) {
+            found.push(`no skin: ${unset.size} --ui token(s) this page is drawn with are not set, first ${Array.from(unset).sort()[0]}. `
+                + 'Do not define them on the page, link the skin: extend a theme layout, or include partials/head/base-head.html.twig in the head');
         }
         // A colour with no alpha paints nothing, whatever it would be.
         const painted = (colour: string): boolean => !/^rgba\(.*, 0\)$|\/ 0\)$/.test(colour);
