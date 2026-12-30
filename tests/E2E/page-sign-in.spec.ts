@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { onABridge, staysHere } from '../../resources/page-check/sign-in';
+import { onABridge, privateWay, staysHere } from '../../resources/page-check/sign-in';
 
 /** Where an account may be sent over plain http (resources/page-check/sign-in.ts). */
 const LOOPBACK = [{ address: '127.0.0.1', cidr: '127.0.0.1/8' }];
@@ -45,4 +45,19 @@ for (const [kind, ifindex, iflink, expected] of [
 
 test('where this runs is known', () => {
     expect([staysHere('127.0.0.1'), staysHere('203.0.113.7')]).toEqual([true, false]);
+});
+
+test('the account goes over plain http to this machine alone, whatever host the page is opened at', async () => {
+    const neighbour = ['10.9.8.7', '172.30.9.7', '192.168.213.7'].find((address) => !staysHere(address));
+    expect(neighbour).toBeDefined();
+
+    const way = (opened: string, base: string) => privateWay(new URL(opened), base);
+    expect(await Promise.all([
+        way('http://shop.example.test/account', 'http://127.0.0.1:9502'),
+        way('http://shop.example.test/account', 'http://[::1]:9502'),
+        way('http://shop.example.test/account', `http://${neighbour}:9502`),
+        way('http://127.0.0.1/account', `http://${neighbour}:9502`),
+        way('http://shop.example.test/account', 'http://nowhere.invalid'),
+        way('https://shop.example.test/account', `https://${neighbour}`),
+    ])).toEqual([true, true, false, false, false, true]);
 });
