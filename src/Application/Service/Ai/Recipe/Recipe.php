@@ -49,5 +49,13 @@ final readonly class Recipe
          * @var list<string>
          */
         public array $excluded_by = [],
+        /**
+         * What the framework ships for such a task: the id of a capability, and a piece of the
+         * line of its example to copy. {@see ShippedTools} prints both from the catalog, so
+         * neither the words nor the call are kept here a second time.
+         *
+         * @var array<string, string>
+         */
+        public array $shipped = [],
     ) {}
 }
