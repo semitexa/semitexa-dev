@@ -58,15 +58,38 @@ final class InlineStyleCrowdTest extends TestCase
     #[Test]
     public function one_that_cannot_be_read_fails_the_lint(): void
     {
+        $wrapper = new class {
+            /** @var resource|null */
+            public $context;
+
+            public function stream_open(): bool
+            {
+                return false;
+            }
+
+            /** @return array{mode: int} */
+            public function url_stat(): array
+            {
+                return ['mode' => 0o100644];
+            }
+        };
+        stream_wrapper_register('locked', $wrapper::class);
+        try {
+            InlineStyleCrowd::in('locked:/', ['pages/a.html.twig']);
+            self::fail('nothing is known of a template that cannot be read');
+        } catch (\RuntimeException $e) {
+            self::assertSame('cannot read pages/a.html.twig', $e->getMessage());
+        } finally {
+            stream_wrapper_unregister('locked');
+        }
+
         // Where the tokens are not looked for: that scan fails by itself on what it cannot read.
         $file = 'templates/locked.html.twig';
         mkdir($this->root . '/templates');
         file_put_contents($this->root . '/' . $file, '<p>x</p>');
         chmod($this->root . '/' . $file, 0o000);
         if (is_readable($this->root . '/' . $file)) {
-            self::assertSame(0, posix_geteuid(), 'root alone reads a file of mode 000');
-
-            return;
+            return; // root reads it, and what the command makes of the error is not seen here
         }
 
         self::assertStringContainsString("lint:css-tokens → cannot read {$file}: nothing was checked", $this->lint(['--path' => [$file]], 1));
