@@ -37,8 +37,9 @@ export async function look(page: Page): Promise<string[]> {
             for (const rule of Array.from(rules) as (CSSStyleRule & CSSGroupingRule)[]) {
                 usesTokens ||= rule.cssText.includes('var(--ui-');
                 const uses: Use[] = [];
-                // A token made of another is drawn with once something uses it.
-                for (const [, property, value] of (rule.selectorText === undefined ? '' : rule.style.cssText).matchAll(/(?<=^|;)\s*(?!--)([\w-]+)\s*:((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|url\([^)"']*\)|[^;"'])*)/g)) {
+                // A token made of another is drawn with once something uses it. What a text or an address says is no value.
+                const said = rule.selectorText === undefined ? '' : rule.style.cssText.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|url\([^)"']*\)/g, '""');
+                for (const [, property, value] of said.matchAll(/(?<=^|;)\s*(?!--)([\w-]+)\s*:([^;]*)/g)) {
                     const tokens = needed(value).filter((token) => !isSet(everywhere, token));
                     // Not seen: a shorthand of which the same rule sets one side again. The browser gives it back without the token's name.
                     if (tokens.length > 0) uses.push({ tokens, longhands: longhandsOf(property) });
