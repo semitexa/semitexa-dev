@@ -58,7 +58,7 @@ final class PageUsers
     private readonly \Closure $read;
 
     /**
-     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, problem?: string}> $routes one with a problem is not opened
+     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, hidden?: string, problem?: string}> $routes one with a problem is not opened
      * @param (\Closure(string): (string|false))|null $read how a file is read; tests give one that fails
      */
     public function __construct(
@@ -84,7 +84,7 @@ final class PageUsers
     /**
      * rendering(), as the routes themselves: two tenants' routes on one path are told apart (review, dev#392).
      *
-     * @return list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>}>
+     * @return list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, hidden?: string}>
      */
     public function renderingRoutes(string $file): array
     {
@@ -112,7 +112,7 @@ final class PageUsers
     /**
      * builtOn(), as the routes themselves (review, dev#392).
      *
-     * @return list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>}>
+     * @return list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, hidden?: string}>
      */
     public function builtOnRoutes(string $file): array
     {
@@ -138,7 +138,7 @@ final class PageUsers
 
     /**
      * @param \Closure(array<string, list<array{string, list<string>}>>): bool $matches
-     * @return list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>}> the routes whose chain matches
+     * @return list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, hidden?: string}> the routes whose chain matches
      */
     private function pagesWhere(\Closure $matches): array
     {

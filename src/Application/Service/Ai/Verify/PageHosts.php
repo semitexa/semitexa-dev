@@ -51,6 +51,29 @@ final class PageHosts
     }
 
     /**
+     * Whose host it is, null standing for the base URL's: the tenant with that domain, or the first label under
+     * TENANCY_BASE_DOMAIN. '' when it is no tenant's: a name without a dot, or an address. Null when the environment
+     * does not say, as where a project keeps the hosts of its tenants in a database.
+     */
+    public static function tenantOf(?string $host): ?string
+    {
+        $host ??= self::baseHost();
+        foreach (getenv() ?: [] as $name => $domains) {
+            if ($host !== '' && preg_match('/^TENANT_([A-Z0-9_]+?)_(?:PUBLIC_)?DOMAINS?$/', (string) $name, $m) === 1 && in_array($host, array_map(static fn (string $domain): string => strtolower(trim($domain)), explode(',', (string) $domains)), true)) {
+                return strtolower($m[1]);
+            }
+        }
+        $under = strtolower(trim((string) getenv('TENANCY_BASE_DOMAIN')));
+        if ($under !== '' && str_ends_with($host, '.' . $under)) {
+            $tenant = substr($host, 0, -strlen($under) - 1);
+
+            return str_contains($tenant, '.') ? null : $tenant;
+        }
+
+        return $host !== '' && ($host === $under || !str_contains($host, '.') || self::ipv4Literal($host)) ? '' : null;
+    }
+
+    /**
      * Whether the page check can open a page on this host: a plain host name only (it becomes a
      * browser launch argument), and not one whose last label is a number, decimal or hex
      * (tenant.123, tenant.0x1f): a URL reads that as an IPv4 address and cannot carry it. A
