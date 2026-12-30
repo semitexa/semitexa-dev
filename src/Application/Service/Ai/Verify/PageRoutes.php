@@ -10,6 +10,10 @@ use Semitexa\Core\Attribute\TransportType;
 use Semitexa\Core\Auth\PayloadAccessType;
 use Semitexa\Core\Discovery\AttributeDiscovery;
 use Semitexa\Core\ModuleRegistry;
+use Semitexa\Core\Support\TenantModuleScopeResolver;
+use Semitexa\Core\Tenant\DefaultTenantContext;
+use Semitexa\Core\Tenant\Layer\OrganizationLayer;
+use Semitexa\Core\Tenant\Layer\OrganizationValue;
 use Semitexa\Ssr\Application\Service\Layout\LayoutSlotRegistry;
 
 /**
@@ -32,7 +36,7 @@ final class PageRoutes
 
     /**
      * @param list<string> $named the addresses the project names, {@see NamedPages::of()}
-     * @return list<array{path: string, module: string, file: string, template: string, slots: list<string>, sources: list<string>, named?: true, problem?: string, blocks?: bool}>
+     * @return list<array{path: string, module: string, file: string, template: string, slots: list<string>, sources: list<string>, named?: true, hidden?: string, problem?: string, blocks?: bool}>
      */
     public static function of(?AttributeDiscovery $discovery, ?ModuleRegistry $modules, bool $signedIn = false, array $named = []): array
     {
@@ -46,7 +50,7 @@ final class PageRoutes
         foreach ($all as $route) {
             $path = is_string($route['path'] ?? null) ? $route['path'] : '';
             if (self::isPage(['path' => (string) preg_replace('/\{[^}]*\}/', '1', $path)] + $route, $signedIn)) {
-                $routes[] = self::described($route, $path, $modules);
+                $routes[] = self::described($route, $path, $modules) + self::hiddenBy($route, $path, $all, $modules);
             }
         }
         foreach ($named as $address) {
@@ -57,8 +61,7 @@ final class PageRoutes
     }
 
     /**
-     * What a named address opens, host by host: the first route that answers there, as the router takes it, or why it
-     * is not opened. That blocks when the address is a page on no host. Behind a sign-in it blocks nobody: without an
+     * What a named address opens, host by host: the route the router takes there, or why it is not opened. That blocks when the address is a page on no host. Behind a sign-in it blocks nobody: without an
      * account a protected page is never opened, named or not.
      *
      * @param list<array<string, mixed>> $all
@@ -69,11 +72,17 @@ final class PageRoutes
         $malformed = NamedPages::malformed($address);
         $path = NamedPages::pathOf($address);
         $answering = [];
-        foreach ($malformed === null ? NamedPages::answering($path, $all) : [] as $route) {
-            $answering[PageHosts::forModule(self::moduleOf($route, $modules)) ?? ''] ??= ['path' => $path] + $route;
+        $there = $malformed === null ? NamedPages::answering($path, $all) : [];
+        foreach ($there as $route) {
+            $host = PageHosts::forModule(self::moduleOf($route, $modules));
+            $taken = self::takenOn($host, $there, $route);
+            // One taken on the base URL that belongs to the tenant whose host that is, is listed on that host.
+            if ($taken !== null && PageHosts::forModule(self::moduleOf($taken, $modules)) === $host) {
+                $answering[$host ?? ''] ??= ['path' => $path] + $taken;
+            }
         }
         if ($answering === []) {
-            return [self::notOpened($address, '', $malformed ?? 'no GET route answers there', true)];
+            return [self::notOpened($address, '', $malformed ?? ($there === [] ? 'no GET route answers there' : self::nobodyOpens($there[0])), true)];
         }
         $somewhere = array_filter($answering, static fn (array $route): bool => self::isOpened($route, true)) !== [];
 
@@ -82,6 +91,77 @@ final class PageRoutes
             self::isOpened($route, true) => self::notOpened($address, self::moduleOf($route, $modules), 'it is behind a sign-in: set CMS_E2E_EMAIL and CMS_E2E_PASSWORD to an account of this site, and the check signs in', false),
             default => self::notOpened($address, self::moduleOf($route, $modules), 'what answers there is no page the check opens (it streams, gives no HTML, acts when opened, or is for a machine)', !$somewhere),
         }, array_values($answering));
+    }
+
+    /**
+     * The route the router takes on the host among those that match the address; `$else` where it is not known whose
+     * host it is.
+     *
+     * @param list<array<string, mixed>> $there in the router's order
+     * @param array<string, mixed> $else
+     * @return array<string, mixed>|null
+     */
+    private static function takenOn(?string $host, array $there, array $else): ?array
+    {
+        $tenant = PageHosts::tenantOf($host);
+        if ($tenant === null) {
+            return $else;
+        }
+        $context = new DefaultTenantContext();
+        if ($tenant !== '') {
+            $context->setLayer(new OrganizationLayer(), new OrganizationValue($tenant));
+        }
+
+        return TenantModuleScopeResolver::selectRoutesForTenant($there, $context)[0] ?? null;
+    }
+
+    /**
+     * Why the route's own address does not show it: on its host the router takes another route there, or none.
+     *
+     * @param array<string, mixed> $route
+     * @param list<array<string, mixed>> $all
+     * @return array{hidden?: string}
+     */
+    private static function hiddenBy(array $route, string $path, array $all, ?ModuleRegistry $modules): array
+    {
+        $there = NamedPages::answering($path, $all);
+        if (str_contains($path, '{')) {
+            // Another route of this very address is in front of this one only where it takes every value this one takes.
+            $there = array_values(array_filter($there, static fn (array $other): bool => array_diff_assoc(self::asksOf($other), self::asksOf($route)) === []));
+        }
+        $taken = self::takenOn(PageHosts::forModule(self::moduleOf($route, $modules)), $there, $route);
+        if ($taken === null) {
+            return ['hidden' => self::nobodyOpens($route)];
+        }
+        $class = is_string($taken['class'] ?? null) ? $taken['class'] : '';
+
+        return $class === ($route['class'] ?? '') ? [] : ['hidden' => 'the router gives that address to ' . ($class !== '' ? $class : 'another route')];
+    }
+
+    /**
+     * @param array<string, mixed> $route
+     * @return array<string, string> parameter => what its value has to look like
+     */
+    private static function asksOf(array $route): array
+    {
+        $asks = [];
+        foreach (is_array($route['requirements'] ?? null) ? $route['requirements'] : [] as $name => $pattern) {
+            if (is_string($pattern)) {
+                $asks[(string) $name] = $pattern;
+            }
+        }
+
+        return $asks;
+    }
+
+    /** @param array<string, mixed> $route */
+    private static function nobodyOpens(array $route): string
+    {
+        $tenants = array_filter((array) ($route['tenantScopes'] ?? []), 'is_string');
+
+        return $tenants === []
+            ? 'its payload is not served on this site (isServedOn())'
+            : 'it answers only for ' . implode(', ', $tenants) . ', and no address here is known as theirs: set TENANT_' . strtoupper(array_values($tenants)[0]) . '_DOMAIN';
     }
 
     /**

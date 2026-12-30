@@ -345,9 +345,9 @@ final class NamedPagesTest extends TestCase
             $modules->method('getModuleNameForClass')->willReturnCallback(static fn (string $class): string => $class);
             $discovery = $this->createStub(AttributeDiscovery::class);
             $discovery->method('getEnrichedRoutes')->willReturn([
-                ['class' => 'ONE'] + self::route('/news/{slug}', ''),
-                ['class' => 'TWO', 'accessType' => 'protected'] + self::route('/news/{slug}', ''),
-                ['class' => 'THREE', 'produces' => ['application/json']] + self::route('/news/{slug}', ''),
+                ['class' => 'ONE', 'tenantScopes' => ['one']] + self::route('/news/{slug}', ''),
+                ['class' => 'TWO', 'tenantScopes' => ['two'], 'accessType' => 'protected'] + self::route('/news/{slug}', ''),
+                ['class' => 'THREE', 'tenantScopes' => ['three'], 'produces' => ['application/json']] + self::route('/news/{slug}', ''),
             ]);
             $said = static function (bool $signedIn) use ($discovery, $modules): array {
                 $named = array_values(array_filter(PageRoutes::of($discovery, $modules, $signedIn, ['/news/first']), static fn (array $r): bool => $r['path'] === '/news/first'));

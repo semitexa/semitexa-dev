@@ -24,7 +24,8 @@ namespace Semitexa\Dev\Application\Service\Ai\Verify;
  * minimal scope either. The pages the project names are counted by themselves: they take no other page's place.
  *
  * What the check does not open is said in its report ({@see unopened()}): a page with a parameter that renders a
- * changed template and has no named address, and a named address no page answers at.
+ * changed template and has no named address, a named address no page answers at, and a page whose address the router
+ * gives to another route, or to none, on the host it is opened on.
  */
 final class PageCheckTargets
 {
@@ -32,7 +33,7 @@ final class PageCheckTargets
 
     /**
      * @param list<ChangedFile> $changedFiles
-     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, problem?: string, blocks?: bool}> $routes the pages, as {@see PageRoutes::of()} lists them
+     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, hidden?: string, problem?: string, blocks?: bool}> $routes the pages, as {@see PageRoutes::of()} lists them
      * @param PageUsers|null $users what the templates say about which pages to open: a choice, never proof that one showed the file
      *
      * @return list<VerificationTarget>
@@ -53,6 +54,8 @@ final class PageCheckTargets
         $first = [];
         /** @var array<string, bool> $named the pages at an address the project named => whether the check knows that page without it too */
         $named = [];
+        /** @var array<string, array{path: string, host: string, why: string, files: list<string>}> $hidden the pages the router shows nobody */
+        $hidden = [];
         /** @var list<string> $shown the changed files a page may show */
         $shown = [];
         /** @var array<string, list<string>> $devSurfaces surface => the files it alone shows */
@@ -71,6 +74,12 @@ final class PageCheckTargets
             foreach ($chosenRoutes as $route) {
                 $host = PageHosts::forModule($route['module']) ?? '';
                 $key = "{$host}\t{$route['path']}";
+                if (isset($route['hidden'])) {
+                    $why = $route['hidden'];
+                    $hidden["{$key}\t{$why}"] ??= ['path' => $route['path'], 'host' => $host, 'why' => $why, 'files' => []];
+                    $hidden["{$key}\t{$why}"]['files'][] = $file->path;
+                    continue;
+                }
                 $pages[$key][] = $file->path;
                 $pageOf[$key] ??= ['path' => $route['path'], 'host' => $host, 'declared_in' => $route['file'] ?? ''];
                 $first += $chosen ? [$key => true] : [];
@@ -99,6 +108,9 @@ final class PageCheckTargets
         foreach (array_diff_key(array_intersect_key($ordered, $named), $opened) as $key => $files) {
             $targets[] = self::unopenedTarget($pageOf[$key]['path'], $pageOf[$key]['host'], NamedPages::SETTING . ' names it, and one run opens the first ' . self::LIMIT . ' of the named pages a change shows on', $files, false);
         }
+        foreach (array_slice($hidden, 0, self::LIMIT) as ['path' => $path, 'host' => $host, 'why' => $why, 'files' => $files]) {
+            $targets[] = self::hiddenTarget($path, $host, $why, $files);
+        }
         $settingChanged = in_array('composer.json', array_map(static fn (ChangedFile $file): string => $file->path, $changedFiles), true);
 
         return [...$targets, ...self::unopened($shown, $routes, $users, $settingChanged), ...DevSurfaceAssets::targets($devSurfaces)];
@@ -116,7 +128,7 @@ final class PageCheckTargets
      * no address named is said and blocks nobody, as before it could be named.
      *
      * @param list<string> $shown the changed templates and stylesheets
-     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, problem?: string, blocks?: bool}> $routes
+     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, hidden?: string, problem?: string, blocks?: bool}> $routes
      * @param bool $settingChanged composer.json is among the changed files: what it names is told at once
      * @return list<VerificationTarget>
      */
@@ -135,16 +147,22 @@ final class PageCheckTargets
             foreach ($rendering as $route) {
                 if (str_contains($route['path'], '{') && self::isPage(strtr($route['path'], '{}', '  ')) && !in_array($route['file'] ?? '', $declaredIn, true)) {
                     // Two tenants may have a page each at one address.
-                    $needing[(PageHosts::forModule($route['module']) ?? '') . "\t" . $route['path']][] = $file;
+                    $needing[(PageHosts::forModule($route['module']) ?? '') . "\t" . $route['path'] . "\t" . ($route['hidden'] ?? '')][] = $file;
                 }
             }
         }
         foreach (array_slice($needing, 0, self::LIMIT, true) as $page => $files) {
-            [$host, $path] = explode("\t", $page, 2);
-            $targets[] = self::unopenedTarget($path, $host, 'it renders ' . implode(', ', array_map('basename', $files)) . ', and its address needs a record. Name one that exists here in ' . NamedPages::SETTING, $files, false);
+            [$host, $path, $hidden] = explode("\t", $page, 3);
+            $targets[] = $hidden !== '' ? self::hiddenTarget($path, $host, $hidden, $files) : self::unopenedTarget($path, $host, 'it renders ' . implode(', ', array_map('basename', $files)) . ', and its address needs a record. Name one that exists here in ' . NamedPages::SETTING, $files, false);
         }
 
         return $targets;
+    }
+
+    /** @param list<string> $files */
+    private static function hiddenTarget(string $path, string $host, string $why, array $files): VerificationTarget
+    {
+        return self::unopenedTarget($path, $host, 'it would show ' . implode(', ', array_map('basename', $files)) . ", but {$why}", $files, false);
     }
 
     /** @param list<string> $files */
@@ -160,9 +178,9 @@ final class PageCheckTargets
     }
 
     /**
-     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, problem?: string, blocks?: bool}> $routes
+     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, hidden?: string, problem?: string, blocks?: bool}> $routes
      *
-     * @return array{list<array{path: string, module: string, file?: string, named?: bool, known?: bool}>, bool} the routes to open, and whether the
+     * @return array{list<array{path: string, module: string, file?: string, named?: bool, known?: bool, hidden?: string}>, bool} the routes to open, and whether the
      *         templates chose them (a choice of what to open, never proof of what rendered)
      */
     private static function pagesOf(string $file, array $routes, ?PageUsers $users): array
@@ -172,17 +190,22 @@ final class PageCheckTargets
         $package = preg_match('#^(?:packages/semitexa-|vendor/semitexa/)([^/]+)/#', $file, $p) === 1 ? 'semitexa-' . $p[1] : null;
         $module = preg_match('#^src/modules/([^/]+)/#', $file, $m) === 1 ? $m[1] : null;
         // Its own pages first: six other modules' pages passing said nothing about a demo template (review dev#216).
-        $mine = $of($module ?? $package);
+        $own = $of($module ?? $package);
         // The pages whose templates hold the changed one, or use its package when that has no route:
         // a package's eight shortest paths were its blog, which answers from another site.
         // PageUsers names the routes themselves, so of two tenants' routes on one path only the
         // one whose chain matched is opened (review, dev#392).
         $in = static fn (array $matched): array => array_values(array_filter($usable, static fn (array $r): bool => in_array($r, $matched, true)));
         $rendering = $users !== null ? $in($users->renderingRoutes($file)) : [];
-        $chosen = $rendering !== [] || $users === null ? $rendering : $in($users->builtOnRoutes($file));
-        $mine = $chosen !== [] ? $chosen : $mine;
+        $using = $rendering !== [] || $users === null ? [] : $in($users->builtOnRoutes($file));
+        $chosen = $rendering !== [] ? $rendering : self::given($using);
+        $mine = $chosen !== [] ? $chosen : self::given($own);
         if ($mine === [] && $module === null) {
-            $mine = array_values(array_filter($usable, static fn (array $r): bool => !str_starts_with($r['module'], 'semitexa-')));
+            $mine = self::given(array_values(array_filter($usable, static fn (array $r): bool => !str_starts_with($r['module'], 'semitexa-'))));
+        }
+        if ($rendering === []) {
+            // A page nobody gets is told of, and stands for none that somebody does.
+            array_push($mine, ...array_filter([...$own, ...$using], static fn (array $r): bool => isset($r['hidden'])));
         }
         // One route per path and module; the shortest paths first: a section's front page shows more of its layout than a leaf.
         $unique = [];
@@ -195,6 +218,17 @@ final class PageCheckTargets
         usort($mine, static fn (array $a, array $b): int => [substr_count($a['path'], '/'), strlen($a['path']), $a['path'], $a['module']] <=> [substr_count($b['path'], '/'), strlen($b['path']), $b['path'], $b['module']]);
 
         return [$mine, $chosen !== []];
+    }
+
+    /**
+     * Those that a visitor gets at their address.
+     *
+     * @param list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, hidden?: string, problem?: string, blocks?: bool}> $routes
+     * @return list<array{path: string, module: string, file?: string, template?: string, slots?: list<string>, sources?: list<string>, named?: bool, hidden?: string, problem?: string, blocks?: bool}>
+     */
+    private static function given(array $routes): array
+    {
+        return array_values(array_filter($routes, static fn (array $r): bool => !isset($r['hidden'])));
     }
 
     /** A page a browser can open as it is: no parameter, not a dev surface, not an API. */

@@ -257,14 +257,14 @@ final readonly class PageCheckResult
         }
 
         if ($found === []) {
-            return new VerificationResult($target, VerificationResult::STATUS_PASS, 0, "{$path} opened in light and dark: no contrast, label or skin finding");
+            return new VerificationResult($target, VerificationResult::STATUS_PASS, 0, "{$path} opened in light and dark" . PageModes::onlyOne($seen['modes']) . ': no contrast, label or skin finding');
         }
 
         return new VerificationResult(
             target:   $target,
             status:   VerificationResult::STATUS_FAIL,
             exitCode: 1,
-            signal:   SignalText::compress("{$path} — " . implode('; ', array_slice($found, 0, 6)) . (count($found) > 6 ? sprintf('; and %d more', count($found) - 6) : '')),
+            signal:   SignalText::compress("{$path} — " . implode('; ', array_slice($found, 0, 6)) . (count($found) > 6 ? sprintf('; and %d more', count($found) - 6) : '') . PageModes::besideFindings($seen['modes'])),
         );
     }
 

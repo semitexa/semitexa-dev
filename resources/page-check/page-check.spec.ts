@@ -1,14 +1,12 @@
-import { test, expect, type Page, type BrowserContext, type Response } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
 import { createHash } from 'node:crypto';
-import { lookup as resolve } from 'node:dns';
-import { lookup } from 'node:dns/promises';
-import { request as http } from 'node:http';
-import { request as https } from 'node:https';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { look } from './look';
+import { keepMode } from './mode';
+import { hostRules, pagesOf, urlOf } from './pages';
+import { accountOn, open, scrub, scrubUrl, type Opened } from './sign-in';
 
 /**
  * Opens each page ai:verify named (PAGE_CHECK_PAGES, one path per line) in
@@ -26,197 +24,14 @@ import { look } from './look';
 // (a cabinet on account.example and the site on example): on the base URL '/' was the sign-in page
 // and every public page a redirect (tk-page-check-split-host-and-fragments).
 const base = process.env.PLAYWRIGHT_PUBLIC_URL || process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:9502';
-// One page per line: its path, and a tab and the tenant host it answers on when it has one.
-const entries = (process.env.PAGE_CHECK_PAGES ?? '').split('\n')
-    .map((line) => { const [path, host] = line.split('\t'); return { path: (path ?? '').trim(), host: (host ?? '').trim().toLowerCase() }; })
-    .filter((e) => e.path.startsWith('/'))
-    // A path only: //other.example/x would open that site (review, dev#403).
-    .filter((e) => new URL(e.path, base).origin === new URL(base).origin)
-    // A plain host name only: it goes into a browser launch argument. Any other is not opened at
-    // all, never on the base URL instead: the page is the tenant's (review, dev#392).
-    .filter((e) => e.host === '' || /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(e.host))
-    // A name the URL cannot carry (tenant.123 reads as an IPv4 address and is ignored) is not opened
-    // at all: opened on the base host it would be filed as the tenant's page (review, dev#392).
-    .filter((e) => e.host === '' || urlOf(e.path, e.host).hostname === e.host)
-    // An IPv4 literal needs no resolver mapping and gets none: it is opened only when the base URL
-    // is on that same address, so no other server answers for the tenant
-    // (tk-page-check-stylesheet-credit-by-origin).
-    .filter((e) => !isIpv4(e.host) || e.host === new URL(base).hostname);
+const entries = pagesOf(process.env.PAGE_CHECK_PAGES ?? '', base);
 const pages = entries.map((e) => e.path);
 const out = process.env.PAGE_CHECK_OUT ?? '';
-// A tenant's page answers only on its host (idea-verify-page-check-needs-tenant-origin): on the bare
-// base URL '/' was another site's fallback and /blog a 404. The browser opens http://<host>:<port>
-// and reaches the base URL's server: the host names resolve there, so cookies and redirects keep it.
-// Only the checked endpoint is mapped: <host>:<the base URL's port>. The same name on another port
-// resolves as it would without the check (review, dev#392).
-const hosts = [...new Set(entries.map((e) => e.host).filter((h) => h !== '' && !isIpv4(h)))];
-if (hosts.length > 0) {
-    const baseUrl = new URL(base);
-    const port = baseUrl.port !== '' ? baseUrl.port : (baseUrl.protocol === 'https:' ? '443' : '80');
-    test.use({ launchOptions: { args: [`--host-resolver-rules=${hosts.map((h) => `MAP ${h}:${port} ${baseUrl.hostname}`).join(', ')}`] } });
-}
-/** A canonical IPv4 literal: PageHosts::ipv4Literal(). */
-function isIpv4(host: string): boolean {
-    return /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/.test(host);
-}
-/** Where a page is opened: the base URL, on its tenant's host when it has one. */
-function urlOf(path: string, host: string): URL {
-    const url = new URL(path, base);
-    if (host !== '') url.hostname = host;
-    return url;
-}
+const rules = hostRules(entries, base);
+if (rules.length > 0) test.use({ launchOptions: { args: rules } });
 const AXE_RULES = ['color-contrast', 'label', 'button-name', 'link-name', 'document-title', 'html-has-lang'];
 
-type View = { status: number; html: boolean; fragment?: boolean; noContent?: boolean; findings: string[]; stylesheets: string[]; landed?: string; firstStatus?: number; signIn?: 'needed' | 'refused' | 'unsafe' | 'done'; error?: string; screenshot?: string };
-
-// A page behind a sign-in is opened as this account: the one the E2E specs use. Without it a change
-// that only such a page shows never got a verdict (tk-verify-pages-behind-a-sign-in).
-const EMAIL = process.env.CMS_E2E_EMAIL ?? '';
-const PASSWORD = process.env.CMS_E2E_PASSWORD ?? '';
-
-/** Without the account in it: a page may put what was typed into its address, console or text. */
-function scrub(text: string): string {
-    for (const secret of [PASSWORD, EMAIL].filter((s) => s !== '')) {
-        for (const form of new Set([secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret), new URLSearchParams([['', secret]]).toString().slice(1)])) text = text.replaceAll(form, '***');
-    }
-    return text;
-}
-/** The same for an address; the path that was asked for stays, since the two are compared. */
-function scrubUrl(url: string, asked = ''): string {
-    const query = url.indexOf('?');
-    if ((query === -1 ? url : url.slice(0, query)) !== asked) return scrub(url);
-    return query === -1 ? url : url.slice(0, query) + scrub(url.slice(query));
-}
-
-/**
- * Whether what is typed there stays unread on the way: https, or plain http to an address of this
- * machine or its containers' network. A tenant's host is the base URL's server too (see `hosts`).
- */
-async function privateWay(opened: URL): Promise<boolean> {
-    if (opened.protocol === 'https:') return true;
-    const found = await lookup(new URL(base).hostname.replace(/^\[|\]$/g, ''), { all: true }).catch(() => []);
-    return found.length > 0 && found.every(({ address }) => /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address) || address === '::1' || /^f[cd]/i.test(address));
-}
-
-/** The form that asks for a password, as the browser would send it, with nothing typed into it. */
-async function signInForm(page: Page): Promise<{ to: string; method: string; fields: [string, string][]; email: number; password: number; agent: string } | null> {
-    return page.evaluate(() => {
-        const asks = Array.from(document.querySelectorAll('form input[type="password"]')) as HTMLInputElement[];
-        const form = asks.length === 1 ? asks[0].form : null;
-        if (form === null) return null;
-        // The button's own formaction and formmethod win over the form's; with no type it submits too.
-        const button = form.querySelector<HTMLElement>('button:not([type="button"]):not([type="reset"]), input[type="submit"]');
-        // Which entry is which, told by the control and not by its name: two may share one. Disabled or unnamed, it has none.
-        const named = Array.from(form.elements).filter((el) => (el as HTMLInputElement).name !== '' && (el === button || !el.matches(':disabled, button, [type="submit"], [type="reset"], [type="button"], [type="image"], [type="file"]'))) as HTMLInputElement[];
-        // How many entries a control gives: an unticked box none, a list one per choice.
-        const gives = (el: HTMLInputElement): number => el.matches('[type="checkbox"], [type="radio"]') ? Number(el.checked)
-            : (el instanceof HTMLSelectElement ? Array.from(el.selectedOptions).filter((o) => !o.matches(':disabled')).length : 1);
-        const at = (field: Element | null): number => {
-            const same = named.filter((el) => el.name === (field as HTMLInputElement | null)?.name);
-            const place = same.indexOf(field as HTMLInputElement);
-            if (place === -1) return -1;
-            const nth = same.slice(0, place).reduce((sum, el) => sum + gives(el), 0);
-            return fields.map(([name], i) => (name === same[place].name ? i : -1)).filter((i) => i !== -1)[nth] ?? -1;
-        };
-        const fields = Array.from(new FormData(form, button).entries()).filter((e): e is [string, string] => typeof e[1] === 'string');
-        return {
-            to: new URL(button?.getAttribute('formaction') ?? form.getAttribute('action') ?? '', document.baseURI).href,
-            method: (button?.getAttribute('formmethod') ?? form.getAttribute('method') ?? 'get').toLowerCase(),
-            fields,
-            email: at(form.querySelector('input[type="email"], input[name="email"]')),
-            password: at(asks[0]),
-            agent: navigator.userAgent,
-        };
-    });
-}
-
-/** Posts the form to the base URL's server, follows no redirect, and answers with its status and the cookies it set. */
-async function send(to: URL, headers: Record<string, string>, body: string): Promise<{ status: number; cookies: string[] }> {
-    return new Promise((done, failed) => {
-        const request = (to.protocol === 'https:' ? https : http)(to, {
-            method: 'POST',
-            headers: { ...headers, 'content-type': 'application/x-www-form-urlencoded', 'content-length': Buffer.byteLength(body) },
-            timeout: 10_000,
-            // A tenant's host is the base URL's server, as in the browser (see `hosts`).
-            lookup: (_name, options, found) => resolve(new URL(base).hostname.replace(/^\[|\]$/g, ''), options, found),
-        }, (response) => { response.resume(); done({ status: response.statusCode ?? 0, cookies: response.headers['set-cookie'] ?? [] }); });
-        request.on('timeout', () => request.destroy(new Error('no answer to the sign-in')));
-        request.on('error', failed);
-        request.end(body);
-    });
-}
-
-/**
- * When the page asked for sent the visitor to a sign-in form, signs in there. The account is never
- * typed into the page: the form is read, and sent from here, by one POST to the origin the check
- * opened. So no script, popup, socket or redirect of the page can carry it elsewhere, and no picture
- * shows it (review, dev#403). Undefined when the page is no sign-in form; 'unsafe' when the account
- * was not sent because of where it would have gone; else where it was sent.
- */
-async function signInWhenAsked(page: Page, opened: URL): Promise<'needed' | 'refused' | 'unsafe' | { sentTo: string } | undefined> {
-    const at = new URL(page.url());
-    const form = at.origin !== opened.origin || at.pathname === opened.pathname ? null : await signInForm(page);
-    if (form === null) return undefined;
-    if (EMAIL === '' || PASSWORD === '') return 'needed';
-    if (form.method !== 'post' || new URL(form.to).origin !== opened.origin || !await privateWay(opened)) return 'unsafe';
-    if (form.email === -1 || form.password === -1) return 'refused';
-    const context = page.context();
-    form.fields[form.email][1] = EMAIL;
-    form.fields[form.password][1] = PASSWORD;
-    const cookie = (await context.cookies(form.to)).map((c) => `${c.name}=${c.value}`).join('; ');
-    try {
-        const answer = await send(new URL(form.to), {
-            origin: opened.origin, referer: at.origin + at.pathname, 'user-agent': form.agent, 'sec-fetch-site': 'same-origin', ...(cookie !== '' ? { cookie } : {}),
-        }, new URLSearchParams(form.fields).toString());
-        if (answer.status >= 400) return 'refused';
-        for (const line of answer.cookies) await keepCookie(context, line, new URL(form.to));
-    } catch {
-        return 'refused';
-    }
-    return { sentTo: form.to };
-}
-
-/**
- * A page that answers 401 and shows no form (a window of an app, which its shell signs in for) does
- * not say where to sign in. The nearest sign-in page above its path is taken: for /os/app/users
- * /os/app/login, then /os/login, then /login. None found, the page is opened again, and that answer
- * is the one to judge.
- */
-async function findSignIn(page: Page, opened: URL): Promise<Response | null> {
-    const parts = opened.pathname.split('/').slice(1, -1);
-    for (let depth = parts.length; depth >= 0; depth--) {
-        const at = new URL(['', ...parts.slice(0, depth), 'login'].join('/'), opened);
-        const answer = await page.goto(at.href, { waitUntil: 'load' }).catch(() => null);
-        if (answer !== null && answer.ok() && new URL(page.url()).origin === opened.origin && await signInForm(page) !== null) return null;
-    }
-    return page.goto(opened.href, { waitUntil: 'load' });
-}
-
-/** One Set-Cookie line of an answer from there, kept as the browser would have kept it. */
-async function keepCookie(context: BrowserContext, line: string, from: URL): Promise<void> {
-    const [pair, ...rest] = line.split(';');
-    const name = pair.slice(0, pair.indexOf('=')).trim();
-    const has = new Map(rest.map((part) => { const [key, ...value] = part.split('='); return [key.trim().toLowerCase(), value.join('=').trim()] as const; }));
-    const age = has.has('max-age') ? Date.now() / 1000 + Number(has.get('max-age')) : (has.has('expires') ? Date.parse(has.get('expires') ?? '') / 1000 : NaN);
-    // One for another site is dropped, as the browser drops it; an address has no subdomains (RFC 6265, 5.3).
-    const site = (has.get('domain') ?? '').replace(/^\./, '').toLowerCase();
-    if (site !== '' && site !== from.hostname && (isIP(from.hostname.replace(/^\[|\]$/g, '')) !== 0 || !from.hostname.endsWith('.' + site))) return;
-    const domain = site === '' || isIP(site.replace(/^\[|\]$/g, '')) !== 0 ? from.hostname : '.' + site;
-    // With no path of its own, the directory of what was asked (RFC 6265, 5.1.4).
-    const path = has.get('path')?.startsWith('/') ? has.get('path') as string : from.pathname.slice(0, from.pathname.lastIndexOf('/')) || '/';
-    if (age <= Date.now() / 1000) return context.clearCookies({ name, domain, path });
-    const sameSite = { strict: 'Strict', none: 'None' }[(has.get('samesite') ?? '').toLowerCase()] ?? 'Lax';
-    await context.addCookies([{
-        name,
-        value: pair.slice(pair.indexOf('=') + 1).trim(),
-        domain,
-        path,
-        expires: Number.isFinite(age) ? age : -1,
-        httpOnly: has.has('httponly'),
-        secure: has.has('secure'),
-        sameSite: sameSite as 'Strict' | 'None' | 'Lax',
-    }]);
-}
+type View = { status: number; html: boolean; fragment?: boolean; noContent?: boolean; findings: string[]; stylesheets: string[]; landed?: string; firstStatus?: number; signIn?: Opened['signIn']; error?: string; screenshot?: string; shown?: string | null; chosen?: string | null };
 
 /** A partial: opens with an element (after comments) and carries no doctype, html, head, body or title. */
 function isFragment(body: string): boolean {
@@ -234,7 +49,7 @@ test('the page check has pages to open', () => {
 });
 
 for (const { path, host } of entries) {
-    const opened = urlOf(path, host);
+    const opened = urlOf(path, host, base);
     test(`page ${path}${host !== '' ? ` on ${host}` : ''}`, async ({ browser }) => {
         const modes: Record<string, View> = {};
         // One file per path, and per host for a tenant's page: PageCheckResult::fileName() (review, dev#392).
@@ -246,29 +61,13 @@ for (const { path, host } of entries) {
             // has no certificate for the tenant's name leaves that page incomplete, never passed, and
             // no other request of the page loses its check (review, dev#392).
             const context = await browser.newContext({ colorScheme: mode, viewport: { width: 1100, height: 800 } });
+            await context.addInitScript(keepMode, mode);
             const page = await context.newPage();
             const errors: string[] = [];
             page.on('console', (m) => { if (m.type() === 'error') errors.push(scrub(m.text()).slice(0, 120)); });
             page.on('pageerror', (e) => errors.push(scrub(String(e)).slice(0, 120)));
             try {
-                // The response once the page has loaded; a page that keeps polling never goes idle,
-                // and that is no reason to call it unreachable.
-                let response = await page.goto(opened.href, { waitUntil: 'load' });
-                if (response?.status() === 401 && EMAIL !== '' && PASSWORD !== '' && await signInForm(page) === null) {
-                    response = await findSignIn(page, opened) ?? response;
-                }
-                const sent = await signInWhenAsked(page, opened);
-                let signIn: View['signIn'] = typeof sent === 'object' ? 'done' : sent;
-                if (typeof sent === 'object') {
-                    errors.length = 0;
-                    response = await page.goto(opened.href, { waitUntil: 'load' });
-                    // Still asked, on the sign-in page or in the page itself: nobody was let in. A page's
-                    // own password field (a change of password) sends elsewhere and is no such question.
-                    // A page that shows no form asks by its 401, and a form may refuse with a 200.
-                    const asks = await signInForm(page);
-                    if (response?.status() === 401) signIn = 'refused';
-                    if (asks !== null && (new URL(page.url()).pathname !== opened.pathname || asks.to === sent.sentTo)) signIn = 'refused';
-                }
+                const { response, signIn } = await open(page, opened, base, () => { errors.length = 0; });
                 await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
                 const status = response?.status() ?? 0;
                 // An HTML fragment (a partial a page loads into itself, /gallery/cards) is no page: it has
@@ -299,21 +98,24 @@ for (const { path, host } of entries) {
                     // Applied, not only linked: an alternate stylesheet has a sheet that is disabled.
                     .filter((l) => { const link = l as HTMLLinkElement; return link.sheet !== null && !link.sheet.disabled && (!link.media || matchMedia(link.media).matches); })
                     .map((l) => (l as HTMLLinkElement).href)).then((hrefs) => hrefs.map((href) => scrubUrl(href))) : [];
+                // The mode it names, and the one its script had chosen instead of the one it was opened for.
+                const { shown, chosen } = html ? await page.evaluate(() => ({
+                    shown: document.documentElement.getAttribute('data-skin-mode'),
+                    chosen: (window as unknown as { __chosenMode?: string }).__chosenMode ?? null,
+                })) : { shown: null, chosen: null };
                 // Where it ended: a redirect to a sign-in page shows that page, not this one. The query
                 // and the origin count too: /shop?view=other or another host is another page.
                 const end = new URL(page.url());
                 const landed = scrubUrl(end.origin !== opened.origin ? end.href : end.pathname + end.search, opened.pathname);
                 const screenshot = join(out, `${file}-${mode}.png`);
-                // The account's fields and its address are covered: the picture is kept as a result.
-                const mask = EMAIL !== '' ? [page.locator('input[type="email"], input[name="email"], input[type="password"]'), page.getByText(EMAIL), ...(PASSWORD !== '' ? [page.getByText(PASSWORD)] : [])] : [];
-                if (html) await page.screenshot({ path: screenshot, fullPage: true, mask }).catch(() => undefined);
+                if (html) await page.screenshot({ path: screenshot, fullPage: true, mask: accountOn(page) }).catch(() => undefined);
                 // The route's own first answer, before any redirect it gave: a 3xx is the server
                 // sending the visitor on, which a page bouncing there by script is not
                 // (tk-page-check-intentional-redirect).
                 let first = response?.request() ?? null;
                 while (first?.redirectedFrom()) first = first.redirectedFrom();
                 const firstStatus = (await first?.response())?.status() ?? status;
-                modes[mode] = { status, html, fragment, findings, stylesheets, landed, firstStatus, signIn, screenshot: html ? screenshot : undefined };
+                modes[mode] = { status, html, fragment, findings, stylesheets, landed, firstStatus, signIn, screenshot: html ? screenshot : undefined, shown, chosen };
             } catch (e) {
                 // A 204 or 205 has no body to show, and Chromium aborts the navigation to one
                 // (net::ERR_ABORTED): asked again without a browser, it is an answer, not an
