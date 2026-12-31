@@ -947,8 +947,8 @@ $codeRoot[] = $rule(
 $codeRoot[] = $rule(
     path: 'PHPStan/Rules',
     mode: ModuleStructureRule::MODE_LEAF_FILES_ONLY,
-    allowedFilePatterns: ['/^[A-Z][A-Za-z0-9_]*Rule\.php$/'],
-    rationale: 'PHPStan custom rule classes; basename must end in Rule.php. Leaf — no subdirectories.',
+    allowedFilePatterns: ['/^[A-Z][A-Za-z0-9_]*(Rule|CacheKey)\.php$/'],
+    rationale: 'PHPStan custom rule classes, and what else of the code a rule\'s answer depends on (*CacheKey, for the result cache). Leaf — no subdirectories.',
 );
 
 // Lifecycle — leaf with mixed PascalCase suffixes (*Phase / *Registry /

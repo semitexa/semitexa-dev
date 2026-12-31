@@ -75,6 +75,7 @@ final class RuleCatalogTest extends TestCase
         $expected = [
             'semitexa.brokenFqcn',
             'semitexa.builtSqlFragment',
+            'semitexa.cliOnly',
             'semitexa.configOnArrayType',
             'semitexa.configOnClassType',
             'semitexa.deprecatedApi',

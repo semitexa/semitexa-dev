@@ -11,6 +11,7 @@ It begins with 2026.12.30.0435; what earlier releases changed is in their tags a
 
 ### Added
 - The catalogue of capabilities that agents search names `semitexa/essential`, the light project skeleton for a small site: core, ORM and server-rendered pages on SQLite and Redis.
+- `ai:verify` says what to do with a report of the new rule `semitexa.cliOnly` (`semitexa/core`): a request that draws a picture, starts a process or builds a class marked `#[CliOnly]` leaves that work to a command.
 
 ### Fixed
 - On SQLite `ai:verify` ran the tests on the site's own database file. They run on `var/database/semitexa_test.sqlite` now, as `bin/semitexa test:run` does (`DB_TEST_SQLITE_PATH` moves it), and naming the site's own file there is refused.
