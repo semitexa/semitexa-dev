@@ -7,7 +7,7 @@ next release tag. This file is machine-read by `update:changelog` and the OS
 
 It begins with 2026.12.30.0435; what earlier releases changed is in their tags and pull requests.
 
-## Unreleased
+## 2026.12.31.0130 — 2026-12-31
 
 ### Added
 - The part that takes pictures of a change: each page in light and dark before it and after it, with what differs marked. What only moved down because of something new above it is not marked. The command that runs it comes with a newer `bin/semitexa` from `semitexa/installer`.
