@@ -109,6 +109,7 @@ final class TestDatabaseTest extends TestCase
         symlink($this->root . '/var/database', $this->root . '/data');
         symlink($this->root . '/var/database/old', $this->root . '/old');
         link($this->root . '/var/database/shop.sqlite', $this->root . '/second-name.sqlite');
+        symlink('var/database/new.sqlite', $this->root . '/leads-to-new.sqlite');
         $spellings = [
             ['var/database/shop.sqlite', './var/database/shop.sqlite'],
             ['', 'var/database/semitexa.sqlite'],
@@ -118,6 +119,9 @@ final class TestDatabaseTest extends TestCase
             // .. of a linked directory is the parent of what it links to.
             ['var/database/shop.sqlite', 'old/../shop.sqlite'],
             ['var/database/shop.sqlite', 'second-name.sqlite'],
+            // Not there yet: the tests would make it, and the site would open it.
+            ['var/database/new.sqlite', 'leads-to-new.sqlite'],
+            ['var/database/new.sqlite', 'old/../new.sqlite'],
         ];
         foreach ($spellings as [$live, $test]) {
             $runner = new RecordingProcessRunner(new FixedProcessRunner(['exit' => 0, 'output' => '']));

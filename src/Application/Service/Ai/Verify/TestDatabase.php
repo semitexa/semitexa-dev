@@ -119,8 +119,8 @@ final class TestDatabase
 
     /**
      * Files that are there are compared by what the system opens under the two
-     * names, so through any link. One that is not there yet has only its name,
-     * and holds nothing the tests could spoil.
+     * names, so through any link; one that is not there yet, by where it would
+     * be made.
      */
     private function isOneFile(string $one, string $other): bool
     {
@@ -132,12 +132,24 @@ final class TestDatabase
             return true;
         }
 
-        return self::plainName($one) === self::plainName($other);
+        return self::madeAt($one) === self::madeAt($other);
     }
 
     private function inProject(string $file): string
     {
         return str_starts_with($file, '/') ? $file : $this->projectRoot . '/' . $file;
+    }
+
+    /** Where a file of this name is made: a link to a file that is not there makes that file. */
+    private static function madeAt(string $path): string
+    {
+        for ($i = 0; $i < 40 && is_link($path); $i++) {
+            $to = (string) readlink($path);
+            $path = str_starts_with($to, '/') ? $to : dirname($path) . '/' . $to;
+        }
+        $directory = realpath(dirname($path));
+
+        return $directory === false ? self::plainName($path) : $directory . '/' . basename($path);
     }
 
     /** The path without //, ./ and ../ in it. */
