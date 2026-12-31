@@ -58,8 +58,10 @@ INFRA_FILES=(
     docker-compose.router-net.yml
     # A command's own container beside the running site, and the site's own
     # image (tk-two-images-and-limits): without the first the clone's
-    # bin/semitexa runs commands inside the site's container.
+    # bin/semitexa runs commands inside the site's container, and without the
+    # second CLI_MEMORY_LIMIT and CLI_CPUS limit nothing there.
     docker-compose.command.yml
+    docker-compose.command-limits.yml
     docker-compose.http.yml
     # Every Dockerfile a compose file above builds. docker-compose.test.yml
     # names the runner image semitexa/e2e-runner:<playwright>-axe<version>, and
