@@ -63,6 +63,7 @@ INFRA_FILES=(
     docker-compose.command.yml
     docker-compose.command-limits.yml
     docker-compose.http.yml
+    docker-compose.site.yml
     # Every Dockerfile a compose file above builds. docker-compose.test.yml
     # names the runner image semitexa/e2e-runner:<playwright>-axe<version>, and
     # the rebuild below builds it from this file: with the compose file synced
