@@ -173,6 +173,7 @@ final class VerificationExecutor
             $command[] = $filter;
         }
         if ($abs !== null && (is_file($abs) || $isDir)) {
+            array_push($command, ...SkeletonTestBootstrap::arguments($this->projectRoot, (string) $rel));
             $command[] = $rel;
         } elseif ($rel !== null) {
             // Suite-scoped target lost its directory between plan and

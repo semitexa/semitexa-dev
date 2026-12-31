@@ -1,8 +1,8 @@
 {
     "artifact": "semitexa.dev.capability-index/v1",
-    "generated_at": "2026-12-30T11:40:05+00:00",
+    "generated_at": "2026-12-31T05:16:25+00:00",
     "source_version": "dev-master@0ce0a64",
-    "count": 93,
+    "count": 94,
     "packages": [
         "semitexa/api",
         "semitexa/assistant",
@@ -15,6 +15,7 @@
         "semitexa/demo",
         "semitexa/dev",
         "semitexa/docs",
+        "semitexa/essential",
         "semitexa/files",
         "semitexa/graphql",
         "semitexa/installer",
@@ -57,7 +58,7 @@
     "not_packages": {
         "semitexa-companion": "browser extension"
     },
-    "content_hash": "d9eb8897d1bc489c4645b09ae4dbb3fd4a65d5b33260530659b00a4ac40d4fe1",
+    "content_hash": "2911c71448c174f889f2ef8f2ca44e8ee559fe8664e1a6fbc24c0bc058ecb6dd",
     "capabilities": [
         {
             "id": "api.external",
@@ -317,6 +318,21 @@
             "declared_by": "Semitexa\\Dev\\Capabilities",
             "declared_by_short": "Capabilities",
             "package": "semitexa/dev"
+        },
+        {
+            "id": "dist.essential",
+            "summary": "The light distribution: a project skeleton with only the packages a site needs to answer, on SQLite and Redis.",
+            "use_when": "Starting a small site, and many of them have to fit on one server. Growing into dist.ultimate is adding packages, and MySQL if it is needed.",
+            "avoid_when": "The project needs the admin components of platform-ui, the assistant or the OS from its first day \u2014 start from dist.ultimate.",
+            "replaces": [
+                "starting from the full distribution and removing packages one by one"
+            ],
+            "usage": "",
+            "see_also": "",
+            "kind": "package",
+            "declared_by": "Semitexa\\Essential\\Capabilities",
+            "declared_by_short": "Capabilities",
+            "package": "semitexa/essential"
         },
         {
             "id": "dist.installer",
