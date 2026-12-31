@@ -16,6 +16,7 @@ It begins with 2026.12.30.0435; what earlier releases changed is in their tags a
 
 ### Fixed
 - On SQLite `ai:verify` ran the tests on the site's own database file. They run on `var/database/semitexa_test.sqlite` now, as `bin/semitexa test:run` does (`DB_TEST_SQLITE_PATH` moves it), and naming the site's own file there is refused.
+- The `release-readiness` skill stops a release when a test skipped itself, and prints why. Without Redis or MySQL over a hundred tests skip, and the stage used to pass.
 
 ## 2026.12.31.0130 — 2026-12-31
 

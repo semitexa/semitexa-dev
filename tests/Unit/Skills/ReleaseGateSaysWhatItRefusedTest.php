@@ -219,6 +219,22 @@ final class ReleaseGateSaysWhatItRefusedTest extends TestCase
         ];
     }
 
+    /** Without Redis or MySQL the tests that need them skip themselves, and PHPUnit calls that a pass. */
+    #[Test]
+    public function a_test_that_skipped_itself_stops_the_release_and_says_why(): void
+    {
+        foreach (['semitexa-here', 'semitexa-not-installed'] as $package) {
+            mkdir($this->dir . "/root/packages/{$package}/tests", 0777, true);
+            file_put_contents($this->dir . "/root/packages/{$package}/composer.json", (string) json_encode(['name' => str_replace('semitexa-', 'semitexa/', $package)]));
+        }
+        mkdir($this->dir . '/root/vendor/semitexa/here', 0777, true);
+        // jq, which the image does not have: jq -r '.name // empty' <file>
+        $this->program('bin/jq', 'php -r \'echo json_decode((string) file_get_contents($argv[1]), true)["name"];\' "$3"');
+        $this->program('root/bin/semitexa', 'echo "$*"; exit 3');
+
+        self::assertSame([3, ['test:run --fail-on-skipped --display-skipped packages/semitexa-here/tests']], $this->gate('tests_gate', '', ''));
+    }
+
     #[Test]
     public function another_analyser_is_refused_with_the_way_back(): void
     {

@@ -289,9 +289,13 @@ check_logs
 # FROM, so its src/ is the clone root and there is no vendor/semitexa/ultimate
 # for its own tests to load. Dev never saw this because dev never takes this
 # path; the same eleven tests are simply not discovered there.
-(
+#
+# A test that skips itself asks what nobody answers: without Redis and MySQL a
+# hundred and more did, and the run ended green. Here everything is there, so a
+# skip stops the release, and its reason is printed.
+tests_gate() {
     cd "$RELEASE_ROOT"
-    _phpunit_paths=""
+    local _phpunit_paths="" _dir _pkg_composer _pkg_name
     for _dir in packages/*/tests src/modules/*/tests; do
         [ -d "$_dir" ] || continue
         _pkg_composer="$(dirname "$_dir")/composer.json"
@@ -309,8 +313,9 @@ check_logs
         _phpunit_paths="$_phpunit_paths $_dir"
     done
     # shellcheck disable=SC2086
-    "$RELEASE_ROOT/bin/semitexa" test:run $_phpunit_paths
-)
+    "$RELEASE_ROOT/bin/semitexa" test:run --fail-on-skipped --display-skipped $_phpunit_paths
+}
+(tests_gate)
 
 # Real test gate, phase 2 — skill-owned browser smoke (Semitexa Demo only).
 # Deploys references/release-smoke.spec.ts + its dedicated Playwright config
