@@ -320,7 +320,7 @@ class VerificationExecutorTest extends TestCase
             new Application(),
             $this->root,
             $runner,
-            testDatabase: new TestDatabase(new Application(), $this->root, $runner, liveDatabase: 'semitexa', testDatabase: 'semitexa_test'),
+            testDatabase: new TestDatabase(new Application(), $this->root, $runner, liveDatabase: 'semitexa', testDatabase: 'semitexa_test', driver: 'mysql'),
         );
     }
 

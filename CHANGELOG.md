@@ -12,6 +12,9 @@ It begins with 2026.12.30.0435; what earlier releases changed is in their tags a
 ### Added
 - The catalogue of capabilities that agents search names `semitexa/essential`, the light project skeleton for a small site: core, ORM and server-rendered pages on SQLite and Redis.
 
+### Fixed
+- On SQLite `ai:verify` ran the tests on the site's own database file. They run on `var/database/semitexa_test.sqlite` now, as `bin/semitexa test:run` does (`DB_TEST_SQLITE_PATH` moves it), and naming the site's own file there is refused.
+
 ## 2026.12.31.0130 — 2026-12-31
 
 ### Added
