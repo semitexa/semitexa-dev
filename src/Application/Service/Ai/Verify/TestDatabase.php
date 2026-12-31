@@ -83,7 +83,7 @@ final class TestDatabase
         if (strtolower($this->driver ?? (string) Environment::getEnvValue('DB_DRIVER', '')) === 'sqlite') {
             $live = self::fileOr($this->liveSqliteFile ?? (string) Environment::getEnvValue('DB_SQLITE_PATH', ''), 'var/database/semitexa.sqlite');
             $test = self::fileOr($this->testSqliteFile ?? (string) Environment::getEnvValue('DB_TEST_SQLITE_PATH', ''), 'var/database/semitexa_test.sqlite');
-            if ($this->oneName($test) === $this->oneName($live)) {
+            if ($this->isOneFile($test, $live)) {
                 return $this->prepared = sprintf(
                     "DB_TEST_SQLITE_PATH ('%s') and DB_SQLITE_PATH ('%s') are the same file: tests write into the database they run on, so they do not run on the site's own. Name another file (the default is var/database/semitexa_test.sqlite).",
                     $test,
@@ -117,10 +117,32 @@ final class TestDatabase
         return trim($file) === '' ? $default : trim($file);
     }
 
-    /** One name for a file however its path is written: relative, with //, ./ or ../ in it, or through a link. */
-    private function oneName(string $file): string
+    /**
+     * Files that are there are compared by what the system opens under the two
+     * names, so through any link. One that is not there yet has only its name,
+     * and holds nothing the tests could spoil.
+     */
+    private function isOneFile(string $one, string $other): bool
     {
-        $path = str_starts_with($file, '/') ? $file : $this->projectRoot . '/' . $file;
+        [$one, $other] = [$this->inProject($one), $this->inProject($other)];
+        clearstatcache();
+        $first = is_file($one) ? stat($one) : false;
+        $second = is_file($other) ? stat($other) : false;
+        if ($first !== false && $second !== false && $first['ino'] === $second['ino'] && $first['dev'] === $second['dev']) {
+            return true;
+        }
+
+        return self::plainName($one) === self::plainName($other);
+    }
+
+    private function inProject(string $file): string
+    {
+        return str_starts_with($file, '/') ? $file : $this->projectRoot . '/' . $file;
+    }
+
+    /** The path without //, ./ and ../ in it. */
+    private static function plainName(string $path): string
+    {
         $parts = [];
         foreach (explode('/', $path) as $part) {
             if ($part === '..') {
@@ -129,10 +151,7 @@ final class TestDatabase
                 $parts[] = $part;
             }
         }
-        $path = '/' . implode('/', $parts);
-        // The file itself may not be there yet; the directory it goes to often is.
-        $directory = realpath(dirname($path));
 
-        return realpath($path) ?: ($directory !== false ? $directory . '/' . basename($path) : $path);
+        return '/' . implode('/', $parts);
     }
 }

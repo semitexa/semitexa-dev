@@ -44,7 +44,7 @@ final class TestDatabaseTest extends TestCase
     public function a_phpunit_command_runs_against_the_test_database_after_one_schema_sync(): void
     {
         $runner = new RecordingProcessRunner(new FixedProcessRunner(['exit' => 0, 'output' => 'Schema in sync']));
-        $db = new TestDatabase(self::withOrm(), $this->root, $runner, liveDatabase: 'semitexa', testDatabase: 'semitexa_test');
+        $db = new TestDatabase(self::withOrm(), $this->root, $runner, liveDatabase: 'semitexa', testDatabase: 'semitexa_test', driver: 'mysql');
 
         self::assertSame(['env', 'DB_DATABASE=semitexa_test', 'APP_ENV=test', 'vendor/bin/phpunit', 'tests'], $db->wrap(['vendor/bin/phpunit', 'tests']));
         self::assertSame(['env', 'DB_DATABASE=semitexa_test', 'APP_ENV=test', 'X=1', 'vendor/bin/phpunit'], $db->wrap(['env', 'X=1', 'vendor/bin/phpunit']), 'an env prefix already there is kept');
@@ -58,7 +58,7 @@ final class TestDatabaseTest extends TestCase
     public function the_same_name_for_both_databases_is_refused_before_anything_runs(): void
     {
         $runner = new RecordingProcessRunner(new FixedProcessRunner(['exit' => 0, 'output' => '']));
-        $refusal = (new TestDatabase(self::withOrm(), $this->root, $runner, liveDatabase: 'shop', testDatabase: 'shop'))->wrap(['vendor/bin/phpunit']);
+        $refusal = (new TestDatabase(self::withOrm(), $this->root, $runner, liveDatabase: 'shop', testDatabase: 'shop', driver: 'mysql'))->wrap(['vendor/bin/phpunit']);
 
         self::assertIsString($refusal);
         self::assertStringContainsString("both 'shop'", $refusal);
@@ -69,7 +69,7 @@ final class TestDatabaseTest extends TestCase
     public function a_test_database_that_cannot_be_synced_stops_the_targets_and_says_how_to_create_it(): void
     {
         $runner = new RecordingProcessRunner(new FixedProcessRunner(['exit' => 1, 'output' => "SQLSTATE[HY000] [1044] Access denied for user to database 'semitexa_test'"]));
-        $refusal = (new TestDatabase(self::withOrm(), $this->root, $runner, liveDatabase: 'semitexa', testDatabase: 'semitexa_test'))->wrap(['vendor/bin/phpunit']);
+        $refusal = (new TestDatabase(self::withOrm(), $this->root, $runner, liveDatabase: 'semitexa', testDatabase: 'semitexa_test', driver: 'mysql'))->wrap(['vendor/bin/phpunit']);
 
         self::assertIsString($refusal);
         self::assertStringContainsString("'semitexa_test' could not be synced", $refusal);
@@ -82,7 +82,7 @@ final class TestDatabaseTest extends TestCase
     {
         unlink($this->root . '/vendor/bin/semitexa');
         $runner = new RecordingProcessRunner(new FixedProcessRunner(['exit' => 0, 'output' => '']));
-        $refusal = (new TestDatabase(self::withOrm(), $this->root, $runner, liveDatabase: 'semitexa', testDatabase: 'semitexa_test'))->wrap(['vendor/bin/phpunit']);
+        $refusal = (new TestDatabase(self::withOrm(), $this->root, $runner, liveDatabase: 'semitexa', testDatabase: 'semitexa_test', driver: 'mysql'))->wrap(['vendor/bin/phpunit']);
 
         self::assertIsString($refusal);
         self::assertStringContainsString('cannot be synced', $refusal);
@@ -104,14 +104,20 @@ final class TestDatabaseTest extends TestCase
     #[Test]
     public function the_sites_own_sqlite_file_is_refused_however_it_is_written(): void
     {
-        mkdir($this->root . '/var/database', 0o777, true);
+        mkdir($this->root . '/var/database/old', 0o777, true);
+        file_put_contents($this->root . '/var/database/shop.sqlite', 'the site');
         symlink($this->root . '/var/database', $this->root . '/data');
+        symlink($this->root . '/var/database/old', $this->root . '/old');
+        link($this->root . '/var/database/shop.sqlite', $this->root . '/second-name.sqlite');
         $spellings = [
             ['var/database/shop.sqlite', './var/database/shop.sqlite'],
             ['', 'var/database/semitexa.sqlite'],
             ['var/database/shop.sqlite', 'var//run/../database/./shop.sqlite'],
             ['var/database/shop.sqlite', $this->root . '/var/database/shop.sqlite'],
             ['var/database/shop.sqlite', 'data/shop.sqlite'],
+            // .. of a linked directory is the parent of what it links to.
+            ['var/database/shop.sqlite', 'old/../shop.sqlite'],
+            ['var/database/shop.sqlite', 'second-name.sqlite'],
         ];
         foreach ($spellings as [$live, $test]) {
             $runner = new RecordingProcessRunner(new FixedProcessRunner(['exit' => 0, 'output' => '']));
@@ -128,7 +134,7 @@ final class TestDatabaseTest extends TestCase
     public function without_the_orm_nothing_is_synced_and_the_test_database_is_still_named(): void
     {
         $runner = new RecordingProcessRunner(new FixedProcessRunner(['exit' => 0, 'output' => '']));
-        $command = (new TestDatabase(new Application(), $this->root, $runner, liveDatabase: 'semitexa', testDatabase: 'semitexa_test'))->wrap(['vendor/bin/phpunit']);
+        $command = (new TestDatabase(new Application(), $this->root, $runner, liveDatabase: 'semitexa', testDatabase: 'semitexa_test', driver: 'mysql'))->wrap(['vendor/bin/phpunit']);
 
         self::assertSame(['env', 'DB_DATABASE=semitexa_test', 'APP_ENV=test', 'vendor/bin/phpunit'], $command);
         self::assertSame([], $runner->calls());

@@ -100,8 +100,10 @@ parameters:
         # of semitexa/core so that a project on an older core is still analysed, and
         # a copy that differs from the scaffold is "locally modified" in every project.
         -
+            message: '#^class_exists\(Semitexa\\Core\\Boot\\LocalModuleAutoloadRegistrar\) is forbidden#'
             identifier: semitexa.explicitOptionalDependency
             path: %currentWorkingDirectory%/packages/semitexa-essential/phpstan-bootstrap.php
         -
+            message: '#^class_exists\(Semitexa\\Core\\Boot\\LocalModuleAutoloadRegistrar\) is forbidden#'
             identifier: semitexa.explicitOptionalDependency
             path: %currentWorkingDirectory%/packages/semitexa-ultimate/phpstan-bootstrap.php
