@@ -56,6 +56,11 @@ INFRA_FILES=(
     # The app on the shared router network (tk-router-shared-network): the
     # clone's bin/semitexa adds it when router_default exists on the machine.
     docker-compose.router-net.yml
+    # A command's own container beside the running site, and the site's own
+    # image (tk-two-images-and-limits): without the first the clone's
+    # bin/semitexa runs commands inside the site's container.
+    docker-compose.command.yml
+    docker-compose.http.yml
     # Every Dockerfile a compose file above builds. docker-compose.test.yml
     # names the runner image semitexa/e2e-runner:<playwright>-axe<version>, and
     # the rebuild below builds it from this file: with the compose file synced
