@@ -21,7 +21,7 @@ final class FeatureMapBuilder
         . "id — what | grep this | before writing this. Details: bin/semitexa ai:ask mechanisms --id=<id>\n\n";
 
     /** Packages that are a showcase or a distribution, not something an application calls. */
-    private const EXCLUDED_PACKAGES = ['semitexa/demo', 'semitexa/installer', 'semitexa/ultimate'];
+    private const EXCLUDED_PACKAGES = ['semitexa/demo', 'semitexa/installer', 'semitexa/essential', 'semitexa/ultimate'];
 
     private const WHAT_MAX = 40;
 

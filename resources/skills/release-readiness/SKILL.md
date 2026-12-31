@@ -25,6 +25,7 @@ Default assumptions:
 - Semitexa Site, Semitexa OS, and Semitexa Platform are explicitly out of release smoke scope
 - package tags must point to `master` commits, never to `develop` commits
 - every release must also bump `packages/semitexa-ultimate` and rewrite its internal `semitexa/*` requirements to exact released versions
+- `packages/semitexa-essential`, the light skeleton, is pinned and tagged the same way, right before ultimate, in a cut that moves one of its packages
 - after `semitexa-ultimate` pins are refreshed in the release clone, sync the matching clean authoring checkout in `semitexa.dev/packages/semitexa-ultimate`
 - every run must generate a short markdown release report in `/home/taras/Documents/Projects/semitexa.dev/var/docs/release`
 - **the release channel defaults to `stable`.** Just run preflight; do not stop to ask, and do not

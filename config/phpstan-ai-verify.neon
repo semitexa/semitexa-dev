@@ -83,6 +83,8 @@ parameters:
     excludePaths:
         - %currentWorkingDirectory%/packages/semitexa-core/src/Composer/SemitexaPlugin.php
         - %currentWorkingDirectory%/packages/semitexa-ultimate/src
+        # The light skeleton, for the same reason: composer type "project", analysed in a project made from it.
+        - %currentWorkingDirectory%/packages/semitexa-essential/src
 
     ignoreErrors:
         # PHPStan's own runtime-reflection diagnostic fires from inside

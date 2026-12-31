@@ -615,12 +615,12 @@ final class ReleaseTaggerDatesDeclaredFloorsTest extends TestCase
     }
 
     /**
-     * A run filtered to one package leaves ultimate pinning the old set, so its
-     * tag reaches no consumer: six such cuts on 2026-09-22 said nothing. The
-     * notice names the recovery that works.
+     * A run filtered to one package leaves the skeletons pinning the old set, so
+     * its tag reaches no consumer: six such cuts on 2026-09-22 said nothing. The
+     * notice names the recovery that works, for every skeleton of the clone.
      */
     #[Test]
-    public function a_filtered_run_says_ultimate_was_left_behind(): void
+    public function a_filtered_run_says_the_skeletons_were_left_behind(): void
     {
         $driver = $this->root . '/notice.php';
         file_put_contents($driver, <<<'PHP'
@@ -628,9 +628,10 @@ final class ReleaseTaggerDatesDeclaredFloorsTest extends TestCase
             define('BUMP_PACKAGES_LIBRARY_MODE', true);
             require $argv[1];
             echo json_encode([
-                'filtered' => ultimateLeftBehindNotice('semitexa/ssr'),
-                'unfiltered' => ultimateLeftBehindNotice(null),
-                'ultimate' => ultimateLeftBehindNotice('semitexa/ultimate'),
+                'filtered' => skeletonsLeftBehindNotice('semitexa/ssr', ['semitexa/core', 'semitexa/ultimate', 'semitexa/essential']),
+                'without essential' => skeletonsLeftBehindNotice('semitexa/ssr', ['semitexa/core', 'semitexa/ultimate']),
+                'unfiltered' => skeletonsLeftBehindNotice(null, ['semitexa/ultimate']),
+                'ultimate' => skeletonsLeftBehindNotice('semitexa/ultimate', ['semitexa/ultimate']),
             ]);
             PHP);
         $script = dirname(__DIR__, 2) . '/resources/skills/release-readiness/scripts/bump-packages.php';
@@ -640,12 +641,69 @@ final class ReleaseTaggerDatesDeclaredFloorsTest extends TestCase
         $notice = json_decode(implode("\n", $output), true);
         self::assertIsArray($notice);
         self::assertIsString($notice['filtered']);
-        self::assertStringContainsString('semitexa/ultimate was NOT re-pinned', $notice['filtered']);
+        self::assertStringContainsString('NOT re-pinned: semitexa/essential, semitexa/ultimate', $notice['filtered']);
         self::assertStringContainsString('filtered to semitexa/ssr', $notice['filtered']);
         self::assertStringContainsString('an unfiltered cut', $notice['filtered']);
-        self::assertStringContainsString('bump-packages.php semitexa/ultimate', $notice['filtered']);
+        self::assertMatchesRegularExpression('#bump-packages\.php semitexa/essential .*\n.*bump-packages\.php semitexa/ultimate #', $notice['filtered'], 'both, ultimate last');
+        self::assertIsString($notice['without essential']);
+        self::assertStringContainsString('bump-packages.php semitexa/ultimate', $notice['without essential']);
+        self::assertStringNotContainsString('semitexa/essential', $notice['without essential'], 'a clone without it is not sent to a command that fails');
         self::assertNull($notice['unfiltered']);
         self::assertNull($notice['ultimate']);
+    }
+
+    /**
+     * The whole script, not the function alone: it was once handed a list the
+     * filter had already emptied, and the notice was never printed (review, dev#441).
+     */
+    #[Test]
+    public function the_notice_is_printed_by_a_filtered_run_and_again_after_its_tags(): void
+    {
+        $this->package('semitexa-core', ['name' => 'semitexa/core']);
+        foreach (['ultimate', 'essential'] as $skeleton) {
+            $this->package('semitexa-' . $skeleton, ['name' => 'semitexa/' . $skeleton, 'require' => ['semitexa/core' => '2026.09.01.1000']]);
+        }
+
+        $preview = $this->script('semitexa/core --dry-run');
+        self::assertSame(1, substr_count($preview, 'NOT re-pinned: semitexa/essential, semitexa/ultimate'), $preview);
+
+        $cut = $this->script('semitexa/core --no-push --yes');
+        self::assertStringContainsString('Released 1 package(s)', $cut);
+        self::assertSame(2, substr_count($cut, 'NOT re-pinned: semitexa/essential, semitexa/ultimate'), $cut);
+        self::assertGreaterThan(strpos($cut, 'Released 1 package(s)'), strrpos($cut, 'NOT re-pinned'), 'the second time after the tags, where it is read');
+        self::assertStringNotContainsString('Warning', $cut);
+
+        $whole = $this->script('--no-push --yes', '2026.09.23.1100');
+        self::assertStringContainsString('Released 2 package(s)', $whole, 'both skeletons, pinned to the tag of the cut before');
+        self::assertStringNotContainsString('NOT re-pinned', $whole);
+        self::assertStringNotContainsString('Warning', $whole);
+    }
+
+    /** The shipped script over this test's clone: a copy whose pinned release root is the fixture. */
+    private function script(string $arguments, string $version = self::VERSION): string
+    {
+        $scripts = $this->root . '/scripts';
+        if (!is_dir($scripts)) {
+            mkdir($scripts);
+            foreach (glob(dirname(__DIR__, 2) . '/resources/skills/release-readiness/scripts/*.php') ?: [] as $file) {
+                copy($file, $scripts . '/' . basename($file));
+            }
+            $pinned = '$expectedRootDir = \'/home/taras/Documents/Projects/semitexa.rls\';';
+            $script = (string) file_get_contents($scripts . '/bump-packages.php');
+            self::assertSame(1, substr_count($script, $pinned));
+            file_put_contents($scripts . '/bump-packages.php', str_replace($pinned, '$expectedRootDir = ' . var_export($this->root, true) . ';', $script));
+        }
+        exec(sprintf(
+            'RELEASE_ROOT=%s SEMITEXA_DEV_ROOT=%s RELEASE_VERSION=%s php -d display_errors=1 -d error_reporting=-1 %s %s 2>&1',
+            escapeshellarg($this->root),
+            escapeshellarg($this->root . '/authoring'),
+            escapeshellarg($version),
+            escapeshellarg($scripts . '/bump-packages.php'),
+            $arguments,
+        ), $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+
+        return implode("\n", $output);
     }
 
     /** A beta cut carries a channel suffix; the stamp must accept it, not crash the preview. */

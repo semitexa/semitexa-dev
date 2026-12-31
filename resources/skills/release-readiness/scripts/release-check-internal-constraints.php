@@ -28,7 +28,8 @@ foreach ($composerFiles as $composerPath) {
     }
 
     $packageName = (string) ($json['name'] ?? basename(dirname($composerPath)));
-    if ($packageName === 'semitexa/ultimate') {
+    // The skeletons pin exact versions, and the cut rewrites them (bump-packages.php SKELETON_PACKAGES).
+    if (in_array($packageName, ['semitexa/essential', 'semitexa/ultimate'], true)) {
         continue;
     }
 

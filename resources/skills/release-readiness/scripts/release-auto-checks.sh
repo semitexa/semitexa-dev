@@ -704,7 +704,7 @@ semantic_rule_ratchet_gate() {
         exec -T app sh -lc 'php -d memory_limit=2G vendor/bin/phpstan analyse \
             --no-progress --error-format=json \
             -c packages/semitexa-dev/config/phpstan-ai-verify.neon \
-            $(ls -d packages/semitexa-*/src | grep -v semitexa-ultimate)' 2>"$stderr_file")" || true
+            $(ls -d packages/semitexa-*/src | grep -v -e semitexa-ultimate -e semitexa-essential)' 2>"$stderr_file")" || true
 
     local verdict
     export SNAPSHOT_PATH="$RELEASE_ROOT/$snapshot"

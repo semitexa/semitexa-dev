@@ -7,6 +7,13 @@ declare(strict_types=1);
 const PACKAGIST_UNVERIFIED_EXIT = 3;
 
 /**
+ * The project skeletons: they require no floor but the exact versions of one release, so every cut
+ * rewrites those pins and tags them after the packages. Ultimate is the last tag of a cut: it starts
+ * the Published install run, which by then has to find everything else.
+ */
+const SKELETON_PACKAGES = ['semitexa/essential', 'semitexa/ultimate'];
+
+/**
  * Skill-local release helper for Semitexa packages.
  *
  * This version is pinned to the release clone and intentionally keeps only the
@@ -18,9 +25,10 @@ const PACKAGIST_UNVERIFIED_EXIT = 3;
  *    the packages being tagged: commit it on develop, fast-forward master to it,
  *    push both, and refuse to tag a tree that still says `next`.
  * 4a. If master HEAD is untagged, create that tag and push it.
- * 5. Rebuild semitexa/ultimate exact internal dependency pins from the actual
- *    released versions, commit that manifest on develop, fast-forward master
- *    to that pin-refresh commit, and tag it last.
+ * 5. Rebuild the exact internal dependency pins of the skeletons
+ *    (semitexa/essential, then semitexa/ultimate) from the actual released
+ *    versions, commit each manifest on develop, fast-forward master to that
+ *    pin-refresh commit, and tag them last.
  * 6. Trigger and verify Packagist updates when credentials are available.
  * 7. Write the release summary before external publication polling so the
  *    release report can still be finalized if verification stalls.
@@ -123,8 +131,8 @@ if ($releaseVersion === '' || !isReleaseTag($releaseVersion)) {
     exit(1);
 }
 
-// buildUltimateReleaseCandidate() and writeReleaseSummary() read the version
-// from the environment. Without this, `--release-version` alone gave ultimate
+// buildSkeletonReleaseCandidate() and writeReleaseSummary() read the version
+// from the environment. Without this, `--release-version` alone gave a skeleton
 // an empty version while every other package got the right one.
 putenv('RELEASE_VERSION=' . $releaseVersion);
 
@@ -161,9 +169,10 @@ $candidates = [];
 $skipped = 0;
 $skippedAheadOfMaster = [];
 $packageStates = [];
+$skeletonsInTheClone = [];
 $untaggedNotPinned = [];
-$ultimatePlan = null;
-$ultimatePreviewCandidate = null;
+$skeletonPlans = [];
+$skeletonPreviews = [];
 
 echo "\033[1m--- Scanning packages for untagged master HEAD commits ---\033[0m\n";
 echo "Release channel: {$releaseChannel}\n";
@@ -187,16 +196,21 @@ foreach ($dirs as $dir) {
     }
 
     $name = $data['name'] ?? null;
-    if ($name === null || $name === '') {
+    if (!is_string($name) || $name === '') {
         fwrite(STDERR, "Missing 'name' in {$composerPath}\n");
         $errors++;
         continue;
     }
 
-    // A run filtered to semitexa/ultimate still needs the release STATE of
-    // every package ultimate pins, or assertUltimateDependenciesArePresent()
-    // throws. So that filter narrows the candidates below, not this scan.
-    if ($filterByName !== null && $name !== $filterByName && $filterByName !== 'semitexa/ultimate') {
+    // Before the filter: a filtered run says which skeletons it left behind.
+    if (in_array($name, SKELETON_PACKAGES, true)) {
+        $skeletonsInTheClone[] = $name;
+    }
+
+    // A run filtered to a skeleton still needs the release STATE of every
+    // package it pins, or assertSkeletonDependenciesArePresent() throws. So
+    // that filter narrows the candidates below, not this scan.
+    if ($filterByName !== null && $name !== $filterByName && !in_array($filterByName, SKELETON_PACKAGES, true)) {
         continue;
     }
 
@@ -231,10 +245,14 @@ foreach ($dirs as $dir) {
         'head_has_release_tag' => $state['head_has_release_tag'],
     ];
 
-    if ($name === 'semitexa/ultimate') {
+    if (in_array($name, SKELETON_PACKAGES, true)) {
+        // Filtered to the other skeleton: this one is neither pinned nor tagged.
+        if ($filterByName !== null && $name !== $filterByName) {
+            continue;
+        }
         // $data was read BEFORE syncLocalBranch() moved master to origin, so
         // the pins it holds may be a commit old. Read them from master itself.
-        $ultimatePlan = [
+        $skeletonPlans[$name] = [
             'name' => $name,
             'composer_path' => $composerPath,
             'package_dir' => $packageDir,
@@ -244,8 +262,8 @@ foreach ($dirs as $dir) {
         continue;
     }
 
-    // Filtered to ultimate: every other package is state only. Ultimate pins
-    // its latest tag, and an untagged master HEAD is said, not silently kept.
+    // Filtered to a skeleton: every other package is state only. The skeleton
+    // pins its latest tag, and an untagged master HEAD is said, not silently kept.
     if ($filterByName !== null && $name !== $filterByName) {
         if (!$state['head_has_release_tag']) {
             $untaggedNotPinned[] = $name . ' (pinned at ' . ($state['current_release_version'] ?? 'none') . ')';
@@ -285,7 +303,7 @@ foreach ($dirs as $dir) {
     ];
 }
 
-if ($filterByName !== null && $candidates === [] && $errors === 0 && $filterByName !== 'semitexa/ultimate') {
+if ($errors === 0 && filterFoundNothing($filterByName, $candidates, $skeletonPlans)) {
     fwrite(STDERR, "No package found with name '{$filterByName}', or its master HEAD is already tagged.\n");
     exit(1);
 }
@@ -294,7 +312,13 @@ if ($errors > 0) {
     exit(1);
 }
 
-if ($ultimatePlan !== null) {
+// In the order they are tagged, whatever order the directories came in.
+$skeletonPlans = array_values(array_filter(array_map(
+    static fn(string $skeleton): ?array => $skeletonPlans[$skeleton] ?? null,
+    SKELETON_PACKAGES,
+)));
+
+if ($skeletonPlans !== []) {
     $plannedReleasedPackages = array_map(
         static fn(array $candidate): array => [
             'name' => $candidate['name'],
@@ -303,10 +327,15 @@ if ($ultimatePlan !== null) {
         ],
         $candidates,
     );
-    $ultimatePreviewCandidate = buildUltimateReleaseCandidate($ultimatePlan, $packageStates, $plannedReleasedPackages);
+    foreach ($skeletonPlans as $plan) {
+        $preview = buildSkeletonReleaseCandidate($plan, $packageStates, $plannedReleasedPackages);
+        if ($preview !== null) {
+            $skeletonPreviews[] = $preview;
+        }
+    }
 }
 
-if ($candidates === [] && $ultimatePreviewCandidate === null) {
+if ($candidates === [] && $skeletonPreviews === []) {
     if ($summaryJsonPath !== null) {
         writeReleaseSummary($summaryJsonPath, [], $rootDir, $noPush, $dryRun);
     }
@@ -324,7 +353,7 @@ if ($candidates === [] && $ultimatePreviewCandidate === null) {
 
 echo sprintf(
     "\033[1m%d package(s) to tag on master HEAD:\033[0m\n\n",
-    count($candidates) + ($ultimatePreviewCandidate !== null ? 1 : 0),
+    count($candidates) + count($skeletonPreviews),
 );
 
 foreach ($candidates as $c) {
@@ -339,13 +368,13 @@ foreach ($candidates as $c) {
     echo "    • {$info['head_subject']}\n\n";
 }
 
-if ($ultimatePreviewCandidate !== null) {
-    $info = $ultimatePreviewCandidate['info'];
+foreach ($skeletonPreviews as $preview) {
+    $info = $preview['info'];
     echo sprintf(
         "  \033[32m%s\033[0m  %s → \033[1m%s\033[0m  (master @ %s)\n",
-        $ultimatePreviewCandidate['name'],
-        $ultimatePreviewCandidate['current_version'],
-        $ultimatePreviewCandidate['version'],
+        $preview['name'],
+        $preview['current_version'],
+        $preview['version'],
         $info['head_sha_short'],
     );
     echo "    • {$info['head_subject']}\n\n";
@@ -373,9 +402,9 @@ printDevelopAheadWarning($skippedAheadOfMaster);
 
 printUntaggedNotPinned($untaggedNotPinned);
 
-$ultimateNotice = ultimateLeftBehindNotice($filterByName);
-if ($ultimateNotice !== null) {
-    fwrite(STDERR, $ultimateNotice);
+$skeletonNotice = skeletonsLeftBehindNotice($filterByName, $skeletonsInTheClone);
+if ($skeletonNotice !== null) {
+    fwrite(STDERR, $skeletonNotice);
 }
 
 if ($dryRun) {
@@ -408,17 +437,17 @@ foreach ($candidates as $c) {
     $updatedPackages[] = $c;
 }
 
-if ($ultimatePlan !== null) {
-    $ultimateRelease = buildUltimateReleaseCandidate($ultimatePlan, $packageStates, $updatedPackages);
-    if ($ultimateRelease !== null) {
-        if ($filterByName === null || $filterByName === 'semitexa/ultimate') {
-            echo "\033[36m{$ultimateRelease['name']}\033[0m {$ultimateRelease['current_version']} → {$ultimateRelease['version']}...\n";
-            $ultimateRelease['released_at'] = gmdate(DATE_ATOM);
-            $ultimateRelease = releaseUltimateManifest($ultimateRelease, $noPush);
-            $updatedPackages[] = $ultimateRelease;
-        }
-    } elseif ($filterByName === 'semitexa/ultimate') {
-        fwrite(STDERR, "semitexa/ultimate is already aligned to the currently released internal package versions.\n");
+/** @var list<array{name: string, version: string, info: array<mixed>}> $releasedForPins */
+$releasedForPins = $updatedPackages;
+foreach ($skeletonPlans as $plan) {
+    $skeletonRelease = buildSkeletonReleaseCandidate($plan, $packageStates, $releasedForPins);
+    if ($skeletonRelease !== null) {
+        echo "\033[36m{$skeletonRelease['name']}\033[0m {$skeletonRelease['current_version']} → {$skeletonRelease['version']}...\n";
+        $skeletonRelease['released_at'] = gmdate(DATE_ATOM);
+        $skeletonRelease = releaseSkeletonManifest($skeletonRelease, $noPush);
+        $updatedPackages[] = $skeletonRelease;
+    } elseif ($filterByName === $plan['name']) {
+        fwrite(STDERR, "{$plan['name']} is already aligned to the currently released internal package versions.\n");
         exit(1);
     }
 }
@@ -436,8 +465,8 @@ if ($updatedPackages !== [] && !$noPush) {
 echo "\n\033[1;32mDone.\033[0m Released " . count($updatedPackages) . " package(s).\n";
 
 // Said again after the tags, where it is read: the preview scrolled away.
-if ($ultimateNotice !== null) {
-    fwrite(STDERR, "\n" . $ultimateNotice);
+if ($skeletonNotice !== null) {
+    fwrite(STDERR, "\n" . $skeletonNotice);
 }
 
 if ($notPackages !== []) {
@@ -447,33 +476,56 @@ if ($notPackages !== []) {
 }
 
 /**
+ * Whether a run was asked for one package and has nothing to do for it.
+ *
+ * A skeleton that is here and already aligned is not that: it was found, and the
+ * run ends with "up to date". One that is not in the clone was asked for in
+ * vain, and that must not end with success (review, dev#441).
+ *
+ * @param list<array<string, mixed>> $candidates
+ * @param array<string, array<string, mixed>> $skeletonPlans
+ */
+function filterFoundNothing(?string $filterByName, array $candidates, array $skeletonPlans): bool
+{
+    return $filterByName !== null && $candidates === [] && !isset($skeletonPlans[$filterByName]);
+}
+
+/**
  * What a run filtered to one package leaves undone, or null when nothing.
  *
- * The filter skips every other package in the scan, semitexa/ultimate
- * included, so ultimate is neither re-pinned nor even mentioned — and a
- * consumer installs ultimate, so a tag it does not pin reaches nobody.
+ * The filter skips every other package in the scan, the project skeletons
+ * included, so they are neither re-pinned nor even mentioned — and a consumer
+ * installs a skeleton, so a tag none of them pins reaches nobody.
  * Measured 2026-09-22: six filtered cuts (core, ssr, showcase-kit, update,
  * theme, dev) left ultimate pinning the 0645 set, and nothing said so.
  * A warning rather than a refusal, naming the one recovery that works: an
- * unfiltered cut, or a run filtered to semitexa/ultimate, which re-pins it to
+ * unfiltered cut, or a run filtered to each skeleton, which re-pins it to
  * every package's latest tag without tagging anything else. (Until 2026-09-30
  * the ultimate filter also hid the packages it pins, and threw "Release set is
  * missing internal packages".)
+ *
+ * @param list<string> $packagesInTheClone
  */
-function ultimateLeftBehindNotice(?string $filterByName): ?string
+function skeletonsLeftBehindNotice(?string $filterByName, array $packagesInTheClone): ?string
 {
-    if ($filterByName === null || $filterByName === 'semitexa/ultimate') {
+    $skeletons = array_values(array_intersect(SKELETON_PACKAGES, $packagesInTheClone));
+    if ($filterByName === null || in_array($filterByName, SKELETON_PACKAGES, true) || $skeletons === []) {
         return null;
     }
 
-    return "\033[1;33msemitexa/ultimate was NOT re-pinned\033[0m — this run was filtered to {$filterByName}, "
-        . "so no consumer receives its tag until ultimate pins it. Next: re-pin ultimate alone\n"
-        . "  php scripts/bump-packages.php semitexa/ultimate --release-version <next version>\n"
+    $commands = array_map(
+        static fn(string $skeleton): string => "  php scripts/bump-packages.php {$skeleton} --release-version <next version>\n",
+        $skeletons,
+    );
+
+    return "\033[1;33mNOT re-pinned: " . implode(', ', $skeletons) . "\033[0m — this run was filtered to {$filterByName}, "
+        . "and no consumer receives its tag before a skeleton pins it. Next: re-pin each, in this order\n"
+        . implode('', $commands)
         . "or an unfiltered cut, which also tags every other untagged master HEAD.\n";
 }
 
 /**
- * @param list<string> $rows packages a run filtered to semitexa/ultimate left untagged
+ * @param list<string> $rows packages a run filtered to a skeleton left untagged
  */
 function printUntaggedNotPinned(array $rows): void
 {
@@ -481,7 +533,7 @@ function printUntaggedNotPinned(array $rows): void
         return;
     }
 
-    echo "\033[1;33mMaster HEAD untagged, NOT in this run\033[0m — ultimate keeps their latest tag: "
+    echo "\033[1;33mMaster HEAD untagged, NOT in this run\033[0m — the skeleton keeps their latest tag: "
         . implode(', ', $rows) . "\n\n";
 }
 
@@ -634,6 +686,7 @@ function authoringBranchCanFastForward(string $repoDir, string $branch): bool
     return $ancestor['exit_code'] === 0;
 }
 
+/** @return array{latest_tag: ?string, current_release_version: ?string, head_sha: string, head_sha_short: string, head_subject: string, head_has_release_tag: bool}|null */
 function packageReleaseState(string $packageDir): ?array
 {
     $latestTag = latestMergedReleaseTag($packageDir);
@@ -1186,40 +1239,48 @@ function dateDeclaredFloors(array $candidates, string $releaseVersion, bool $noP
     return $candidates;
 }
 
-function buildUltimateReleaseCandidate(array $ultimatePlan, array $packageStates, array $releasedPackages): ?array
+/**
+ * A skeleton with the versions of this cut in its pins, or null when it moves nothing.
+ *
+ * @param array{name: string, composer_path: string, package_dir: string, composer: array<mixed>, info: array{latest_tag: ?string, current_release_version?: ?string, head_sha: string, head_sha_short: string, head_subject: string, head_has_release_tag?: bool}} $plan
+ * @param array<string, array<string, mixed>> $packageStates
+ * @param array<array{name: string, version: string, info?: array<mixed>}> $releasedPackages
+ * @return array{name: string, version: string, current_version: string, composer_path: string, package_dir: string, info: array{latest_tag: ?string, head_sha: string, head_sha_short: string, head_subject: string, head_has_release_tag: bool}, changes: list<array{sha: mixed, subject: string}>, updated_require: array<mixed>, updated_require_dev: array<mixed>, pins_changed: bool}|null
+ */
+function buildSkeletonReleaseCandidate(array $plan, array $packageStates, array $releasedPackages): ?array
 {
-    $currentRequire = $ultimatePlan['composer']['require'] ?? [];
-    $currentRequireDev = $ultimatePlan['composer']['require-dev'] ?? [];
+    $currentRequire = $plan['composer']['require'] ?? [];
+    $currentRequireDev = $plan['composer']['require-dev'] ?? [];
     if (!is_array($currentRequire) || !is_array($currentRequireDev)) {
         return null;
     }
 
-    assertUltimateDependenciesArePresent($currentRequire, $packageStates);
-    assertUltimateDependenciesArePresent($currentRequireDev, $packageStates);
+    assertSkeletonDependenciesArePresent($plan['name'], $currentRequire, $packageStates);
+    assertSkeletonDependenciesArePresent($plan['name'], $currentRequireDev, $packageStates);
 
     $releasedVersions = releasedVersionsMap($packageStates, $releasedPackages);
     $updatedRequire = buildPinnedRequirements($currentRequire, $releasedVersions);
     $updatedRequireDev = buildPinnedRequirements($currentRequireDev, $releasedVersions);
     $pinsChanged = $updatedRequire !== $currentRequire || $updatedRequireDev !== $currentRequireDev;
 
-    $currentVersion = $ultimatePlan['info']['current_release_version'] ?? 'none';
-    if (!$pinsChanged && ($ultimatePlan['info']['head_has_release_tag'] ?? false) === true) {
+    $currentVersion = $plan['info']['current_release_version'] ?? 'none';
+    if (!$pinsChanged && ($plan['info']['head_has_release_tag'] ?? false) === true) {
         return null;
     }
 
     $candidate = [
-        'name' => $ultimatePlan['name'],
+        'name' => $plan['name'],
         'version' => getenv('RELEASE_VERSION') ?: '',
         'current_version' => $currentVersion,
-        'composer_path' => $ultimatePlan['composer_path'],
-        'package_dir' => $ultimatePlan['package_dir'],
+        'composer_path' => $plan['composer_path'],
+        'package_dir' => $plan['package_dir'],
         'info' => [
-            'latest_tag' => $ultimatePlan['info']['latest_tag'],
-            'head_sha' => $ultimatePlan['info']['head_sha'],
-            'head_sha_short' => $ultimatePlan['info']['head_sha_short'],
+            'latest_tag' => $plan['info']['latest_tag'],
+            'head_sha' => $plan['info']['head_sha'],
+            'head_sha_short' => $plan['info']['head_sha_short'],
             'head_subject' => $pinsChanged
                 ? 'Pin internal Semitexa package versions for release'
-                : $ultimatePlan['info']['head_subject'],
+                : $plan['info']['head_subject'],
             'head_has_release_tag' => false,
         ],
         'changes' => [],
@@ -1229,6 +1290,10 @@ function buildUltimateReleaseCandidate(array $ultimatePlan, array $packageStates
     ];
 
     foreach ($releasedPackages as $package) {
+        // Only what this skeleton pins: a release of semitexa/cms moves neither of them.
+        if (!isset($currentRequire[$package['name']]) && !isset($currentRequireDev[$package['name']])) {
+            continue;
+        }
         $candidate['changes'][] = [
             'sha' => $package['info']['head_sha'] ?? '',
             'subject' => sprintf('Pin %s to %s', $package['name'], $package['version']),
@@ -1256,12 +1321,16 @@ function releasedVersionsMap(array $packageStates, array $releasedPackages): arr
     return $versions;
 }
 
-function assertUltimateDependenciesArePresent(array $requirements, array $packageStates): void
+/**
+ * @param array<mixed> $requirements
+ * @param array<string, array<string, mixed>> $packageStates
+ */
+function assertSkeletonDependenciesArePresent(string $skeleton, array $requirements, array $packageStates): void
 {
     $missingPackages = [];
 
     foreach ($requirements as $packageName => $constraint) {
-        if (!is_string($packageName) || !str_starts_with($packageName, 'semitexa/') || $packageName === 'semitexa/ultimate') {
+        if (!is_string($packageName) || !str_starts_with($packageName, 'semitexa/') || in_array($packageName, SKELETON_PACKAGES, true)) {
             continue;
         }
 
@@ -1276,7 +1345,7 @@ function assertUltimateDependenciesArePresent(array $requirements, array $packag
 
     sort($missingPackages);
     throw new RuntimeException(
-        'Release set is missing internal packages required by semitexa/ultimate: ' . implode(', ', $missingPackages)
+        "Release set is missing internal packages required by {$skeleton}: " . implode(', ', $missingPackages)
     );
 }
 
@@ -1285,7 +1354,7 @@ function buildPinnedRequirements(array $requirements, array $releasedVersions): 
     $updated = $requirements;
 
     foreach ($requirements as $packageName => $constraint) {
-        if (!is_string($packageName) || !str_starts_with($packageName, 'semitexa/') || $packageName === 'semitexa/ultimate') {
+        if (!is_string($packageName) || !str_starts_with($packageName, 'semitexa/') || in_array($packageName, SKELETON_PACKAGES, true)) {
             continue;
         }
 
@@ -1315,7 +1384,7 @@ function updateComposerRequirements(string $composerPath, array $requirements, a
  * Commit a manifest change the release itself makes, where the tag will see it
  * AND where the next author will: on develop, with master fast-forwarded to it.
  *
- * The one path for both kinds of release-time commit — ultimate's exact pins and
+ * The one path for both kinds of release-time commit — a skeleton's exact pins and
  * a package's dated floors. Committing on master alone is what the floor
  * resolver used to do, and develop never saw the result: measured 2026-09-22,
  * semitexa-ssr and semitexa-webhooks tagged dated floors while develop kept
@@ -1336,7 +1405,7 @@ function commitReleaseManifest(
     bool $noPush,
 ): string {
     // The same question dateDeclaredFloors() asks of every package before its
-    // first commit, asked again here as an assertion: ultimate's pin refresh
+    // first commit, asked again here as an assertion: a skeleton's pin refresh
     // reaches this without that pass, and the remote may have moved since.
     $blocker = whyReleaseManifestCannotBeCommitted($packageDir, $name);
     if ($blocker !== null) {
@@ -1360,7 +1429,7 @@ function commitReleaseManifest(
     runGit($packageDir, 'merge', '--ff-only', 'origin/master');
 
     // The writer names the files it changed; one that returns nothing is the
-    // manifest-only writer ultimate's pin refresh still uses.
+    // manifest-only writer a skeleton's pin refresh still uses.
     $paths = $writeManifest();
     runGit($packageDir, 'add', '--', ...(is_array($paths) && $paths !== [] ? $paths : ['composer.json']));
     runGit($packageDir, 'commit', '-m', $message);
@@ -1435,7 +1504,11 @@ function whyReleaseManifestCannotBeCommitted(string $packageDir, string $name): 
         : "{$name}: develop contains commits that are not in origin/master. Sync the release baseline before the release commits to it.";
 }
 
-function releaseUltimateManifest(array $package, bool $noPush): array
+/**
+ * @param array{name: string, version: string, current_version: string, composer_path: string, package_dir: string, info: array{latest_tag: ?string, head_sha: string, head_sha_short: string, head_subject: string, head_has_release_tag: bool}, changes: list<array{sha: mixed, subject: string}>, updated_require: array<mixed>, updated_require_dev: array<mixed>, pins_changed: bool, released_at?: string} $package
+ * @return array{name: string, version: string, current_version: string, composer_path: string, package_dir: string, info: array{latest_tag: ?string, head_sha: string, head_sha_short: string, head_subject: string, head_has_release_tag: bool}, changes: list<array{sha: mixed, subject: string}>, updated_require: array<mixed>, updated_require_dev: array<mixed>, pins_changed: bool, released_at?: string}
+ */
+function releaseSkeletonManifest(array $package, bool $noPush): array
 {
     $packageDir = $package['package_dir'];
     $name = $package['name'];
