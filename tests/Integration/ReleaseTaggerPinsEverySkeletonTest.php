@@ -60,6 +60,20 @@ final class ReleaseTaggerPinsEverySkeletonTest extends TestCase
         self::assertSame(['semitexa/essential', 'semitexa/ultimate'], $order, "ultimate's tag starts the Published install run, which looks for everything else on Packagist");
     }
 
+    /** Asked for a skeleton the clone does not hold, the run said "All packages are up to date" and ended with success (review, dev#441). */
+    #[Test]
+    public function a_skeleton_asked_for_and_not_in_the_clone_is_not_up_to_date(): void
+    {
+        $nothing = fn (?string $filter, array $candidates, array $plans): string => $this->evaluate('filterFoundNothing($in["filter"], $in["candidates"], $in["plans"])', ['filter' => $filter, 'candidates' => $candidates, 'plans' => $plans]);
+        $ultimate = ['semitexa/ultimate' => ['name' => 'semitexa/ultimate']];
+
+        self::assertSame('true', $nothing('semitexa/essential', [], []));
+        self::assertSame('false', $nothing('semitexa/ultimate', [], $ultimate), 'here, and maybe already aligned');
+        self::assertSame('true', $nothing('semitexa/core', [], $ultimate), 'a package already tagged, as before');
+        self::assertSame('false', $nothing('semitexa/core', [['name' => 'semitexa/core']], []));
+        self::assertSame('false', $nothing(null, [], []), 'an unfiltered run needs no essential');
+    }
+
     /**
      * @param array<string, string> $require
      * @param array<string, string> $requireDev

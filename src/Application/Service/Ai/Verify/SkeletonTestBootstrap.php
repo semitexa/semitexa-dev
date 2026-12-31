@@ -15,7 +15,10 @@ final class SkeletonTestBootstrap
 {
     public const BOOTSTRAP_REL_PATH = 'packages/semitexa-dev/resources/phpunit/skeleton-bootstrap.php';
 
-    /** @return list<string> none for a test that lies in no skeleton */
+    /**
+     * @return list<string> none for a test that lies in no skeleton
+     * @throws \RuntimeException the manifest is there and cannot be read: whether the test needs the bootstrap is not known
+     */
     public static function arguments(string $projectRoot, string $testPath): array
     {
         if (preg_match('#^(packages/[^/]+)/#', $testPath, $match) !== 1) {
@@ -23,10 +26,16 @@ final class SkeletonTestBootstrap
         }
 
         $root = rtrim($projectRoot, '/') . '/';
-        $manifest = is_file($root . $match[1] . '/composer.json')
-            ? json_decode((string) file_get_contents($root . $match[1] . '/composer.json'), true)
-            : null;
-        if (!is_array($manifest) || ($manifest['type'] ?? null) !== 'project' || !is_file($root . self::BOOTSTRAP_REL_PATH)) {
+        $path = $root . $match[1] . '/composer.json';
+        if (!is_file($path)) {
+            return [];
+        }
+        $json = @file_get_contents($path);
+        $manifest = $json === false ? null : json_decode($json, true);
+        if (!is_array($manifest)) {
+            throw new \RuntimeException($match[1] . '/composer.json cannot be read');
+        }
+        if (($manifest['type'] ?? null) !== 'project' || !is_file($root . self::BOOTSTRAP_REL_PATH)) {
             return [];
         }
 

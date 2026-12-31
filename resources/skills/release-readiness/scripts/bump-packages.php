@@ -297,7 +297,7 @@ foreach ($dirs as $dir) {
     ];
 }
 
-if ($filterByName !== null && $candidates === [] && $errors === 0 && !in_array($filterByName, SKELETON_PACKAGES, true)) {
+if ($errors === 0 && filterFoundNothing($filterByName, $candidates, $skeletonPlans)) {
     fwrite(STDERR, "No package found with name '{$filterByName}', or its master HEAD is already tagged.\n");
     exit(1);
 }
@@ -396,9 +396,9 @@ printDevelopAheadWarning($skippedAheadOfMaster);
 
 printUntaggedNotPinned($untaggedNotPinned);
 
-$ultimateNotice = ultimateLeftBehindNotice($filterByName);
-if ($ultimateNotice !== null) {
-    fwrite(STDERR, $ultimateNotice);
+$skeletonNotice = skeletonsLeftBehindNotice($filterByName, array_keys($packageStates));
+if ($skeletonNotice !== null) {
+    fwrite(STDERR, $skeletonNotice);
 }
 
 if ($dryRun) {
@@ -470,28 +470,51 @@ if ($notPackages !== []) {
 }
 
 /**
+ * Whether a run was asked for one package and has nothing to do for it.
+ *
+ * A skeleton that is here and already aligned is not that: it was found, and the
+ * run ends with "up to date". One that is not in the clone was asked for in
+ * vain, and that must not end with success (review, dev#441).
+ *
+ * @param list<array<string, mixed>> $candidates
+ * @param array<string, array<string, mixed>> $skeletonPlans
+ */
+function filterFoundNothing(?string $filterByName, array $candidates, array $skeletonPlans): bool
+{
+    return $filterByName !== null && $candidates === [] && !isset($skeletonPlans[$filterByName]);
+}
+
+/**
  * What a run filtered to one package leaves undone, or null when nothing.
  *
- * The filter skips every other package in the scan, semitexa/ultimate
- * included, so ultimate is neither re-pinned nor even mentioned — and a
- * consumer installs ultimate, so a tag it does not pin reaches nobody.
+ * The filter skips every other package in the scan, the project skeletons
+ * included, so they are neither re-pinned nor even mentioned — and a consumer
+ * installs a skeleton, so a tag none of them pins reaches nobody.
  * Measured 2026-09-22: six filtered cuts (core, ssr, showcase-kit, update,
  * theme, dev) left ultimate pinning the 0645 set, and nothing said so.
  * A warning rather than a refusal, naming the one recovery that works: an
- * unfiltered cut, or a run filtered to semitexa/ultimate, which re-pins it to
+ * unfiltered cut, or a run filtered to each skeleton, which re-pins it to
  * every package's latest tag without tagging anything else. (Until 2026-09-30
  * the ultimate filter also hid the packages it pins, and threw "Release set is
  * missing internal packages".)
+ *
+ * @param list<string> $packagesInTheClone
  */
-function ultimateLeftBehindNotice(?string $filterByName): ?string
+function skeletonsLeftBehindNotice(?string $filterByName, array $packagesInTheClone): ?string
 {
-    if ($filterByName === null || in_array($filterByName, SKELETON_PACKAGES, true)) {
+    $skeletons = array_values(array_intersect(SKELETON_PACKAGES, $packagesInTheClone));
+    if ($filterByName === null || in_array($filterByName, SKELETON_PACKAGES, true) || $skeletons === []) {
         return null;
     }
 
-    return "\033[1;33msemitexa/ultimate was NOT re-pinned\033[0m — this run was filtered to {$filterByName}, "
-        . "so no consumer receives its tag until ultimate pins it. Next: re-pin ultimate alone\n"
-        . "  php scripts/bump-packages.php semitexa/ultimate --release-version <next version>\n"
+    $commands = array_map(
+        static fn(string $skeleton): string => "  php scripts/bump-packages.php {$skeleton} --release-version <next version>\n",
+        $skeletons,
+    );
+
+    return "\033[1;33mNOT re-pinned: " . implode(', ', $skeletons) . "\033[0m — this run was filtered to {$filterByName}, "
+        . "and no consumer receives its tag before a skeleton pins it. Next: re-pin each, in this order\n"
+        . implode('', $commands)
         . "or an unfiltered cut, which also tags every other untagged master HEAD.\n";
 }
 

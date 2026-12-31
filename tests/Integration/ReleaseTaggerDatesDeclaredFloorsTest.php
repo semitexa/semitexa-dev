@@ -615,12 +615,12 @@ final class ReleaseTaggerDatesDeclaredFloorsTest extends TestCase
     }
 
     /**
-     * A run filtered to one package leaves ultimate pinning the old set, so its
-     * tag reaches no consumer: six such cuts on 2026-09-22 said nothing. The
-     * notice names the recovery that works.
+     * A run filtered to one package leaves the skeletons pinning the old set, so
+     * its tag reaches no consumer: six such cuts on 2026-09-22 said nothing. The
+     * notice names the recovery that works, for every skeleton of the clone.
      */
     #[Test]
-    public function a_filtered_run_says_ultimate_was_left_behind(): void
+    public function a_filtered_run_says_the_skeletons_were_left_behind(): void
     {
         $driver = $this->root . '/notice.php';
         file_put_contents($driver, <<<'PHP'
@@ -628,9 +628,10 @@ final class ReleaseTaggerDatesDeclaredFloorsTest extends TestCase
             define('BUMP_PACKAGES_LIBRARY_MODE', true);
             require $argv[1];
             echo json_encode([
-                'filtered' => ultimateLeftBehindNotice('semitexa/ssr'),
-                'unfiltered' => ultimateLeftBehindNotice(null),
-                'ultimate' => ultimateLeftBehindNotice('semitexa/ultimate'),
+                'filtered' => skeletonsLeftBehindNotice('semitexa/ssr', ['semitexa/core', 'semitexa/ultimate', 'semitexa/essential']),
+                'without essential' => skeletonsLeftBehindNotice('semitexa/ssr', ['semitexa/core', 'semitexa/ultimate']),
+                'unfiltered' => skeletonsLeftBehindNotice(null, ['semitexa/ultimate']),
+                'ultimate' => skeletonsLeftBehindNotice('semitexa/ultimate', ['semitexa/ultimate']),
             ]);
             PHP);
         $script = dirname(__DIR__, 2) . '/resources/skills/release-readiness/scripts/bump-packages.php';
@@ -640,10 +641,13 @@ final class ReleaseTaggerDatesDeclaredFloorsTest extends TestCase
         $notice = json_decode(implode("\n", $output), true);
         self::assertIsArray($notice);
         self::assertIsString($notice['filtered']);
-        self::assertStringContainsString('semitexa/ultimate was NOT re-pinned', $notice['filtered']);
+        self::assertStringContainsString('NOT re-pinned: semitexa/essential, semitexa/ultimate', $notice['filtered']);
         self::assertStringContainsString('filtered to semitexa/ssr', $notice['filtered']);
         self::assertStringContainsString('an unfiltered cut', $notice['filtered']);
-        self::assertStringContainsString('bump-packages.php semitexa/ultimate', $notice['filtered']);
+        self::assertMatchesRegularExpression('#bump-packages\.php semitexa/essential .*\n.*bump-packages\.php semitexa/ultimate #', $notice['filtered'], 'both, ultimate last');
+        self::assertIsString($notice['without essential']);
+        self::assertStringContainsString('bump-packages.php semitexa/ultimate', $notice['without essential']);
+        self::assertStringNotContainsString('semitexa/essential', $notice['without essential'], 'a clone without it is not sent to a command that fails');
         self::assertNull($notice['unfiltered']);
         self::assertNull($notice['ultimate']);
     }
