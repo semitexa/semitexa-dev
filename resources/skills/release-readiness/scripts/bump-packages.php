@@ -169,6 +169,7 @@ $candidates = [];
 $skipped = 0;
 $skippedAheadOfMaster = [];
 $packageStates = [];
+$skeletonsInTheClone = [];
 $untaggedNotPinned = [];
 $skeletonPlans = [];
 $skeletonPreviews = [];
@@ -199,6 +200,11 @@ foreach ($dirs as $dir) {
         fwrite(STDERR, "Missing 'name' in {$composerPath}\n");
         $errors++;
         continue;
+    }
+
+    // Before the filter: a filtered run says which skeletons it left behind.
+    if (in_array($name, SKELETON_PACKAGES, true)) {
+        $skeletonsInTheClone[] = $name;
     }
 
     // A run filtered to a skeleton still needs the release STATE of every
@@ -396,7 +402,7 @@ printDevelopAheadWarning($skippedAheadOfMaster);
 
 printUntaggedNotPinned($untaggedNotPinned);
 
-$skeletonNotice = skeletonsLeftBehindNotice($filterByName, array_keys($packageStates));
+$skeletonNotice = skeletonsLeftBehindNotice($filterByName, $skeletonsInTheClone);
 if ($skeletonNotice !== null) {
     fwrite(STDERR, $skeletonNotice);
 }
@@ -459,8 +465,8 @@ if ($updatedPackages !== [] && !$noPush) {
 echo "\n\033[1;32mDone.\033[0m Released " . count($updatedPackages) . " package(s).\n";
 
 // Said again after the tags, where it is read: the preview scrolled away.
-if ($ultimateNotice !== null) {
-    fwrite(STDERR, "\n" . $ultimateNotice);
+if ($skeletonNotice !== null) {
+    fwrite(STDERR, "\n" . $skeletonNotice);
 }
 
 if ($notPackages !== []) {

@@ -652,6 +652,60 @@ final class ReleaseTaggerDatesDeclaredFloorsTest extends TestCase
         self::assertNull($notice['ultimate']);
     }
 
+    /**
+     * The whole script, not the function alone: it was once handed a list the
+     * filter had already emptied, and the notice was never printed (review, dev#441).
+     */
+    #[Test]
+    public function the_notice_is_printed_by_a_filtered_run_and_again_after_its_tags(): void
+    {
+        $this->package('semitexa-core', ['name' => 'semitexa/core']);
+        foreach (['ultimate', 'essential'] as $skeleton) {
+            $this->package('semitexa-' . $skeleton, ['name' => 'semitexa/' . $skeleton, 'require' => ['semitexa/core' => '2026.09.01.1000']]);
+        }
+
+        $preview = $this->script('semitexa/core --dry-run');
+        self::assertSame(1, substr_count($preview, 'NOT re-pinned: semitexa/essential, semitexa/ultimate'), $preview);
+
+        $cut = $this->script('semitexa/core --no-push --yes');
+        self::assertStringContainsString('Released 1 package(s)', $cut);
+        self::assertSame(2, substr_count($cut, 'NOT re-pinned: semitexa/essential, semitexa/ultimate'), $cut);
+        self::assertGreaterThan(strpos($cut, 'Released 1 package(s)'), strrpos($cut, 'NOT re-pinned'), 'the second time after the tags, where it is read');
+        self::assertStringNotContainsString('Warning', $cut);
+
+        $whole = $this->script('--no-push --yes', '2026.09.23.1100');
+        self::assertStringContainsString('Released 2 package(s)', $whole, 'both skeletons, pinned to the tag of the cut before');
+        self::assertStringNotContainsString('NOT re-pinned', $whole);
+        self::assertStringNotContainsString('Warning', $whole);
+    }
+
+    /** The shipped script over this test's clone: a copy whose pinned release root is the fixture. */
+    private function script(string $arguments, string $version = self::VERSION): string
+    {
+        $scripts = $this->root . '/scripts';
+        if (!is_dir($scripts)) {
+            mkdir($scripts);
+            foreach (glob(dirname(__DIR__, 2) . '/resources/skills/release-readiness/scripts/*.php') ?: [] as $file) {
+                copy($file, $scripts . '/' . basename($file));
+            }
+            $pinned = '$expectedRootDir = \'/home/taras/Documents/Projects/semitexa.rls\';';
+            $script = (string) file_get_contents($scripts . '/bump-packages.php');
+            self::assertSame(1, substr_count($script, $pinned));
+            file_put_contents($scripts . '/bump-packages.php', str_replace($pinned, '$expectedRootDir = ' . var_export($this->root, true) . ';', $script));
+        }
+        exec(sprintf(
+            'RELEASE_ROOT=%s SEMITEXA_DEV_ROOT=%s RELEASE_VERSION=%s php -d display_errors=1 -d error_reporting=-1 %s %s 2>&1',
+            escapeshellarg($this->root),
+            escapeshellarg($this->root . '/authoring'),
+            escapeshellarg($version),
+            escapeshellarg($scripts . '/bump-packages.php'),
+            $arguments,
+        ), $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+
+        return implode("\n", $output);
+    }
+
     /** A beta cut carries a channel suffix; the stamp must accept it, not crash the preview. */
     #[Test]
     public function a_beta_cut_stamps_the_changelog_too(): void
