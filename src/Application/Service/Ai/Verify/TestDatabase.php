@@ -24,6 +24,9 @@ use Symfony\Component\Console\Application;
  * PHPUnit command DB_DATABASE=<test database> and APP_ENV=test. A test
  * database that cannot be synced (not created yet, no grant) stops the
  * PHPUnit targets with the reason; they never fall back to the dev database.
+ *
+ * On SQLite the database is a file, and DB_DATABASE names nothing: there the
+ * tests get DB_SQLITE_PATH=<test file>, as test:run's phpunit service does.
  */
 final class TestDatabase
 {
@@ -36,6 +39,9 @@ final class TestDatabase
         private readonly ProcessRunner $processRunner,
         private readonly ?string $liveDatabase = null,
         private readonly ?string $testDatabase = null,
+        private readonly ?string $driver = null,
+        private readonly ?string $liveSqliteFile = null,
+        private readonly ?string $testSqliteFile = null,
     ) {}
 
     /**
@@ -74,6 +80,18 @@ final class TestDatabase
             );
         }
         $env = ['DB_DATABASE=' . $test, 'APP_ENV=test'];
+        if (strtolower($this->driver ?? (string) Environment::getEnvValue('DB_DRIVER', '')) === 'sqlite') {
+            $live = self::fileOr($this->liveSqliteFile ?? (string) Environment::getEnvValue('DB_SQLITE_PATH', ''), 'var/database/semitexa.sqlite');
+            $test = self::fileOr($this->testSqliteFile ?? (string) Environment::getEnvValue('DB_TEST_SQLITE_PATH', ''), 'var/database/semitexa_test.sqlite');
+            if ($this->oneName($test) === $this->oneName($live)) {
+                return $this->prepared = sprintf(
+                    "DB_TEST_SQLITE_PATH ('%s') and DB_SQLITE_PATH ('%s') are the same file: tests write into the database they run on, so they do not run on the site's own. Name another file (the default is var/database/semitexa_test.sqlite).",
+                    $test,
+                    $live,
+                );
+            }
+            array_unshift($env, 'DB_SQLITE_PATH=' . $test);
+        }
 
         $console = $this->projectRoot . '/vendor/bin/semitexa';
         if ($this->application->has('orm:sync') && !is_file($console)) {
@@ -92,5 +110,29 @@ final class TestDatabase
         }
 
         return $this->prepared = $env;
+    }
+
+    private static function fileOr(string $file, string $default): string
+    {
+        return trim($file) === '' ? $default : trim($file);
+    }
+
+    /** One name for a file however its path is written: relative, with //, ./ or ../ in it, or through a link. */
+    private function oneName(string $file): string
+    {
+        $path = str_starts_with($file, '/') ? $file : $this->projectRoot . '/' . $file;
+        $parts = [];
+        foreach (explode('/', $path) as $part) {
+            if ($part === '..') {
+                array_pop($parts);
+            } elseif ($part !== '' && $part !== '.') {
+                $parts[] = $part;
+            }
+        }
+        $path = '/' . implode('/', $parts);
+        // The file itself may not be there yet; the directory it goes to often is.
+        $directory = realpath(dirname($path));
+
+        return realpath($path) ?: ($directory !== false ? $directory . '/' . basename($path) : $path);
     }
 }

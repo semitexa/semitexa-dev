@@ -89,6 +89,40 @@ final class TestDatabaseTest extends TestCase
         self::assertSame([], $runner->calls());
     }
 
+    /** DB_DATABASE names nothing on SQLite: the tests ran on the site's own file. */
+    #[Test]
+    public function on_sqlite_the_tests_and_the_schema_sync_get_a_file_of_their_own(): void
+    {
+        $runner = new RecordingProcessRunner(new FixedProcessRunner(['exit' => 0, 'output' => 'Schema in sync']));
+        $db = new TestDatabase(self::withOrm(), $this->root, $runner, 'semitexa', 'semitexa_test', 'sqlite', 'var/database/shop.sqlite', '');
+
+        $env = ['env', 'DB_SQLITE_PATH=var/database/semitexa_test.sqlite', 'DB_DATABASE=semitexa_test', 'APP_ENV=test'];
+        self::assertSame([...$env, 'vendor/bin/phpunit'], $db->wrap(['vendor/bin/phpunit']));
+        self::assertSame([...$env, PHP_BINARY, $this->root . '/vendor/bin/semitexa', 'orm:sync'], $runner->calls()[0]['argv'] ?? null);
+    }
+
+    #[Test]
+    public function the_sites_own_sqlite_file_is_refused_however_it_is_written(): void
+    {
+        mkdir($this->root . '/var/database', 0o777, true);
+        symlink($this->root . '/var/database', $this->root . '/data');
+        $spellings = [
+            ['var/database/shop.sqlite', './var/database/shop.sqlite'],
+            ['', 'var/database/semitexa.sqlite'],
+            ['var/database/shop.sqlite', 'var//run/../database/./shop.sqlite'],
+            ['var/database/shop.sqlite', $this->root . '/var/database/shop.sqlite'],
+            ['var/database/shop.sqlite', 'data/shop.sqlite'],
+        ];
+        foreach ($spellings as [$live, $test]) {
+            $runner = new RecordingProcessRunner(new FixedProcessRunner(['exit' => 0, 'output' => '']));
+            $refusal = (new TestDatabase(self::withOrm(), $this->root, $runner, 'semitexa', 'semitexa_test', 'sqlite', $live, $test))->wrap(['vendor/bin/phpunit']);
+
+            self::assertIsString($refusal);
+            self::assertStringContainsString('are the same file', $refusal, $test);
+            self::assertSame([], $runner->calls());
+        }
+    }
+
     /** No ORM, no schema to sync: the database name still goes to the test one. */
     #[Test]
     public function without_the_orm_nothing_is_synced_and_the_test_database_is_still_named(): void

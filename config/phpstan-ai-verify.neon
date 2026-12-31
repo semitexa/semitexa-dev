@@ -96,3 +96,12 @@ parameters:
         -
             identifier: phpstanApi.runtimeReflection
             path: %currentWorkingDirectory%/packages/semitexa-core/src/PHPStan/Rules/*
+        # The skeletons' copy of the installer's scaffold file. It asks for a class
+        # of semitexa/core so that a project on an older core is still analysed, and
+        # a copy that differs from the scaffold is "locally modified" in every project.
+        -
+            identifier: semitexa.explicitOptionalDependency
+            path: %currentWorkingDirectory%/packages/semitexa-essential/phpstan-bootstrap.php
+        -
+            identifier: semitexa.explicitOptionalDependency
+            path: %currentWorkingDirectory%/packages/semitexa-ultimate/phpstan-bootstrap.php
