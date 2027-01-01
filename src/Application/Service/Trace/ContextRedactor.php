@@ -20,6 +20,9 @@ namespace Semitexa\Dev\Application\Service\Trace;
  * `api_key`, `X-Auth-Token` and `dbPassword` all hit. The needle list errs
  * toward false positives — losing a benign value from a trace is a shrug,
  * leaking one secret is an incident.
+ *
+ * `code` and `state` are the exception that goes by company: alone they are a country's code or an order's state,
+ * together they are a sign-in provider's answer (see {@see oneTimeCodeIn()}).
  */
 final class ContextRedactor
 {
@@ -29,7 +32,11 @@ final class ContextRedactor
     private const NEEDLES = [
         'password', 'passwd', 'pwd', 'secret', 'token', 'authorization',
         'apikey', 'credential', 'cookie', 'privatekey', 'sessionid', 'bearer',
+        'codeverifier',
     ];
+
+    /** Beside one of these, normalized, `code` is a one-time code of OAuth: in the provider's answer or where it is spent. */
+    private const BESIDE_A_ONE_TIME_CODE = ['state', 'codeverifier', 'granttype', 'redirecturi'];
 
     private const MAX_DEPTH = 4;
     private const MAX_ITEMS = 25;
@@ -47,12 +54,13 @@ final class ContextRedactor
      * property: no getter runs, so observing still cannot interfere. State
      * without a setter (caches, derived fields) stays out.
      *
+     * @param list<array-key> $sentBeside the names the request came with: a payload may take `code` and declare no `state`
      * @return array<string, mixed>
      */
-    public static function snapshot(object $subject): array
+    public static function snapshot(object $subject, array $sentBeside = []): array
     {
-        $out = [];
         $class = new \ReflectionObject($subject);
+        $input = [];
         foreach ($class->getProperties() as $prop) {
             if ($prop->isStatic() || !$prop->isInitialized($subject)) {
                 continue;
@@ -60,7 +68,12 @@ final class ContextRedactor
             if (!$prop->isPublic() && !self::hasInputSetter($class, $prop->getName())) {
                 continue;
             }
-            $out[$prop->getName()] = self::value($prop->getName(), $prop->getValue($subject), 1);
+            $input[$prop->getName()] = $prop->getValue($subject);
+        }
+        $codes = self::oneTimeCodeIn([...array_keys($input), ...$sentBeside]);
+        $out = [];
+        foreach ($input as $name => $value) {
+            $out[$name] = in_array($name, $codes, true) ? self::MASK : self::value($name, $value, 1);
         }
 
         return $out;
@@ -101,12 +114,13 @@ final class ContextRedactor
             }
             $out = [];
             $i = 0;
+            $codes = self::oneTimeCodeIn(array_keys($value));
             foreach ($value as $k => $v) {
                 if (++$i > self::MAX_ITEMS) {
                     $out['…'] = '[+' . (count($value) - self::MAX_ITEMS) . ' more]';
                     break;
                 }
-                $out[$k] = self::value($k, $v, $depth + 1);
+                $out[$k] = in_array($k, $codes, true) ? self::MASK : self::value($k, $v, $depth + 1);
             }
 
             return $out;
@@ -126,6 +140,33 @@ final class ContextRedactor
     }
 
     /**
+     * The names, among those that stand side by side, of a one-time code and the state that came with it; none where
+     * `code` stands without the others.
+     *
+     * @param array<array-key, int|string> $names
+     * @return list<string>
+     */
+    private static function oneTimeCodeIn(array $names): array
+    {
+        $normalized = [];
+        foreach ($names as $name) {
+            if (is_string($name)) {
+                $normalized[$name] = self::normalized($name);
+            }
+        }
+        if (!in_array('code', $normalized, true) || array_intersect($normalized, self::BESIDE_A_ONE_TIME_CODE) === []) {
+            return [];
+        }
+
+        return array_map(strval(...), array_keys(array_intersect($normalized, ['code', 'state'])));
+    }
+
+    private static function normalized(string $key): string
+    {
+        return str_replace(['-', '_'], '', strtolower($key));
+    }
+
+    /**
      * Public because it is the one definition of "this name holds a secret",
      * and a second copy of the needle list somewhere else is a copy that drifts
      * out of step with this one silently. `--expect-field` asks it about a path
@@ -133,7 +174,7 @@ final class ContextRedactor
      */
     public static function isSensitiveKey(string $key): bool
     {
-        $normalized = str_replace(['-', '_'], '', strtolower($key));
+        $normalized = self::normalized($key);
         foreach (self::NEEDLES as $needle) {
             if (str_contains($normalized, $needle)) {
                 return true;
