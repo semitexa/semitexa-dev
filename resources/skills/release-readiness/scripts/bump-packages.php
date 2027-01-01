@@ -45,6 +45,7 @@ const SKELETON_PACKAGES = ['semitexa/essential', 'semitexa/ultimate'];
 
 require_once __DIR__ . '/floor-declarations.php';
 require_once __DIR__ . '/changelog-stamp.php';
+require_once __DIR__ . '/release-identity.php';
 
 // Refuse to execute when the script is included/required rather than invoked
 // directly via CLI. Defines may still be loaded by callers that explicitly opt
@@ -423,6 +424,8 @@ if (!$assumeYes) {
         exit(0);
     }
 }
+
+signAsGitHubAccount();
 
 echo "\n\033[1m--- Releasing ---\033[0m\n\n";
 

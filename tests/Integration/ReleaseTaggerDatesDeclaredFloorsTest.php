@@ -6,6 +6,7 @@ namespace Semitexa\Dev\Tests\Integration;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Semitexa\Dev\Tests\Support\AnswersAsGitHub;
 
 /**
  * The tagger dates a declared floor itself, into the tree its tag is cut from.
@@ -22,6 +23,8 @@ use PHPUnit\Framework\TestCase;
 final class ReleaseTaggerDatesDeclaredFloorsTest extends TestCase
 {
     private const VERSION = '2026.09.23.1000';
+
+    use AnswersAsGitHub;
 
     private string $root;
 
@@ -679,8 +682,41 @@ final class ReleaseTaggerDatesDeclaredFloorsTest extends TestCase
         self::assertStringNotContainsString('Warning', $whole);
     }
 
+    /** The public reads them, and the machine's git settings may hold an address that is not for it. */
+    #[Test]
+    public function what_a_release_creates_is_signed_with_the_private_address_of_its_github_account(): void
+    {
+        $this->declaring();
+        $this->package('semitexa-ultimate', ['name' => 'semitexa/ultimate', 'require' => ['semitexa/ssr' => '2026.09.01.1000', 'semitexa/core' => '2026.09.01.1000']]);
+
+        $this->script('--no-push --yes');
+
+        $signed = 'Cut Er <4242+cut-er@users.noreply.github.com>';
+        foreach (['ssr' => 'Date the declared', 'ultimate' => 'Pin internal'] as $package => $subject) {
+            $clone = $this->dir('semitexa-' . $package);
+            self::assertStringStartsWith("{$signed}|{$signed}|{$subject}", $this->git($clone, 'log -1 --format="%an <%ae>|%cn <%ce>|%s" ' . self::VERSION));
+            self::assertSame($signed, $this->git($clone, 'for-each-ref --format="%(taggername) %(taggeremail)" refs/tags/' . self::VERSION));
+        }
+        self::assertSame('test@example.com', $this->git($this->dir('semitexa-ssr'), 'config user.email'), 'the settings of the repository stay');
+    }
+
+    /** Else the release would be signed with whatever the machine's git says. */
+    #[Test]
+    public function a_release_nobody_can_sign_stops_before_its_first_commit(): void
+    {
+        $this->declaring();
+        $before = $this->git($this->dir('semitexa-ssr'), 'for-each-ref');
+
+        $said = $this->script('--no-push --yes', account: null, exit: 1);
+
+        self::assertStringContainsString('gh auth status', $said);
+        self::assertSame($before, $this->git($this->dir('semitexa-ssr'), 'for-each-ref'));
+        self::assertSame('', $this->git($this->dir('semitexa-ssr'), 'status --porcelain'));
+        self::assertSame('', $this->git($this->dir('semitexa-core'), 'tag --points-at HEAD'));
+    }
+
     /** The shipped script over this test's clone: a copy whose pinned release root is the fixture. */
-    private function script(string $arguments, string $version = self::VERSION): string
+    private function script(string $arguments, string $version = self::VERSION, ?string $account = '{"id":4242,"login":"cut-er","name":"Cut Er"}', int $exit = 0): string
     {
         $scripts = $this->root . '/scripts';
         if (!is_dir($scripts)) {
@@ -694,14 +730,16 @@ final class ReleaseTaggerDatesDeclaredFloorsTest extends TestCase
             file_put_contents($scripts . '/bump-packages.php', str_replace($pinned, '$expectedRootDir = ' . var_export($this->root, true) . ';', $script));
         }
         exec(sprintf(
-            'RELEASE_ROOT=%s SEMITEXA_DEV_ROOT=%s RELEASE_VERSION=%s php -d display_errors=1 -d error_reporting=-1 %s %s 2>&1',
+            // No token: a run that pushes would ask the real Packagist, and wait for it.
+            'PACKAGIST_API_TOKEN= PATH=%s RELEASE_ROOT=%s SEMITEXA_DEV_ROOT=%s RELEASE_VERSION=%s php -d display_errors=1 -d error_reporting=-1 %s %s 2>&1',
+            escapeshellarg($this->pathWithGitHub($this->root, $account)),
             escapeshellarg($this->root),
             escapeshellarg($this->root . '/authoring'),
             escapeshellarg($version),
             escapeshellarg($scripts . '/bump-packages.php'),
             $arguments,
-        ), $output, $exit);
-        self::assertSame(0, $exit, implode("\n", $output));
+        ), $output, $ended);
+        self::assertSame($exit, $ended, implode("\n", $output));
 
         return implode("\n", $output);
     }
