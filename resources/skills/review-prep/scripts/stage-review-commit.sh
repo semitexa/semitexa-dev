@@ -53,7 +53,7 @@ fi
 # Without an author of its own the repository takes the machine's, and a commit
 # in a public repository shows that address to everyone.
 origin="$(git -C "$repo" remote get-url origin 2>/dev/null || true)"
-if [[ "$origin" =~ github\.com[:/]semitexa/ ]] && [ -z "$(git -C "$repo" config --local user.email || true)" ]; then
+if [[ "$origin" =~ (^|[/@.])github\.com(:[0-9]+)?[:/]semitexa/ ]] && [ -z "$(git -C "$repo" config --local user.email || true)" ]; then
     printf 'No author of its own in %s: the commit would show the address of the global git settings.\n' "$repo" >&2
     printf 'Set it there: git -C %s config user.email <public address>, and user.name.\n' "$repo" >&2
     exit 1

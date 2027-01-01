@@ -12,9 +12,9 @@ trait AnswersAsGitHub
     {
         $bin = $root . '/gh-' . ($account === null ? 'signed-out' : 'signed-in');
         if (!is_dir($bin)) {
-            mkdir($bin);
-            file_put_contents($bin . '/gh', "#!/bin/sh\n" . ($account === null ? 'echo "not signed in" >&2; exit 4' : '[ "$*" = "api user" ] && echo ' . escapeshellarg($account)) . "\n");
-            chmod($bin . '/gh', 0755);
+            // A gh that is not there or cannot run leaves the machine's own, and the test would ask GitHub.
+            $made = mkdir($bin) && file_put_contents($bin . '/gh', "#!/bin/sh\n" . ($account === null ? 'echo "not signed in" >&2; exit 4' : '[ "$*" = "api user" ] && echo ' . escapeshellarg($account)) . "\n") !== false && chmod($bin . '/gh', 0755);
+            self::assertTrue($made && is_executable($bin . '/gh'), 'no gh of its own for this test');
         }
 
         return $bin . ':' . getenv('PATH');

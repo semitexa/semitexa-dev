@@ -29,12 +29,14 @@ final class StageReviewCommitAuthorTest extends TestCase
     #[Test]
     public function a_semitexa_repository_is_not_committed_to_with_the_address_of_the_machine(): void
     {
-        $this->git('remote add origin git@github.com:semitexa/semitexa-new.git');
-
-        [$exit, $said] = $this->commit();
-        self::assertSame(1, $exit, $said);
-        self::assertStringContainsString('No author of its own', $said);
-        self::assertSame('?? changed.txt', $this->git('status --porcelain'), 'nothing is staged');
+        $this->git('remote add origin nowhere');
+        foreach (['git@github.com:semitexa/semitexa-new.git', 'https://github.com/semitexa/semitexa-new.git', 'ssh://git@github.com:22/semitexa/semitexa-new.git', 'ssh://git@ssh.github.com:443/semitexa/semitexa-new.git'] as $origin) {
+            $this->git('remote set-url origin ' . $origin);
+            [$exit, $said] = $this->commit();
+            self::assertSame(1, $exit, $origin . ': ' . $said);
+            self::assertStringContainsString('No author of its own', $said);
+            self::assertSame('?? changed.txt', $this->git('status --porcelain'), 'nothing is staged');
+        }
 
         $this->git('config user.email public@example.test');
         [$exit, $said] = $this->commit();
@@ -45,11 +47,14 @@ final class StageReviewCommitAuthorTest extends TestCase
     #[Test]
     public function a_repository_of_someone_else_takes_the_settings_git_takes(): void
     {
-        $this->git('remote add origin git@github.com:someone/their-project.git');
-
-        [$exit, $said] = $this->commit();
-        self::assertSame(0, $exit, $said);
-        self::assertSame('machine@example.test', $this->git('log -1 --format=%ae'));
+        $this->git('remote add origin nowhere');
+        foreach (['git@github.com:someone/their-project.git', 'https://notgithub.com/semitexa/project.git', 'https://github.com/someone/semitexa/'] as $origin) {
+            $this->git('remote set-url origin ' . $origin);
+            file_put_contents($this->repo . '/changed.txt', $origin);
+            [$exit, $said] = $this->commit();
+            self::assertSame(0, $exit, $origin . ': ' . $said);
+            self::assertSame('machine@example.test', $this->git('log -1 --format=%ae'));
+        }
     }
 
     /** @return array{int, string} */

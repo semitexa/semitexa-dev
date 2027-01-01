@@ -142,6 +142,11 @@ if (!is_dir($packagesDir)) {
     exit(1);
 }
 
+// Before the scan, which already moves a local master to origin's.
+if (!$dryRun) {
+    signAsGitHubAccount();
+}
+
 $allDirs = glob($packagesDir . '/*', GLOB_ONLYDIR) ?: [];
 
 $dirs = array_filter(
@@ -424,8 +429,6 @@ if (!$assumeYes) {
         exit(0);
     }
 }
-
-signAsGitHubAccount();
 
 echo "\n\033[1m--- Releasing ---\033[0m\n\n";
 

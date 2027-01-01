@@ -705,6 +705,11 @@ final class ReleaseTaggerDatesDeclaredFloorsTest extends TestCase
     public function a_release_nobody_can_sign_stops_before_its_first_commit(): void
     {
         $this->declaring();
+        // The scan moves a local master that is behind: that is a change too.
+        $this->git($this->dir('semitexa-ssr'), 'checkout -q master');
+        $this->git($this->dir('semitexa-ssr'), 'commit -q --allow-empty -m later');
+        $this->git($this->dir('semitexa-ssr'), 'push -q origin master');
+        $this->git($this->dir('semitexa-ssr'), 'reset -q --hard HEAD~1');
         $before = $this->git($this->dir('semitexa-ssr'), 'for-each-ref');
 
         $said = $this->script('--no-push --yes', account: null, exit: 1);
