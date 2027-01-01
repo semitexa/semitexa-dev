@@ -7,7 +7,7 @@ next release tag. This file is machine-read by `update:changelog` and the OS
 
 It begins with 2026.12.30.0435; what earlier releases changed is in their tags and pull requests.
 
-## Unreleased
+## 2027.01.01.1608 — 2027-01-01
 
 ### Changed
 - The `release-readiness` skill signs the commits and tags of a release with the private GitHub address of the account `gh` is signed in to, not with the address in the machine's git settings. The `review-prep` skill refuses to commit in a Semitexa repository that has no author of its own.
