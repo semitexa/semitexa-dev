@@ -6,7 +6,15 @@ namespace Semitexa\Dev\Tests\Unit\Trace;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Semitexa\Core\Server\SwooleBootstrap;
 use Semitexa\Dev\Application\Service\Trace\ContextRedactor;
+use Semitexa\Dev\Application\Service\Trace\HydrationCapture;
+use Semitexa\Dev\Application\Service\Trace\TraceBuffer;
+use Swoole\Coroutine;
+use Swoole\Http\Request;
+use Swoole\Http\Response;
+use Swoole\Http\Server;
+use Swoole\Runtime;
 
 /**
  * The redactor is the only gate between real request data and files on disk,
@@ -81,6 +89,52 @@ final class ContextRedactorTest extends TestCase
         }
         $far = ['code' => 'c-1', ...array_fill_keys(array_map(static fn (int $i): string => "field{$i}", range(1, 30)), 'x'), 'state' => 's-1'];
         self::assertSame($mask, ContextRedactor::redact($far)['code'], 'also where the state is past what is kept');
+    }
+
+    /** Only what the snapshot shows is company for a `code`. */
+    #[Test]
+    public function a_state_the_snapshot_leaves_out_hides_no_code(): void
+    {
+        $address = new class {
+            public static string $state = 'shared';
+            public string $code = 'UA';
+            public string $redirectUri;
+            private string $codeVerifier = 'derived';
+
+            public function derived(): string
+            {
+                return $this->codeVerifier;
+            }
+        };
+
+        self::assertSame(['code' => 'UA'], ContextRedactor::snapshot($address));
+    }
+
+    /** A payload that takes the code and never declared the state that was sent with it. */
+    #[Test]
+    public function the_snapshot_of_a_payload_goes_by_what_the_request_came_with(): void
+    {
+        $payload = new class {
+            public string $code = 'c-1';
+        };
+        $captured = null;
+        $hooks = (Coroutine::getOptions() ?? [])['hook_flags'] ?? null;
+        try {
+            Coroutine\run(static function () use ($payload, &$captured): void {
+                $request = new Request();
+                $request->get = ['code' => 'c-1', 'state' => 's-1'];
+                Coroutine::getContext()[SwooleBootstrap::COROUTINE_CONTEXT_KEY] = [$request, new Response(), new \ReflectionClass(Server::class)->newInstanceWithoutConstructor()];
+                $captured = HydrationCapture::of($payload, new TraceBuffer(0.0, 1));
+            });
+        } finally {
+            // run() hooks the whole process, and a hooked proc_open outside a coroutine ends it in a later test.
+            Runtime::enableCoroutine(0);
+            Coroutine::set(['hook_flags' => $hooks]);
+        }
+
+        $mask = ContextRedactor::MASK;
+        self::assertSame(['snapshot' => ['code' => $mask], 'input' => ['code' => $mask, 'state' => $mask]], $captured);
+        self::assertSame(['code' => 'c-1'], ContextRedactor::snapshot($payload), 'a code alone is a country\'s');
     }
 
     #[Test]

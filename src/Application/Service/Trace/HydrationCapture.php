@@ -23,9 +23,9 @@ final class HydrationCapture
     /** @return array{snapshot?: array<string, mixed>, input?: array<array-key, mixed>, request_path?: string} */
     public static function of(object $payload, TraceBuffer $buffer): array
     {
-        $captured = ['snapshot' => ContextRedactor::snapshot($payload)];
-
         $raw = LiveRequestInput::current();
+        $captured = ['snapshot' => ContextRedactor::snapshot($payload, array_keys($raw ?? []))];
+
         if ($raw !== null) {
             $captured['input'] = ContextRedactor::redact($raw);
         }

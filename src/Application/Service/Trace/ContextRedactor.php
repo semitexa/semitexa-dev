@@ -54,13 +54,13 @@ final class ContextRedactor
      * property: no getter runs, so observing still cannot interfere. State
      * without a setter (caches, derived fields) stays out.
      *
+     * @param list<array-key> $sentBeside the names the request came with: a payload may take `code` and declare no `state`
      * @return array<string, mixed>
      */
-    public static function snapshot(object $subject): array
+    public static function snapshot(object $subject, array $sentBeside = []): array
     {
-        $out = [];
         $class = new \ReflectionObject($subject);
-        $codes = self::oneTimeCodeIn(array_map(static fn (\ReflectionProperty $prop): string => $prop->getName(), $class->getProperties()));
+        $input = [];
         foreach ($class->getProperties() as $prop) {
             if ($prop->isStatic() || !$prop->isInitialized($subject)) {
                 continue;
@@ -68,7 +68,12 @@ final class ContextRedactor
             if (!$prop->isPublic() && !self::hasInputSetter($class, $prop->getName())) {
                 continue;
             }
-            $out[$prop->getName()] = in_array($prop->getName(), $codes, true) ? self::MASK : self::value($prop->getName(), $prop->getValue($subject), 1);
+            $input[$prop->getName()] = $prop->getValue($subject);
+        }
+        $codes = self::oneTimeCodeIn([...array_keys($input), ...$sentBeside]);
+        $out = [];
+        foreach ($input as $name => $value) {
+            $out[$name] = in_array($name, $codes, true) ? self::MASK : self::value($name, $value, 1);
         }
 
         return $out;
