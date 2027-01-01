@@ -102,6 +102,9 @@ Default assumptions:
   (`bump-packages.php` treats any release tag on HEAD as released), so a later stable re-run is a
   no-op and the tags have to be placed by hand. That is the reason to raise beta *before* preflight
   if it is wanted at all — not a reason to ask on every release
+- what a release creates (the commits with dated floors, changelogs and pins, and every tag) is signed by the GitHub
+  account `gh` is signed in to, at its private address (`<id>+<login>@users.noreply.github.com`), never by the machine's
+  git settings (`scripts/release-identity.php`). A run that cannot learn the account stops before its first change
 - new package versions use UTC date-based tags in the format `YYYY.MM.DD.HHMM`, with `-beta` appended for beta releases
 - the release workflow also assigns a monthly codename, stored separately from the Composer package version
 - manual browser QA is now fallback-only and should be used only when automated browser smoke fails or when the user explicitly asks for extra spot checks

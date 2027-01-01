@@ -6,6 +6,7 @@ namespace Semitexa\Dev\Tests\Integration;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Semitexa\Dev\Tests\Support\AnswersAsGitHub;
 
 /**
  * An author declares WHICH dependency needs a floor; the release writes WHEN.
@@ -20,6 +21,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class FloorDeclarationResolutionTest extends TestCase
 {
+    use AnswersAsGitHub;
+
     private string $root;
 
     protected function setUp(): void
@@ -89,12 +92,13 @@ final class FloorDeclarationResolutionTest extends TestCase
     }
 
     /** @return array{exit: int, output: string} */
-    private function resolve(string $mode, string $version = '', string $set = ''): array
+    private function resolve(string $mode, string $version = '', string $set = '', bool $signedIn = true): array
     {
         $script = dirname(__DIR__, 2) . '/resources/skills/release-readiness/scripts/release-resolve-floors.php';
 
         $command = sprintf(
-            'RELEASE_ROOT=%s RELEASE_VERSION=%s RELEASE_SET=%s php %s %s 2>&1',
+            'PATH=%s RELEASE_ROOT=%s RELEASE_VERSION=%s RELEASE_SET=%s php %s %s 2>&1',
+            escapeshellarg($signedIn ? $this->pathWithGitHub($this->root) : $this->pathWithGitHub($this->root, null)),
             escapeshellarg($this->root),
             escapeshellarg($version),
             escapeshellarg($set),
@@ -318,6 +322,21 @@ final class FloorDeclarationResolutionTest extends TestCase
             $composer['require']['semitexa/core'],
             'the tagger resets to origin/master, so this is the only copy that counts',
         );
+        $signed = 'Cut Er <4242+cut-er@users.noreply.github.com>';
+        self::assertSame("{$signed}|{$signed}", trim((string) shell_exec(sprintf('git -C %s log -1 --format="%%an <%%ae>|%%cn <%%ce>" master', escapeshellarg($remote)))), 'never the address of the machine');
+    }
+
+    #[Test]
+    public function commit_without_a_github_account_to_sign_it_writes_nothing(): void
+    {
+        $this->writePackage($this->declaringPackage());
+        $this->withRemote();
+
+        $result = $this->resolve('--confirm --commit', '2026.09.18.1500', signedIn: false);
+
+        self::assertSame(1, $result['exit'], $result['output']);
+        self::assertStringContainsString('gh auth status', $result['output']);
+        self::assertSame($this->declaringPackage(), $this->readPackage());
     }
 
     /**

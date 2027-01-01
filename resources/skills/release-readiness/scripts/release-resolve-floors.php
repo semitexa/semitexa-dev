@@ -78,6 +78,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/floor-declarations.php';
+require_once __DIR__ . '/release-identity.php';
 
 $args = array_slice($argv, 1);
 $confirm = in_array('--confirm', $args, true);
@@ -193,6 +194,10 @@ if ($commit) {
         }
         exit(1);
     }
+}
+
+if ($commit) {
+    signAsGitHubAccount();
 }
 
 $applied = 0;

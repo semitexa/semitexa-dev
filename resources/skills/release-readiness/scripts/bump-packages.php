@@ -45,6 +45,7 @@ const SKELETON_PACKAGES = ['semitexa/essential', 'semitexa/ultimate'];
 
 require_once __DIR__ . '/floor-declarations.php';
 require_once __DIR__ . '/changelog-stamp.php';
+require_once __DIR__ . '/release-identity.php';
 
 // Refuse to execute when the script is included/required rather than invoked
 // directly via CLI. Defines may still be loaded by callers that explicitly opt
@@ -139,6 +140,11 @@ putenv('RELEASE_VERSION=' . $releaseVersion);
 if (!is_dir($packagesDir)) {
     fwrite(STDERR, "Packages directory not found: {$packagesDir}\n");
     exit(1);
+}
+
+// Before the scan, which already moves a local master to origin's.
+if (!$dryRun) {
+    signAsGitHubAccount();
 }
 
 $allDirs = glob($packagesDir . '/*', GLOB_ONLYDIR) ?: [];
