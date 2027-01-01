@@ -7,6 +7,11 @@ next release tag. This file is machine-read by `update:changelog` and the OS
 
 It begins with 2026.12.30.0435; what earlier releases changed is in their tags and pull requests.
 
+## Unreleased
+
+### Fixed
+- Traces, the Observatory and `ai:invoke` show `[redacted]` for the one-time code of a sign-in through an outside provider: `code` and `state` beside each other, and `code` where it is spent (beside `code_verifier`, `grant_type` or `redirect_uri`). Alone, a `code` or a `state` is shown as before.
+
 ## 2027.01.01.1608 — 2027-01-01
 
 ### Changed

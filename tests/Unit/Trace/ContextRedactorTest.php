@@ -51,6 +51,38 @@ final class ContextRedactorTest extends TestCase
         self::assertSame('y', $out['category']);
     }
 
+    /** What a sign-in provider sends the browser back with, and what an application sends to spend it. */
+    #[Test]
+    public function a_one_time_code_is_masked_with_its_state_and_a_code_of_something_else_is_not(): void
+    {
+        $mask = ContextRedactor::MASK;
+        $callback = new class {
+            public string $code = 'c-1';
+            protected string $state = 's-1';
+            public int $statusCode = 302;
+
+            public function setState(string $state): void
+            {
+                $this->state = $state;
+            }
+        };
+        self::assertSame(['code' => $mask, 'state' => $mask, 'statusCode' => 302], ContextRedactor::snapshot($callback));
+
+        foreach ([
+            [['code' => 'c-1', 'state' => 's-1', 'statusCode' => 302], ['code' => $mask, 'state' => $mask, 'statusCode' => 302]],
+            [['answer' => ['Code' => 'c-1', 'STATE' => 's-1']], ['answer' => ['Code' => $mask, 'STATE' => $mask]]],
+            [['grant_type' => 'authorization_code', 'code' => 'c-1'], ['grant_type' => 'authorization_code', 'code' => $mask]],
+            [['code' => 'c-1', 'code_verifier' => 'v-1'], ['code' => $mask, 'code_verifier' => $mask]],
+            [['code' => 'UA', 'countryCode' => 'UA'], ['code' => 'UA', 'countryCode' => 'UA']],
+            [['state' => 'paid', 'statusCode' => 200], ['state' => 'paid', 'statusCode' => 200]],
+            [['code', 'state'], ['code', 'state']],
+        ] as [$given, $kept]) {
+            self::assertSame($kept, ContextRedactor::redact($given));
+        }
+        $far = ['code' => 'c-1', ...array_fill_keys(array_map(static fn (int $i): string => "field{$i}", range(1, 30)), 'x'), 'state' => 's-1'];
+        self::assertSame($mask, ContextRedactor::redact($far)['code'], 'also where the state is past what is kept');
+    }
+
     #[Test]
     public function strings_are_truncated_and_structures_bounded(): void
     {
