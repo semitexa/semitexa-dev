@@ -14,7 +14,7 @@
             "blind": "routes with path parameters or behind authentication beyond their refusal, POST flows, repetition that differs only in bindings (an N+1 over distinct ids), and redacted bindings that differ in value but mask the same"
         },
         "requests.query-shapes": {
-            "total": 89,
+            "total": 90,
             "breakdown": {
                 "GET /demo/api/active-version": 3,
                 "GET /demo/api/rest-api": 1,
@@ -36,6 +36,7 @@
                 "GET /graphql-demo/articles": 1,
                 "GET /install-demo": 1,
                 "GET /os/login": 1,
+                "GET /os/sign-in": 1,
                 "GET /os/signup": 1,
                 "GET /os/signup/confirm": 1,
                 "GET /playground": 3,
@@ -1976,6 +1977,19 @@
                 }
             },
             "reason": "One more read on 27 pages: the site's own wording (locale_translation_override, an indexed read kept for the request, one for each language that is asked). Since platform-ui a93ff07 a page that prints an event manifest gives its scripts their words in its own language, and a text is looked up in the site's wording before the language packs. 25 of the pages are in the app shell, whose command palette prints one; the other two draw a component that does. Without the read a wording changed on the site would not be said there. Making it cheaper is tk-site-wording-is-read-on-every-page."
+        },
+        {
+            "at": "2027-01-02",
+            "metric": "requests.query-shapes",
+            "from": 89,
+            "to": 90,
+            "keys": {
+                "GET /os/sign-in": {
+                    "from": 0,
+                    "to": 1
+                }
+            },
+            "reason": "GET /os/sign-in is a new page (connecting a provider to an account somebody has). Its one query reads the translations of its texts (locale_translation_override), as GET /os/login and GET /os/signup do."
         }
     ]
 }
